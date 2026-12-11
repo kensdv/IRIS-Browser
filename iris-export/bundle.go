@@ -9,8 +9,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -59,16 +62,33 @@ type ExportedFingerprint struct {
 	Fonts        []string `json:"fonts"`
 }
 
+type EgressData struct {
+	ObservedPublicIp string `json:"observedPublicIp"`
+	Country          string `json:"country"`
+	Region           string `json:"region"`
+	City             string `json:"city"`
+	ASN              string `json:"asn"`
+	IPType           string `json:"ipType"` // residential | isp | datacenter | vpn
+	Timezone         string `json:"timezone"`
+	SourceVpnDetected bool   `json:"sourceVpnDetected"`
+}
+
 type Bundle struct {
 	Manifest    BundleManifest
 	Cookies     []ExportedCookie
 	LocalStorage []ExportedLocalStorage
 	Fingerprint ExportedFingerprint
+	Egress      EgressData
 }
 
 const CurrentFormatVersion = "1.0"
 
 func CreateBundle(cookies []ExportedCookie, localStorage []ExportedLocalStorage, fingerprint ExportedFingerprint, sourceBrowser, sourceProfile, hostname string, passphrase string) ([]byte, error) {
+	// Query egress data
+	egress, err := queryEgressData()
+	if err != nil {
+		return nil, fmt.Errorf("failed to query egress data: %w", err)
+	}
 	manifest := BundleManifest{
 		FormatVersion:  CurrentFormatVersion,
 		ExportedAt:     time.Now().Unix(),
@@ -85,6 +105,7 @@ func CreateBundle(cookies []ExportedCookie, localStorage []ExportedLocalStorage,
 		Cookies:     cookies,
 		LocalStorage: localStorage,
 		Fingerprint: fingerprint,
+		Egress:      egress,
 	}
 
 	// Create temp file for ZIP
@@ -137,6 +158,15 @@ func CreateBundle(cookies []ExportedCookie, localStorage []ExportedLocalStorage,
 		return nil, fmt.Errorf("failed to marshal fingerprint: %w", err)
 	}
 	if err := writeZipEntry(zipWriter, "fingerprint.json", fingerprintData); err != nil {
+		return nil, err
+	}
+
+	// Write egress
+	egressData, err := json.MarshalIndent(egress, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal egress: %w", err)
+	}
+	if err := writeZipEntry(zipWriter, "egress.json", egressData); err != nil {
 		return nil, err
 	}
 
@@ -236,4 +266,201 @@ func getOS() string {
 	default:
 		return os
 	}
+}
+
+func queryEgressData() (EgressData, error) {
+	// Query public IP
+	ip, err := getPublicIP()
+	if err != nil {
+		return EgressData{}, fmt.Errorf("failed to get public IP: %w", err)
+	}
+
+	// Geolocate IP
+	geo, err := geolocateIP(ip)
+	if err != nil {
+		return EgressData{}, fmt.Errorf("failed to geolocate IP: %w", err)
+	}
+
+	// Detect VPN
+	vpnDetected := detectVPN()
+
+	// Infer IP type from ASN
+	ipType := inferIPType(geo.ASN)
+
+	// Get system timezone
+	tz := getSystemTimezone()
+
+	return EgressData{
+		ObservedPublicIp: ip,
+		Country:          geo.Country,
+		Region:           geo.Region,
+		City:             geo.City,
+		ASN:              geo.ASN,
+		IPType:           ipType,
+		Timezone:         tz,
+		SourceVpnDetected: vpnDetected,
+	}, nil
+}
+
+func getPublicIP() (string, error) {
+	// Query multiple public IP echo endpoints for reliability
+	endpoints := []string{
+		"https://api.ipify.org",
+		"https://api64.ipify.org",
+		"https://ifconfig.me/ip",
+	}
+
+	for _, endpoint := range endpoints {
+		resp, err := http.Get(endpoint)
+		if err != nil {
+			continue
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode == 200 {
+			data, err := io.ReadAll(resp.Body)
+			if err != nil {
+				continue
+			}
+			return strings.TrimSpace(string(data)), nil
+		}
+	}
+
+	return "", fmt.Errorf("all IP endpoints failed")
+}
+
+type GeoData struct {
+	Country string
+	Region  string
+	City    string
+	ASN     string
+}
+
+func geolocateIP(ip string) (GeoData, error) {
+	// Use ip-api.com for geolocation (free tier, no API key needed)
+	resp, err := http.Get(fmt.Sprintf("http://ip-api.com/json/%s", ip))
+	if err != nil {
+		return GeoData{}, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != 200 {
+		return GeoData{}, fmt.Errorf("geolocation API returned status %d", resp.StatusCode)
+	}
+
+	var result struct {
+		Country string `json:"country"`
+		Region  string `json:"regionName"`
+		City    string `json:"city"`
+		As      string `json:"as"`
+		ISP     string `json:"isp"`
+		Status  string `json:"status"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return GeoData{}, err
+	}
+
+	if result.Status != "success" {
+		return GeoData{}, fmt.Errorf("geolocation failed: %s", result.Status)
+	}
+
+	// Extract ASN from AS string (e.g., "AS5384 Emirates Telecommunications Group")
+	asn := result.As
+	if space := strings.Index(result.As, " "); space > 0 {
+		asn = result.As[:space]
+	}
+
+	return GeoData{
+		Country: result.Country,
+		Region:  result.Region,
+		City:    result.City,
+		ASN:     asn,
+	}, nil
+}
+
+func detectVPN() bool {
+	// Detect if VPN is active by checking for common VPN interface names
+	// This is a simplified detection - a full implementation would check more indicators
+	switch runtime.GOOS {
+	case "windows":
+		// Check for common VPN adapter names via Windows API
+		// For now, return false - would need CGO for Windows API
+		return false
+	case "darwin":
+		// Check for utun* interfaces (common VPN on macOS)
+		interfaces, err := net.Interfaces()
+		if err != nil {
+			return false
+		}
+		for _, iface := range interfaces {
+			if strings.HasPrefix(iface.Name, "utun") || strings.HasPrefix(iface.Name, "tun") {
+				return true
+			}
+		}
+	case "linux":
+		// Check for tun* or tap* interfaces
+		interfaces, err := net.Interfaces()
+		if err != nil {
+			return false
+		}
+		for _, iface := range interfaces {
+			if strings.HasPrefix(iface.Name, "tun") || strings.HasPrefix(iface.Name, "tap") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func inferIPType(asn string) string {
+	// Commercial VPN ASNs (simplified list)
+	vpnASNs := map[string]bool{
+		"AS13335": true, // Cloudflare
+		"AS16509": true, // Amazon
+		"AS15169": true, // Google
+		"AS14061": true, // DigitalOcean
+		"AS20473": true, // Choopa
+		"AS16276": true, // OVH
+		"AS32475": true, // SingleHop
+		"AS50300": true, // A2 Hosting
+		"AS9009":  true, // M247
+		"AS39869": true, // Heficed
+		"AS204467": true, // VPS Dime
+		"AS1299":  true, // Telia
+		"AS174":   true, // Cogent
+	}
+
+	if vpnASNs[asn] {
+		return "vpn"
+	}
+
+	// Datacenter ASNs (simplified list)
+	datacenterASNs := map[string]bool{
+		"AS32475": true, // SingleHop
+		"AS41564": true, // PhoenixNAP
+		"AS53667": true, // FranTech Solutions
+		"AS51167": true, // Contabo
+		"AS24940": true, // Hetzner
+		"AS31019": true, // MeanX
+		"AS16276": true, // OVH
+		"AS209940": true, // WSS
+	}
+
+	if datacenterASNs[asn] {
+		return "datacenter"
+	}
+
+	// Default to residential/isp
+	return "residential"
+}
+
+func getSystemTimezone() string {
+	// Get system timezone
+	tz, _ := time.Now().Zone()
+	if tz == "" {
+		// Fallback to UTC
+		return "UTC"
+	}
+	return tz
 }

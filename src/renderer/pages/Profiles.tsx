@@ -47,6 +47,8 @@ export function Profiles() {
   const [irisportResult, setIrisportResult] = useState<any>(null);
   const [irisportPassphrase, setIrisportPassphrase] = useState("");
   const [irisportImporting, setIrisportImporting] = useState(false);
+  const [egressMode, setEgressMode] = useState<"proxy" | "vpn" | "direct">("proxy");
+  const [expectedGeo, setExpectedGeo] = useState<any>(null);
 
   const searchTimeoutRef = useRef<NodeJS.Timeout>();
 
@@ -451,16 +453,28 @@ export function Profiles() {
     const profileName = `${irisportResult.manifest.sourceProfileName} (Remote)`;
     const folderId = selectedFolderId === "all" ? null : selectedFolderId;
     
-    const result = await window.iris.irisport.createProfile(irisportResult, profileName, folderId);
+    // Build expected geo from egress data
+    const geo = irisportResult.egress ? {
+      country: irisportResult.egress.country,
+      region: irisportResult.egress.region,
+      city: irisportResult.egress.city,
+      asn: irisportResult.egress.asn,
+      ipType: irisportResult.egress.ipType,
+      timezone: irisportResult.egress.timezone
+    } : expectedGeo;
+    
+    const result = await window.iris.irisport.createProfile(irisportResult, profileName, folderId, egressMode, geo);
     
     setIrisportModalOpen(false);
     setIrisportResult(null);
     setIrisportPassphrase("");
+    setEgressMode("proxy");
+    setExpectedGeo(null);
     
     await loadData();
     await window.iris.log.add(result.profileId, "profile_imported_remote", "Imported from .irisport bundle");
     
-    alert(`Profile created successfully${result.proxyId ? " with proxy" : ""}. Proxy assignment required before launch.`);
+    alert(`Profile created successfully${result.proxyId ? " with proxy" : ""}. ${egressMode === "proxy" ? "Proxy assignment required before launch." : ""}`);
   };
 
   const handleImportConfirm = async () => {
@@ -1050,7 +1064,7 @@ export function Profiles() {
 
       {irisportModalOpen && irisportResult && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-lg w-full">
+          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
             <h2 className="text-lg font-medium text-iris-text mb-4">Import Remote Environment</h2>
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
@@ -1081,6 +1095,17 @@ export function Profiles() {
                   <div className="text-sm text-iris-text">{irisportResult.localStorage?.length || 0} origins</div>
                 </div>
               </div>
+              {irisportResult.egress && (
+                <div className="bg-iris-bg-base border border-iris-border rounded p-3">
+                  <label className="text-xs text-iris-text-dim">Client Egress (at export time)</label>
+                  <div className="text-sm text-iris-text mt-1">
+                    {irisportResult.egress.city}, {irisportResult.egress.region}, {irisportResult.egress.country}
+                  </div>
+                  <div className="text-xs text-iris-text-dim mt-1">
+                    IP: {irisportResult.egress.observedPublicIp} • {irisportResult.egress.ipType} • {irisportResult.egress.sourceVpnDetected ? "VPN detected" : "Direct"}
+                  </div>
+                </div>
+              )}
               {irisportResult.fingerprint && (
                 <div>
                   <label className="text-xs text-iris-text-dim">Fingerprint Completeness</label>
@@ -1109,10 +1134,72 @@ export function Profiles() {
                   </div>
                 </div>
               )}
+              
+              {/* Egress Mode Selection */}
+              <div className="bg-iris-bg-base border border-iris-border rounded p-4">
+                <label className="text-xs text-iris-text-dim mb-3 block">Egress Mode</label>
+                <div className="space-y-3">
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="egressMode"
+                      value="proxy"
+                      checked={egressMode === "proxy"}
+                      onChange={(e) => setEgressMode(e.target.value as any)}
+                      className="mt-1"
+                    />
+                    <div>
+                      <div className="text-sm text-iris-text font-medium">Use a proxy</div>
+                      <div className="text-xs text-iris-text-dim">
+                        {irisportResult.egress 
+                          ? `Pre-fill from ${irisportResult.egress.city}, ${irisportResult.egress.country}`
+                          : "Select a proxy from your list"
+                        }
+                      </div>
+                    </div>
+                  </label>
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="egressMode"
+                      value="vpn"
+                      checked={egressMode === "vpn"}
+                      onChange={(e) => setEgressMode(e.target.value as any)}
+                      className="mt-1"
+                    />
+                    <div>
+                      <div className="text-sm text-iris-text font-medium">Use my VPN</div>
+                      <div className="text-xs text-iris-text-dim">
+                        {irisportResult.egress 
+                          ? `Expected egress: ${irisportResult.egress.city}, ${irisportResult.egress.country} (${irisportResult.egress.timezone}). You'll need your system VPN connected to this location before launching.`
+                          : "Select a VPN exit location matching the client's geography"
+                        }
+                      </div>
+                    </div>
+                  </label>
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="egressMode"
+                      value="direct"
+                      checked={egressMode === "direct"}
+                      onChange={(e) => setEgressMode(e.target.value as any)}
+                      className="mt-1"
+                    />
+                    <div>
+                      <div className="text-sm text-iris-text font-medium">Use my direct connection</div>
+                      <div className="text-xs text-iris-danger">
+                        This profile will use your real IP. Only use this if the client is in your region.
+                      </div>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
               <div className="bg-iris-bg-base border border-iris-accent/30 rounded p-3">
                 <label className="text-xs text-iris-gold">⚠️ Draft Status</label>
                 <div className="text-sm text-iris-text mt-1">
-                  Profile will be created in "Draft" status. A proxy must be assigned before launch.
+                  Profile will be created in "Draft" status. {egressMode === "proxy" ? "A proxy must be assigned before launch." : "Ensure your egress matches the expected geography before launch."}
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-4">
@@ -1120,6 +1207,8 @@ export function Profiles() {
                   setIrisportModalOpen(false);
                   setIrisportResult(null);
                   setIrisportPassphrase("");
+                  setEgressMode("proxy");
+                  setExpectedGeo(null);
                 }}>Cancel</Button>
                 <Button onClick={handleIrisportConfirm}>Create Profile</Button>
               </div>

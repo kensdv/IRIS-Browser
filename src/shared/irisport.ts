@@ -24,6 +24,17 @@ export interface IrisportProxy {
   password?: string;
 }
 
+export interface IrisportEgress {
+  observedPublicIp: string;
+  country: string;
+  region: string;
+  city: string;
+  asn: string;
+  ipType: "residential" | "isp" | "datacenter" | "vpn";
+  timezone: string;
+  sourceVpnDetected: boolean;
+}
+
 export interface IrisportCookie {
   domain: string;
   name: string;
@@ -59,5 +70,6 @@ export interface IrisportImportResult {
   localStorage?: IrisportLocalStorage[];
   fingerprint?: IrisportFingerprint;
   proxy?: IrisportProxy;
+  egress?: IrisportEgress;
   errors?: string[];
 }

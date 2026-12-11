@@ -7,6 +7,7 @@ import { ProxyService } from "./proxy";
 import { CookieParser } from "./cookies";
 import { BundleService } from "./bundles";
 import { IrisportService } from "./irisport";
+import { EgressService } from "./egress";
 import type { IpcApi } from "../shared/ipc";
 
 const browserService = new BrowserService();
@@ -17,6 +18,7 @@ const proxyService = new ProxyService();
 const cookieParser = new CookieParser();
 const bundleService = new BundleService();
 const irisportService = IrisportService;
+const egressService = EgressService;
 
 export function runStartupTasks(): void {
   const purged = repositories.profilesRepository.autoPurgeOld(30);
@@ -249,8 +251,8 @@ export function registerIpcHandlers(): void {
     return { canceled: false, filePath: filePaths[0], result };
   });
 
-  ipcMain.handle("irisport:createProfile", async (_, importResult: any, profileName: string, folderId: string | null) => {
-    const { manifest, cookies, localStorage, fingerprint, proxy } = importResult;
+  ipcMain.handle("irisport:createProfile", async (_, importResult: any, profileName: string, folderId: string | null, egressMode: string, expectedGeo: any) => {
+    const { manifest, cookies, localStorage, fingerprint, proxy, egress } = importResult;
 
     // Convert irisport fingerprint to IRIS fingerprint format
     let fingerprintJson: any = undefined;
@@ -287,6 +289,21 @@ export function registerIpcHandlers(): void {
       };
     }
 
+    // Build expected geo from egress data or manual selection
+    let expectedGeoJson: string | undefined = undefined;
+    if (egress) {
+      expectedGeoJson = JSON.stringify({
+        country: egress.country,
+        region: egress.region,
+        city: egress.city,
+        asn: egress.asn,
+        ipType: egress.ipType,
+        timezone: egress.timezone
+      });
+    } else if (expectedGeo) {
+      expectedGeoJson = JSON.stringify(expectedGeo);
+    }
+
     // Create profile
     const profile = repositories.profilesRepository.create({
       name: profileName,
@@ -295,7 +312,9 @@ export function registerIpcHandlers(): void {
       status: "draft" as any,
       fingerprint_mode: "remote" as any,
       fingerprint_json: fingerprintJson ? JSON.stringify(fingerprintJson) : undefined,
-      start_url: "https://www.google.com"
+      start_url: "https://www.google.com",
+      egress_mode: (egressMode as any) || "proxy",
+      expected_geo_json: expectedGeoJson
     });
 
     // Import cookies
@@ -345,6 +364,36 @@ export function registerIpcHandlers(): void {
     };
   });
 
+  // Egress
+  ipcMain.handle("egress:getCurrent", async () => egressService.getEgressStatus());
+  ipcMain.handle("egress:checkProfile", async (_, profileId: string) => {
+    const profile = repositories.profilesRepository.getById(profileId);
+    if (!profile) {
+      throw new Error("Profile not found");
+    }
+
+    let proxy = undefined;
+    if (profile.proxy_id) {
+      proxy = repositories.proxiesRepository.getById(profile.proxy_id);
+    }
+
+    const result = await egressService.checkEgressMatch(
+      profileId,
+      profile.egress_mode || "proxy",
+      proxy,
+      profile.expected_geo_json
+    );
+
+    return result;
+  });
+  ipcMain.handle("egress:startPoll", async () => {
+    egressService.startEgressPoll((egress) => {
+      // Notify renderer about egress change
+      // This would require a sender reference in a real implementation
+      console.log("[IRIS] Egress changed:", egress);
+    });
+  });
+
   // Log
   ipcMain.handle("log:list", async (_, limit?: number) => repositories.logRepository.list(limit));
   ipcMain.handle("log:listByProfile", async (_, profileId: string, limit?: number) => repositories.logRepository.listByProfile(profileId, limit));
@@ -366,6 +415,30 @@ export function registerIpcHandlers(): void {
       const errors = issues.filter((i) => i.severity === "error");
       if (errors.length > 0) {
         throw new Error(`Fingerprint validation failed: ${errors.map(e => e.message).join("; ")}`);
+      }
+    }
+
+    // Egress pre-flight check
+    const profile = repositories.profilesRepository.getById(profileId);
+    if (profile) {
+      let proxy = undefined;
+      if (profile.proxy_id) {
+        proxy = repositories.proxiesRepository.getById(profile.proxy_id);
+      }
+
+      const egressCheck = await egressService.checkEgressMatch(
+        profileId,
+        profile.egress_mode || "proxy",
+        proxy,
+        profile.expected_geo_json
+      );
+
+      if (!egressCheck.passed) {
+        throw new Error(`Egress check failed: ${egressCheck.mismatches.join("; ")}`);
+      }
+
+      if (egressCheck.warnings.length > 0) {
+        console.warn("[IRIS] Egress warnings:", egressCheck.warnings);
       }
     }
 

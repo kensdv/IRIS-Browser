@@ -8,6 +8,7 @@ import type {
   IrisportLocalStorage,
   IrisportFingerprint,
   IrisportProxy,
+  IrisportEgress,
   IrisportImportResult
 } from "@shared/irisport";
 
@@ -85,6 +86,14 @@ export class IrisportService {
         proxy = JSON.parse(proxyData);
       }
 
+      // Read egress
+      const egressEntry = zip.getEntry("egress.json");
+      let egress: IrisportEgress | undefined = undefined;
+      if (egressEntry) {
+        const egressData = egressEntry.getData().toString("utf-8");
+        egress = JSON.parse(egressData);
+      }
+
       // Verify checksums
       const metaEntry = zip.getEntry("meta.json");
       if (metaEntry) {
@@ -107,7 +116,8 @@ export class IrisportService {
         cookies,
         localStorage,
         fingerprint,
-        proxy
+        proxy,
+        egress
       };
     } catch (error) {
       return {

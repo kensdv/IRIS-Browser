@@ -19,6 +19,8 @@ export interface Profile {
   source_os?: string;
   machine_hostname?: string;
   imported_at?: number;
+  egress_mode?: "proxy" | "vpn" | "direct";
+  expected_geo_json?: string;
 }
 
 export interface Folder {
@@ -92,6 +94,8 @@ export interface CreateProfile {
   source_os?: string;
   machine_hostname?: string;
   imported_at?: number;
+  egress_mode?: "proxy" | "vpn" | "direct";
+  expected_geo_json?: string;
 }
 
 export interface UpdateProfile {

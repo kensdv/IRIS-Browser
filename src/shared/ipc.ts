@@ -100,7 +100,13 @@ export interface BundlesIPC {
 
 export interface IrisportIPC {
   import: (passphrase?: string) => Promise<{ canceled: boolean; filePath: string | null; result: IrisportImportResult | null }>;
-  createProfile: (importResult: IrisportImportResult, profileName: string, folderId: string | null) => Promise<{ profileId: string; proxyId?: string }>;
+  createProfile: (importResult: IrisportImportResult, profileName: string, folderId: string | null, egressMode: string, expectedGeo: any) => Promise<{ profileId: string; proxyId?: string }>;
+}
+
+export interface EgressIPC {
+  getCurrent: () => Promise<{ egress: any; lastCheck: number }>;
+  checkProfile: (profileId: string) => Promise<any>;
+  startPoll: () => Promise<void>;
 }
 
 export interface LogIPC {
@@ -156,6 +162,7 @@ export interface IpcApi {
   cookies: CookiesIPC;
   bundles: BundlesIPC;
   irisport: IrisportIPC;
+  egress: EgressIPC;
   log: LogIPC;
   browser: BrowserIPC;
   api: ApiIPC;

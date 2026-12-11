@@ -82,7 +82,12 @@ const api: IpcApi = {
   },
   irisport: {
     import: (passphrase?: string) => ipcRenderer.invoke("irisport:import", passphrase),
-    createProfile: (importResult: any, profileName: string, folderId: string | null) => ipcRenderer.invoke("irisport:createProfile", importResult, profileName, folderId)
+    createProfile: (importResult: any, profileName: string, folderId: string | null, egressMode: string, expectedGeo: any) => ipcRenderer.invoke("irisport:createProfile", importResult, profileName, folderId, egressMode, expectedGeo)
+  },
+  egress: {
+    getCurrent: () => ipcRenderer.invoke("egress:getCurrent"),
+    checkProfile: (profileId: string) => ipcRenderer.invoke("egress:checkProfile", profileId),
+    startPoll: () => ipcRenderer.invoke("egress:startPoll")
   },
   log: {
     list: (limit?: number) => ipcRenderer.invoke("log:list", limit),
