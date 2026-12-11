@@ -1,8 +1,13 @@
 // Shared types across main, preload, and renderer processes
 
 export interface IpcApi {
-  // Phase 0: placeholder for future IPC methods
   getVersion: () => Promise<string>;
+  window: {
+    minimize: () => void;
+    maximize: () => void;
+    close: () => void;
+    isMaximized: () => Promise<boolean>;
+  };
 }
 
 export interface WindowConfig {

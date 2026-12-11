@@ -45,3 +45,26 @@ app.on("window-all-closed", () => {
 
 // IPC handlers
 ipcMain.handle("get-version", () => app.getVersion());
+
+// Window controls
+ipcMain.on("window-minimize", () => {
+  if (mainWindow) mainWindow.minimize();
+});
+
+ipcMain.on("window-maximize", () => {
+  if (mainWindow) {
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    } else {
+      mainWindow.maximize();
+    }
+  }
+});
+
+ipcMain.on("window-close", () => {
+  if (mainWindow) mainWindow.close();
+});
+
+ipcMain.handle("window-is-maximized", () => {
+  return mainWindow?.isMaximized() ?? false;
+});
