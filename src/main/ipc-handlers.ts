@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow, dialog } from "electron";
+import { ipcMain, BrowserWindow, dialog, app } from "electron";
 import fs from "fs";
 import * as repositories from "./db/repositories";
 import { BrowserService } from "./browser";
@@ -12,16 +12,48 @@ import { HealthScoreService } from "./health";
 import { DiscoveryService } from "./discovery";
 import type { IpcApi } from "../shared/ipc";
 
-const browserService = new BrowserService();
-const fingerprintGenerator = new FingerprintGenerator();
-const consistencyEngine = new ConsistencyEngine();
-const fingerprintVerifier = new FingerprintVerifier();
-const proxyService = new ProxyService();
-const cookieParser = new CookieParser();
-const bundleService = new BundleService();
-const irisportService = IrisportService;
-const egressService = EgressService;
-const healthScoreService = HealthScoreService;
+let _browserService: BrowserService | null = null;
+let _fingerprintGenerator: FingerprintGenerator | null = null;
+let _consistencyEngine: ConsistencyEngine | null = null;
+let _fingerprintVerifier: FingerprintVerifier | null = null;
+let _proxyService: ProxyService | null = null;
+let _cookieParser: CookieParser | null = null;
+let _bundleService: BundleService | null = null;
+
+function getBrowserService(): BrowserService {
+  if (!_browserService) _browserService = new BrowserService();
+  return _browserService;
+}
+
+function getFingerprintGenerator(): FingerprintGenerator {
+  if (!_fingerprintGenerator) _fingerprintGenerator = new FingerprintGenerator();
+  return _fingerprintGenerator;
+}
+
+function getConsistencyEngine(): ConsistencyEngine {
+  if (!_consistencyEngine) _consistencyEngine = new ConsistencyEngine();
+  return _consistencyEngine;
+}
+
+function getFingerprintVerifier(): FingerprintVerifier {
+  if (!_fingerprintVerifier) _fingerprintVerifier = new FingerprintVerifier();
+  return _fingerprintVerifier;
+}
+
+function getProxyService(): ProxyService {
+  if (!_proxyService) _proxyService = new ProxyService();
+  return _proxyService;
+}
+
+function getCookieParser(): CookieParser {
+  if (!_cookieParser) _cookieParser = new CookieParser();
+  return _cookieParser;
+}
+
+function getBundleService(): BundleService {
+  if (!_bundleService) _bundleService = new BundleService();
+  return _bundleService;
+}
 
 export function runStartupTasks(): void {
   const purged = repositories.profilesRepository.autoPurgeOld(30);
@@ -81,15 +113,15 @@ export function registerIpcHandlers(): void {
   });
 
   // Fingerprint
-  ipcMain.handle("fingerprint:getPresets", async () => fingerprintGenerator.getPresets());
+  ipcMain.handle("fingerprint:getPresets", async () => getFingerprintGenerator().getPresets());
   ipcMain.handle("fingerprint:generate", async (_, mode, presetId, manualFingerprint) => {
-    return fingerprintGenerator.generate(mode, presetId, manualFingerprint);
+    return getFingerprintGenerator().generate(mode, presetId, manualFingerprint);
   });
   ipcMain.handle("fingerprint:validate", async (_, fingerprint) => {
-    return consistencyEngine.validateFingerprint(fingerprint);
+    return getConsistencyEngine().validateFingerprint(fingerprint);
   });
   ipcMain.handle("fingerprint:verify", async (_, fingerprintMode, fingerprintPresetId, manualFingerprint, headless) => {
-    return fingerprintVerifier.verifyProfile(fingerprintMode, fingerprintPresetId, manualFingerprint, headless);
+    return getFingerprintVerifier().verifyProfile(fingerprintMode, fingerprintPresetId, manualFingerprint, headless);
   });
 
   // Folders
@@ -131,7 +163,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("proxies:check", async (_, id: string) => {
     const proxy = repositories.proxiesRepository.getById(id);
     if (!proxy) throw new Error("Proxy not found");
-    const result = await proxyService.checkProxy(proxy);
+    const result = await getProxyService().checkProxy(proxy);
     repositories.proxiesRepository.updateStatus(id, result.success ? "working" : "not_working");
     return result;
   });
@@ -139,7 +171,7 @@ export function registerIpcHandlers(): void {
     const proxies = repositories.proxiesRepository.list();
     const results = await Promise.all(
       proxies.map(async (proxy) => {
-        const result = await proxyService.checkProxy(proxy);
+        const result = await getProxyService().checkProxy(proxy);
         repositories.proxiesRepository.updateStatus(proxy.id, result.success ? "working" : "not_working");
         return result;
       })
@@ -151,8 +183,8 @@ export function registerIpcHandlers(): void {
     const proxies = [];
     for (const line of lines) {
       const data = format === "url" 
-        ? proxyService.parseProxyLine(line)
-        : proxyService.parseCSVLine(line);
+        ? getProxyService().parseProxyLine(line)
+        : getProxyService().parseCSVLine(line);
       if (data) {
         const proxy = repositories.proxiesRepository.create(data);
         proxies.push(proxy);
@@ -166,7 +198,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("cookies:list", async (_, profileId: string) => repositories.cookiesRepository.list(profileId));
   ipcMain.handle("cookies:search", async (_, profileId: string, query: string) => repositories.cookiesRepository.search(profileId, query));
   ipcMain.handle("cookies:parseImport", async (_, content: string, filename?: string) => {
-    return cookieParser.parse(content, filename);
+    return getCookieParser().parse(content, filename);
   });
   ipcMain.handle("cookies:import", async (_, profileId: string, cookies: any[], policy: "skip" | "overwrite" | "keep_both") => {
     const result = repositories.cookiesRepository.batchUpsert(profileId, cookies, policy);
@@ -177,15 +209,15 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("cookies:clear", async (_, profileId: string) => repositories.cookiesRepository.clearProfile(profileId));
   ipcMain.handle("cookies:exportNetscape", async (_, profileId: string) => {
     const cookies = repositories.cookiesRepository.list(profileId);
-    return cookieParser.exportToNetscape(cookies);
+    return getCookieParser().exportToNetscape(cookies);
   });
   ipcMain.handle("cookies:exportJSON", async (_, profileId: string) => {
     const cookies = repositories.cookiesRepository.list(profileId);
-    return cookieParser.exportToEditThisCookie(cookies);
+    return getCookieParser().exportToEditThisCookie(cookies);
   });
   ipcMain.handle("cookies:exportPlaywright", async (_, profileId: string) => {
     const cookies = repositories.cookiesRepository.list(profileId);
-    return cookieParser.exportToPlaywright(cookies);
+    return getCookieParser().exportToPlaywright(cookies);
   });
 
   // Bundles
@@ -197,7 +229,7 @@ export function registerIpcHandlers(): void {
     const proxy = profile.proxy_id ? repositories.proxiesRepository.getById(profileId) ?? null : null;
     const cookies = options.includeCookies ? repositories.cookiesRepository.list(profileId) : [];
 
-    const bundleBuffer = await bundleService.exportProfile(profile, fingerprint, proxy, cookies, options);
+    const bundleBuffer = await getBundleService().exportProfile(profile, fingerprint, proxy, cookies, options);
     
     const { canceled, filePath } = await dialog.showSaveDialog({
       defaultPath: `${profile.name.replace(/[^a-z0-9]/gi, "_")}.iris`,
@@ -230,7 +262,7 @@ export function registerIpcHandlers(): void {
     }
 
     const bundlePath = filePaths[0];
-    const result = await bundleService.importBundle(bundlePath);
+    const result = await getBundleService().importBundle(bundlePath);
     
     return { canceled: false, filePath: bundlePath, result };
   });
@@ -249,7 +281,7 @@ export function registerIpcHandlers(): void {
       return { canceled: true, filePath: null, result: null };
     }
 
-    const result = await irisportService.import(filePaths[0], passphrase);
+    const result = await IrisportService.import(filePaths[0], passphrase);
     
     return { canceled: false, filePath: filePaths[0], result };
   });
@@ -368,7 +400,7 @@ export function registerIpcHandlers(): void {
   });
 
   // Egress
-  ipcMain.handle("egress:getCurrent", async () => egressService.getEgressStatus());
+  ipcMain.handle("egress:getCurrent", async () => EgressService.getEgressStatus());
   ipcMain.handle("egress:checkProfile", async (_, profileId: string) => {
     const profile = repositories.profilesRepository.getById(profileId);
     if (!profile) {
@@ -380,7 +412,7 @@ export function registerIpcHandlers(): void {
       proxy = repositories.proxiesRepository.getById(profile.proxy_id);
     }
 
-    const result = await egressService.checkEgressMatch(
+    const result = await EgressService.checkEgressMatch(
       profileId,
       profile.egress_mode || "proxy",
       proxy,
@@ -390,7 +422,7 @@ export function registerIpcHandlers(): void {
     return result;
   });
   ipcMain.handle("egress:startPoll", async () => {
-    egressService.startEgressPoll((egress) => {
+    EgressService.startEgressPoll((egress) => {
       // Notify renderer about egress change
       // This would require a sender reference in a real implementation
       console.log("[IRIS] Egress changed:", egress);
@@ -409,7 +441,7 @@ export function registerIpcHandlers(): void {
       proxy = repositories.proxiesRepository.getById(profile.proxy_id);
     }
 
-    const actualEgress = await egressService.getCurrentEgress(
+    const actualEgress = await EgressService.getCurrentEgress(
       profile.egress_mode === "proxy" ? proxy : undefined
     );
     const expectedEgress = profile.expected_geo_json ? JSON.parse(profile.expected_geo_json) : null;
@@ -419,7 +451,7 @@ export function registerIpcHandlers(): void {
     // For now, assume WebRTC is leak-free - in a real implementation, this would be checked
     const webRTCLeakFree = true;
 
-    const result = healthScoreService.calculate(
+    const result = HealthScoreService.calculate(
       profileId,
       profile.egress_mode || "proxy",
       actualEgress,
@@ -448,8 +480,8 @@ export function registerIpcHandlers(): void {
   // Browser
   ipcMain.handle("browser:launch", async (_, profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId) => {
     if (!overrideValidation) {
-      const fingerprint = fingerprintGenerator.generate(fingerprintMode, fingerprintPresetId, manualFingerprint);
-      const issues = consistencyEngine.validateFingerprint(fingerprint);
+      const fingerprint = getFingerprintGenerator().generate(fingerprintMode, fingerprintPresetId, manualFingerprint);
+      const issues = getConsistencyEngine().validateFingerprint(fingerprint);
       const errors = issues.filter((i) => i.severity === "error");
       if (errors.length > 0) {
         throw new Error(`Fingerprint validation failed: ${errors.map(e => e.message).join("; ")}`);
@@ -464,7 +496,7 @@ export function registerIpcHandlers(): void {
         proxy = repositories.proxiesRepository.getById(profile.proxy_id);
       }
 
-      const egressCheck = await egressService.checkEgressMatch(
+      const egressCheck = await EgressService.checkEgressMatch(
         profileId,
         profile.egress_mode || "proxy",
         proxy,
@@ -485,27 +517,27 @@ export function registerIpcHandlers(): void {
       proxy = repositories.proxiesRepository.getById(proxyId);
     }
 
-    const instance = browserService.launch(profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, proxy);
+    const instance = getBrowserService().launch(profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, proxy);
     repositories.logRepository.add(profileId, "profile_launched", `Profile launched with ${fingerprintMode} fingerprint`);
     return instance;
   });
 
   ipcMain.handle("browser:stop", async (_, profileId: string) => {
-    const result = browserService.stop(profileId);
+    const result = getBrowserService().stop(profileId);
     repositories.logRepository.add(profileId, "profile_stopped", "Profile stopped");
     return result;
   });
 
   ipcMain.handle("browser:getInstance", async (_, profileId: string) => {
-    return browserService.getInstance(profileId);
+    return getBrowserService().getInstance(profileId);
   });
 
   ipcMain.handle("browser:getAllInstances", async () => {
-    return browserService.getAllInstances();
+    return getBrowserService().getAllInstances();
   });
 
   ipcMain.handle("browser:stopAll", async () => {
-    browserService.stopAll();
+    getBrowserService().stopAll();
   });
 
   const statusListeners = new Set<any>();
@@ -518,7 +550,7 @@ export function registerIpcHandlers(): void {
     }
   };
 
-  browserService.on("status", handleStatus);
+  getBrowserService().on("status", handleStatus);
 
   ipcMain.on("browser:subscribeStatus", (event) => {
     statusListeners.add(event.sender);
@@ -542,8 +574,8 @@ export function registerIpcHandlers(): void {
   // General Settings
   ipcMain.handle("settings:get", async () => repositories.settingsRepository.get());
   ipcMain.handle("settings:set", async (_, settings: any) => repositories.settingsRepository.set(settings));
-  ipcMain.handle("settings:getDataDirectory", async () => repositories.settingsRepository.getDataDirectory());
-  ipcMain.handle("settings:clearChromeData", async () => repositories.settingsRepository.clearChromeDataCaches());
+  ipcMain.handle("settings:getDataDirectory", async () => repositories.settingsRepository.getDataDirectory(app.getPath("userData")));
+  ipcMain.handle("settings:clearChromeData", async () => repositories.settingsRepository.clearChromeDataCaches(app.getPath("userData")));
   ipcMain.handle("settings:isOnboardingCompleted", async () => repositories.settingsRepository.isOnboardingCompleted());
   ipcMain.handle("settings:setOnboardingCompleted", async (_, completed: boolean) => repositories.settingsRepository.setOnboardingCompleted(completed));
   ipcMain.handle("settings:getHealthCheck", async () => {

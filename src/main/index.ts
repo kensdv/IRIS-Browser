@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from "electron";
 import path from "path";
-import { closeDatabase } from "./db";
+import { closeDatabase, setUserDataPath } from "./db";
 import { registerIpcHandlers, stopAllBrowsers, runStartupTasks } from "./ipc-handlers";
 import { ApiServer } from "./api/apiServer";
 import { settingsRepository } from "./db/repositories/settings";
@@ -19,7 +19,7 @@ function createWindow(): void {
     titleBarStyle: "hidden",
     show: !startMinimized,
     webPreferences: {
-      preload: path.join(__dirname, "../preload/index.js"),
+      preload: path.join(__dirname, "../../preload/index.js"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false
@@ -28,10 +28,10 @@ function createWindow(): void {
   });
 
   if (process.env.NODE_ENV === "development") {
-    mainWindow.loadFile("dist/renderer/index.html");
+    mainWindow.loadFile(path.join(__dirname, "../../../dist/renderer/index.html"));
     mainWindow.webContents.openDevTools();
   } else {
-    mainWindow.loadFile(path.join(__dirname, "../renderer/index.html"));
+    mainWindow.loadFile(path.join(__dirname, "../../../dist/renderer/index.html"));
   }
 
   if (startMinimized) {
@@ -40,16 +40,17 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  setUserDataPath(app.getPath("userData"));
   runStartupTasks();
   registerIpcHandlers();
-  
+
   if (settingsRepository.isApiEnabled()) {
     const apiToken = settingsRepository.getOrCreateApiToken();
     const apiPort = settingsRepository.getApiPort();
     apiServer = new ApiServer(apiPort, apiToken);
     apiServer.start();
   }
-  
+
   createWindow();
 
   app.on("activate", () => {

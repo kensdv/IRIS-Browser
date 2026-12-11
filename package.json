@@ -2,7 +2,7 @@
   "name": "iris-browser",
   "version": "0.0.1",
   "description": "Anti-detect browser",
-  "main": "dist/main/index.js",
+  "main": "dist/main/main/index.js",
   "scripts": {
     "dev": "npm run build:renderer && npm run build:main && npm run build:preload && node scripts/dev.js",
     "build": "npm run build:renderer && node build/copy-assets.js && npm run build:main && npm run build:preload",
@@ -79,11 +79,13 @@
       "assets/**/*"
     ],
     "win": {
-      "target": "nsis",
-      "icon": "assets/branding/icons/icon-512x512.png"
+      "target": "nsis"
     },
     "nsis": {
-      "oneClick": false
+      "oneClick": true,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": false,
+      "deleteAppDataOnUninstall": false
     }
   }
 }

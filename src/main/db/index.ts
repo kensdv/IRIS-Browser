@@ -1,13 +1,20 @@
 import Database from "better-sqlite3";
 import path from "path";
-import { app } from "electron";
 import { runMigrations, getDatabasePath } from "./migrations";
 
 let db: Database.Database | null = null;
+let userDataPath: string | null = null;
+
+export function setUserDataPath(path: string): void {
+  userDataPath = path;
+}
 
 export function getDatabase(): Database.Database {
   if (!db) {
-    const dbPath = getDatabasePath();
+    if (!userDataPath) {
+      throw new Error("userDataPath not set. Call setUserDataPath() before getDatabase().");
+    }
+    const dbPath = getDatabasePath(userDataPath);
     const dbDir = path.dirname(dbPath);
 
     // Ensure directory exists
