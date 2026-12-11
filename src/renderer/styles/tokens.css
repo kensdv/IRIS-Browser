@@ -1,0 +1,58 @@
+/* IRIS Design Tokens - Burgundy Theme */
+:root {
+  /* Backgrounds */
+  --iris-bg-deep: #2A0A12;
+  --iris-bg-base: #3A1019;
+  --iris-bg-raised: #4A0E1A;
+  --iris-bg-hover: #5C1524;
+
+  /* Borders */
+  --iris-border: #6B1F2A;
+
+  /* Accents */
+  --iris-accent: #8B2E3E;
+  --iris-accent-hi: #A83A4C;
+
+  /* Gold */
+  --iris-gold: #D4AF37;
+
+  /* Text */
+  --iris-text: #F5F5F5;
+  --iris-text-dim: #B9A8AD;
+
+  /* Semantic */
+  --iris-success: #3FA97A;
+  --iris-warn: #E0A030;
+  --iris-danger: #C0392B;
+
+  /* Typography scale */
+  --iris-text-xs: 12px;
+  --iris-text-sm: 13px;
+  --iris-text-base: 14px;
+  --iris-text-lg: 16px;
+  --iris-text-xl: 20px;
+  --iris-text-2xl: 24px;
+
+  /* Border radius */
+  --iris-radius-sm: 4px;
+  --iris-radius-md: 6px;
+  --iris-radius-lg: 10px;
+  --iris-radius-pill: 999px;
+}
+
+/* Light theme stub */
+[data-theme="light"] {
+  --iris-bg-deep: #F8F6F5;
+  --iris-bg-base: #FFFFFF;
+  --iris-bg-raised: #F0EDEC;
+  --iris-bg-hover: #E8E2DE;
+  --iris-border: #D0C8C2;
+  --iris-accent: #8B2E3E;
+  --iris-accent-hi: #A83A4C;
+  --iris-gold: #B8941F;
+  --iris-text: #1A1412;
+  --iris-text-dim: #6B615E;
+  --iris-success: #2E8B6A;
+  --iris-warn: #B8860B;
+  --iris-danger: #A03020;
+}
