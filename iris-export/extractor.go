@@ -17,30 +17,46 @@ type Extractor interface {
 	Extract() (*Bundle, error)
 	GetSourceBrowser() string
 	GetSourceProfile() string
+	GetProfilePath() string
+	GetCookieCount() (int, error)
+	IsLocked() bool
 }
 
 type ChromiumExtractor struct {
 	ProfilePath string
+	BrowserName string
+	DisplayName string
 }
 
 type FirefoxExtractor struct {
 	ProfilePath string
+	DisplayName string
 }
 
-func NewChromiumExtractor(browser string) (*ChromiumExtractor, error) {
-	profilePath, err := findChromiumProfile(browser)
-	if err != nil {
-		return nil, err
-	}
-	return &ChromiumExtractor{ProfilePath: profilePath}, nil
+type DiscoveredProfile struct {
+	Browser      string
+	BrowserPath  string
+	ProfilePath  string
+	DisplayName  string
+	CookieCount  int
+	LastModified time.Time
+	IsLocked     bool
+	EstimatedLogins int
 }
 
-func NewFirefoxExtractor() (*FirefoxExtractor, error) {
-	profilePath, err := findFirefoxProfile()
-	if err != nil {
-		return nil, err
-	}
-	return &FirefoxExtractor{ProfilePath: profilePath}, nil
+func NewChromiumExtractor(browser, profilePath, displayName string) (*ChromiumExtractor, error) {
+	return &ChromiumExtractor{
+		ProfilePath: profilePath,
+		BrowserName: browser,
+		DisplayName: displayName,
+	}, nil
+}
+
+func NewFirefoxExtractor(profilePath, displayName string) (*FirefoxExtractor, error) {
+	return &FirefoxExtractor{
+		ProfilePath: profilePath,
+		DisplayName: displayName,
+	}, nil
 }
 
 func findChromiumProfile(browser string) (string, error) {
@@ -157,11 +173,70 @@ func (e *ChromiumExtractor) Extract() (*Bundle, error) {
 }
 
 func (e *ChromiumExtractor) GetSourceBrowser() string {
-	return "Chromium"
+	return e.BrowserName
 }
 
 func (e *ChromiumExtractor) GetSourceProfile() string {
-	return filepath.Base(e.ProfilePath)
+	return e.DisplayName
+}
+
+func (e *ChromiumExtractor) GetProfilePath() string {
+	return e.ProfilePath
+}
+
+func (e *ChromiumExtractor) GetCookieCount() (int, error) {
+	cookiesPath := filepath.Join(e.ProfilePath, "Network", "Cookies")
+	if _, err := os.Stat(cookiesPath); os.IsNotExist(err) {
+		cookiesPath = filepath.Join(e.ProfilePath, "Cookies")
+		if _, err := os.Stat(cookiesPath); os.IsNotExist(err) {
+			return 0, nil
+		}
+	}
+
+	// Open read-only with WAL-safe URI
+	uri := fmt.Sprintf("file:%s?immutable=1&mode=ro", cookiesPath)
+	db, err := sql.Open("sqlite3", uri)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+
+	var count int
+	err = db.QueryRow("SELECT COUNT(*) FROM cookies").Scan(&count)
+	if err != nil {
+		return 0, err
+	}
+
+	return count, nil
+}
+
+func (e *ChromiumExtractor) IsLocked() bool {
+	// Check for lock file
+	lockPath := filepath.Join(e.ProfilePath, "SingletonLock")
+	if _, err := os.Stat(lockPath); err == nil {
+		return true
+	}
+
+	// Try to open cookies DB in read-only mode - if it fails, it's locked
+	cookiesPath := filepath.Join(e.ProfilePath, "Network", "Cookies")
+	if _, err := os.Stat(cookiesPath); os.IsNotExist(err) {
+		cookiesPath = filepath.Join(e.ProfilePath, "Cookies")
+	}
+
+	if _, err := os.Stat(cookiesPath); os.IsNotExist(err) {
+		return false
+	}
+
+	uri := fmt.Sprintf("file:%s?immutable=1&mode=ro", cookiesPath)
+	db, err := sql.Open("sqlite3", uri)
+	if err != nil {
+		return true
+	}
+	defer db.Close()
+
+	// Try a simple query
+	_, err = db.Query("SELECT 1 LIMIT 1")
+	return err != nil
 }
 
 func (e *ChromiumExtractor) extractCookies() ([]ExportedCookie, error) {
@@ -404,7 +479,57 @@ func (e *FirefoxExtractor) GetSourceBrowser() string {
 }
 
 func (e *FirefoxExtractor) GetSourceProfile() string {
-	return filepath.Base(e.ProfilePath)
+	return e.DisplayName
+}
+
+func (e *FirefoxExtractor) GetProfilePath() string {
+	return e.ProfilePath
+}
+
+func (e *FirefoxExtractor) GetCookieCount() (int, error) {
+	cookiesPath := filepath.Join(e.ProfilePath, "cookies.sqlite")
+	if _, err := os.Stat(cookiesPath); os.IsNotExist(err) {
+		return 0, nil
+	}
+
+	uri := fmt.Sprintf("file:%s?immutable=1&mode=ro", cookiesPath)
+	db, err := sql.Open("sqlite3", uri)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+
+	var count int
+	err = db.QueryRow("SELECT COUNT(*) FROM moz_cookies").Scan(&count)
+	if err != nil {
+		return 0, err
+	}
+
+	return count, nil
+}
+
+func (e *FirefoxExtractor) IsLocked() bool {
+	// Firefox uses parent.lock
+	lockPath := filepath.Join(e.ProfilePath, "parent.lock")
+	if _, err := os.Stat(lockPath); err == nil {
+		return true
+	}
+
+	// Try to open DB
+	cookiesPath := filepath.Join(e.ProfilePath, "cookies.sqlite")
+	if _, err := os.Stat(cookiesPath); os.IsNotExist(err) {
+		return false
+	}
+
+	uri := fmt.Sprintf("file:%s?immutable=1&mode=ro", cookiesPath)
+	db, err := sql.Open("sqlite3", uri)
+	if err != nil {
+		return true
+	}
+	defer db.Close()
+
+	_, err = db.Query("SELECT 1 LIMIT 1")
+	return err != nil
 }
 
 func (e *FirefoxExtractor) extractCookies() ([]ExportedCookie, error) {
@@ -527,4 +652,366 @@ func decryptCookieValue(encryptedValue string, masterKey []byte) (string, error)
 		return encryptedValue, nil // Simplified - would need full crypto implementation
 	}
 	return encryptedValue, nil
+}
+
+// Discovery methods
+
+type BrowserInstallation struct {
+	Name string
+	Path string
+	UserDataDir string
+}
+
+func DiscoverBrowsers() ([]BrowserInstallation, error) {
+	var browsers []BrowserInstallation
+
+	switch runtime.GOOS {
+	case "windows":
+		browsers = discoverBrowsersWindows()
+	case "darwin":
+		browsers = discoverBrowsersMacOS()
+	case "linux":
+		browsers = discoverBrowsersLinux()
+	default:
+		return nil, fmt.Errorf("unsupported OS: %s", runtime.GOOS)
+	}
+
+	return browsers, nil
+}
+
+func discoverBrowsersWindows() []BrowserInstallation {
+	var browsers []BrowserInstallation
+	usr, _ := user.Current()
+
+	// Known browser paths
+	candidates := []struct {
+		name string
+		appDataPath string
+		programFilesPath string
+		exeName string
+	}{
+		{"Chrome", filepath.Join(usr.HomeDir, "AppData", "Local", "Google", "Chrome", "User Data"), filepath.Join(os.Getenv("ProgramFiles"), "Google", "Chrome", "Application"), "chrome.exe"},
+		{"Edge", filepath.Join(usr.HomeDir, "AppData", "Local", "Microsoft", "Edge", "User Data"), filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "Edge", "Application"), "msedge.exe"},
+		{"Brave", filepath.Join(usr.HomeDir, "AppData", "Local", "BraveSoftware", "Brave-Browser", "User Data"), filepath.Join(os.Getenv("ProgramFiles"), "BraveSoftware", "Brave-Browser", "Application"), "brave.exe"},
+		{"Vivaldi", filepath.Join(usr.HomeDir, "AppData", "Local", "Vivaldi", "User Data"), filepath.Join(os.Getenv("ProgramFiles"), "Vivaldi", "Application"), "vivaldi.exe"},
+		{"Opera", filepath.Join(usr.HomeDir, "AppData", "Roaming", "Opera Software", "Opera Stable"), filepath.Join(os.Getenv("ProgramFiles"), "Opera"), "opera.exe"},
+		{"Firefox", filepath.Join(usr.HomeDir, "AppData", "Roaming", "Mozilla", "Firefox", "Profiles"), filepath.Join(os.Getenv("ProgramFiles"), "Mozilla Firefox"), "firefox.exe"},
+	}
+
+	for _, c := range candidates {
+		if _, err := os.Stat(c.appDataPath); err == nil {
+			browsers = append(browsers, BrowserInstallation{
+				Name: c.name,
+				Path: filepath.Join(c.programFilesPath, c.exeName),
+				UserDataDir: c.appDataPath,
+			})
+		}
+	}
+
+	return browsers
+}
+
+func discoverBrowsersMacOS() []BrowserInstallation {
+	var browsers []BrowserInstallation
+	usr, _ := user.Current()
+
+	// Known browser paths
+	candidates := []struct {
+		name string
+		appName string
+		userDataDir string
+	}{
+		{"Chrome", "Google Chrome.app", filepath.Join(usr.HomeDir, "Library", "Application Support", "Google", "Chrome")},
+		{"Edge", "Microsoft Edge.app", filepath.Join(usr.HomeDir, "Library", "Application Support", "Microsoft Edge")},
+		{"Brave", "Brave Browser.app", filepath.Join(usr.HomeDir, "Library", "Application Support", "BraveSoftware", "Brave-Browser")},
+		{"Vivaldi", "Vivaldi.app", filepath.Join(usr.HomeDir, "Library", "Application Support", "Vivaldi")},
+		{"Opera", "Opera.app", filepath.Join(usr.HomeDir, "Library", "Application Support", "com.operasoftware.Opera")},
+		{"Firefox", "Firefox.app", filepath.Join(usr.HomeDir, "Library", "Application Support", "Firefox")},
+	}
+
+	for _, c := range candidates {
+		appPath := filepath.Join("/Applications", c.appName)
+		if _, err := os.Stat(appPath); err == nil {
+			browsers = append(browsers, BrowserInstallation{
+				Name: c.name,
+				Path: appPath,
+				UserDataDir: c.userDataDir,
+			})
+		}
+	}
+
+	return browsers
+}
+
+func discoverBrowsersLinux() []BrowserInstallation {
+	var browsers []BrowserInstallation
+	usr, _ := user.Current()
+
+	// Known browser paths
+	candidates := []struct {
+		name string
+		configPath string
+	}{
+		{"Chrome", filepath.Join(usr.HomeDir, ".config", "google-chrome")},
+		{"Chromium", filepath.Join(usr.HomeDir, ".config", "chromium")},
+		{"Edge", filepath.Join(usr.HomeDir, ".config", "microsoft-edge")},
+		{"Brave", filepath.Join(usr.HomeDir, ".config", "BraveSoftware", "Brave-Browser")},
+		{"Vivaldi", filepath.Join(usr.HomeDir, ".config", "vivaldi")},
+		{"Opera", filepath.Join(usr.HomeDir, ".config", "opera")},
+		{"Firefox", filepath.Join(usr.HomeDir, ".mozilla", "firefox")},
+	}
+
+	for _, c := range candidates {
+		if _, err := os.Stat(c.configPath); err == nil {
+			browsers = append(browsers, BrowserInstallation{
+				Name: c.name,
+				Path: "", // Would need PATH check
+				UserDataDir: c.configPath,
+			})
+		}
+	}
+
+	return browsers
+}
+
+func DiscoverProfiles() ([]DiscoveredProfile, error) {
+	browsers, err := DiscoverBrowsers()
+	if err != nil {
+		return nil, err
+	}
+
+	var profiles []DiscoveredProfile
+
+	for _, browser := range browsers {
+		var browserProfiles []DiscoveredProfile
+
+		switch browser.Name {
+		case "Chrome", "Edge", "Brave", "Vivaldi", "Opera", "Chromium":
+			browserProfiles = discoverChromiumProfiles(browser)
+		case "Firefox":
+			browserProfiles = discoverFirefoxProfiles(browser)
+		}
+
+		profiles = append(profiles, browserProfiles...)
+	}
+
+	return profiles, nil
+}
+
+func discoverChromiumProfiles(browser BrowserInstallation) []DiscoveredProfile {
+	var profiles []DiscoveredProfile
+
+	// Read Local State for profile info
+	localStatePath := filepath.Join(browser.UserDataDir, "Local State")
+	localStateData, err := os.ReadFile(localStatePath)
+	var profileInfo map[string]interface{}
+	if err == nil {
+		json.Unmarshal(localStateData, &profileInfo)
+	}
+
+	// Enumerate profile directories
+	entries, err := os.ReadDir(browser.UserDataDir)
+	if err != nil {
+		return profiles
+	}
+
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+
+		profileName := entry.Name()
+
+		// Skip system profiles
+		if profileName == "System Profile" || profileName == "Guest Profile" {
+			continue
+		}
+
+		profilePath := filepath.Join(browser.UserDataDir, profileName)
+
+		// Get display name from info_cache if available
+		displayName := profileName
+		if infoCache, ok := profileInfo["profile"].(map[string]interface{}); ok {
+			if info, ok := infoCache["info_cache"].(map[string]interface{}); ok {
+				if profileInfo, ok := info[profileName].(map[string]interface{}); ok {
+					if name, ok := profileInfo["name"].(string); ok {
+						displayName = name
+					}
+				}
+			}
+		}
+
+		// Count cookies
+		cookieCount := 0
+		extractor, _ := NewChromiumExtractor(browser.Name, profilePath, displayName)
+		if extractor != nil {
+			cookieCount, _ = extractor.GetCookieCount()
+		}
+
+		// Get last modified
+		var lastModified time.Time
+		if info, err := os.Stat(profilePath); err == nil {
+			lastModified = info.ModTime()
+		}
+
+		// Check if locked
+		isLocked := false
+		if extractor != nil {
+			isLocked = extractor.IsLocked()
+		}
+
+		// Estimate logins (count domains with non-expired cookies)
+		estimatedLogins := estimateLoginsChromium(profilePath)
+
+		profiles = append(profiles, DiscoveredProfile{
+			Browser: browser.Name,
+			BrowserPath: browser.Path,
+			ProfilePath: profilePath,
+			DisplayName: displayName,
+			CookieCount: cookieCount,
+			LastModified: lastModified,
+			IsLocked: isLocked,
+			EstimatedLogins: estimatedLogins,
+		})
+	}
+
+	return profiles
+}
+
+func discoverFirefoxProfiles(browser BrowserInstallation) []DiscoveredProfile {
+	var profiles []DiscoveredProfile
+
+	// Parse profiles.ini
+	profilesIniPath := filepath.Join(browser.UserDataDir, "profiles.ini")
+	profilesIniData, err := os.ReadFile(profilesIniPath)
+	if err != nil {
+		return profiles
+	}
+
+	// Simple INI parsing
+	lines := strings.Split(string(profilesIniData), "\n")
+	var currentProfile *struct {
+		path string
+		name string
+		isRelative bool
+	}
+
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[Profile") {
+			if currentProfile != nil {
+				profilePath := currentProfile.path
+				if currentProfile.isRelative {
+					profilePath = filepath.Join(browser.UserDataDir, currentProfile.path)
+				}
+
+				cookieCount := 0
+				extractor, _ := NewFirefoxExtractor(profilePath, currentProfile.name)
+				if extractor != nil {
+					cookieCount, _ = extractor.GetCookieCount()
+				}
+
+				var lastModified time.Time
+				if info, err := os.Stat(profilePath); err == nil {
+					lastModified = info.ModTime()
+				}
+
+				isLocked := false
+				if extractor != nil {
+					isLocked = extractor.IsLocked()
+				}
+
+				estimatedLogins := estimateLoginsFirefox(profilePath)
+
+				profiles = append(profiles, DiscoveredProfile{
+					Browser: browser.Name,
+					BrowserPath: browser.Path,
+					ProfilePath: profilePath,
+					DisplayName: currentProfile.name,
+					CookieCount: cookieCount,
+					LastModified: lastModified,
+					IsLocked: isLocked,
+					EstimatedLogins: estimatedLogins,
+				})
+			}
+			currentProfile = &struct {
+				path string
+				name string
+				isRelative bool
+			}{}
+		} else if strings.HasPrefix(line, "Path=") {
+			if currentProfile != nil {
+				currentProfile.path = strings.TrimPrefix(line, "Path=")
+			}
+		} else if strings.HasPrefix(line, "Name=") {
+			if currentProfile != nil {
+				currentProfile.name = strings.TrimPrefix(line, "Name=")
+			}
+		} else if strings.HasPrefix(line, "IsRelative=") {
+			if currentProfile != nil {
+				currentProfile.isRelative = strings.TrimPrefix(line, "IsRelative=") == "1"
+			}
+		}
+	}
+
+	return profiles
+}
+
+func estimateLoginsChromium(profilePath string) int {
+	// Simplified: count distinct domains with cookies
+	cookiesPath := filepath.Join(profilePath, "Network", "Cookies")
+	if _, err := os.Stat(cookiesPath); os.IsNotExist(err) {
+		cookiesPath = filepath.Join(profilePath, "Cookies")
+	}
+
+	if _, err := os.Stat(cookiesPath); os.IsNotExist(err) {
+		return 0
+	}
+
+	uri := fmt.Sprintf("file:%s?immutable=1&mode=ro", cookiesPath)
+	db, err := sql.Open("sqlite3", uri)
+	if err != nil {
+		return 0
+	}
+	defer db.Close()
+
+	rows, err := db.Query("SELECT DISTINCT host_key FROM cookies WHERE expires_utc > strftime('%s', 'now')")
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+
+	count := 0
+	for rows.Next() {
+		count++
+	}
+
+	return count
+}
+
+func estimateLoginsFirefox(profilePath string) int {
+	cookiesPath := filepath.Join(profilePath, "cookies.sqlite")
+	if _, err := os.Stat(cookiesPath); os.IsNotExist(err) {
+		return 0
+	}
+
+	uri := fmt.Sprintf("file:%s?immutable=1&mode=ro", cookiesPath)
+	db, err := sql.Open("sqlite3", uri)
+	if err != nil {
+		return 0
+	}
+	defer db.Close()
+
+	rows, err := db.Query("SELECT DISTINCT host FROM moz_cookies WHERE expiry > strftime('%s', 'now')")
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+
+	count := 0
+	for rows.Next() {
+		count++
+	}
+
+	return count
 }
