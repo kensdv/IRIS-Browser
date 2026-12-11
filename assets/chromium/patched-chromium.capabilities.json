@@ -1,0 +1,11 @@
+{
+  "patchVersion": "1.0.0",
+  "kernelLevelSpoofing": true,
+  "webglSpoofing": true,
+  "canvasSpoofing": true,
+  "audioSpoofing": true,
+  "fontSpoofing": true,
+  "webrtcControl": true,
+  "userAgentSuffix": "IRIS/1.0",
+  "description": "Patched Chromium with kernel-level fingerprint spoofing for IRIS Browser"
+}

@@ -48,4 +48,18 @@ if (fs.existsSync(verifierSource)) {
   console.log('Copied verifier.html');
 }
 
+// Copy Chromium assets (capabilities manifest for patched binary)
+const chromiumSource = path.join(sourceDir, 'chromium');
+const chromiumDest = path.join(destDir, 'chromium');
+if (fs.existsSync(chromiumSource)) {
+  if (!fs.existsSync(chromiumDest)) {
+    fs.mkdirSync(chromiumDest, { recursive: true });
+  }
+  const chromiumFiles = fs.readdirSync(chromiumSource);
+  for (const file of chromiumFiles) {
+    fs.copyFileSync(path.join(chromiumSource, file), path.join(chromiumDest, file));
+  }
+  console.log('Copied chromium assets');
+}
+
 console.log('Assets copied successfully');

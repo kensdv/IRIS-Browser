@@ -13,7 +13,8 @@ export const migration = {
         custom_chromium_path TEXT,
         default_start_url TEXT,
         language TEXT,
-        onboarding_completed INTEGER DEFAULT 0
+        onboarding_completed INTEGER DEFAULT 0,
+        use_patched_engine INTEGER DEFAULT 0
       )
     `);
   }

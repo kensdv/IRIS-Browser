@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Button, Input, Badge, EmptyState, Table, Toggle, Select } from "../components/ui";
-import { Plus, Trash2, Folder as FolderIcon, Tag as TagIcon, Copy, RefreshCw, Key, Globe, Code, Settings as SettingsIcon, Trash, Info, CheckCircle, AlertCircle } from "lucide-react";
+import { Plus, Trash2, Folder as FolderIcon, Tag as TagIcon, Copy, RefreshCw, Key, Globe, Code, Settings as SettingsIcon, Trash, Info, CheckCircle, AlertCircle, Cpu, Shield } from "lucide-react";
 import type { Folder, Tag } from "../../../shared/ipc";
 
 export function Settings() {
@@ -16,20 +16,22 @@ export function Settings() {
   
   const [settings, setSettings] = useState<any>({});
   const [dataDirectory, setDataDirectory] = useState("");
+  const [healthCheck, setHealthCheck] = useState<{ passed: boolean; message: string; capabilities: any } | null>(null);
 
   useEffect(() => {
     loadData();
   }, []);
 
   const loadData = async () => {
-    const [foldersData, tagsData, token, port, enabled, settingsData, dataDir] = await Promise.all([
+    const [foldersData, tagsData, token, port, enabled, settingsData, dataDir, healthCheckData] = await Promise.all([
       window.iris.folders.list(),
       window.iris.tags.list(),
       window.iris.api.getToken(),
       window.iris.api.getPort(),
       window.iris.api.isEnabled(),
       window.iris.settings.get(),
-      window.iris.settings.getDataDirectory()
+      window.iris.settings.getDataDirectory(),
+      window.iris.settings.getHealthCheck()
     ]);
     setFolders(foldersData);
     setTags(tagsData);
@@ -39,6 +41,7 @@ export function Settings() {
     setApiEnabled(enabled);
     setSettings(settingsData);
     setDataDirectory(dataDir);
+    setHealthCheck(healthCheckData);
     
     const usageMap = new Map<string, number>();
     for (const tag of tagsData) {
@@ -209,6 +212,19 @@ export function Settings() {
             <h2 className="text-lg font-medium text-iris-text">Browser Settings</h2>
             
             <div className="space-y-4">
+              <div className="flex items-center justify-between p-4 bg-iris-bg-base border border-iris-border rounded">
+                <div>
+                  <label className="text-sm text-iris-text flex items-center gap-2">
+                    <Cpu className="w-4 h-4" />
+                    Use Patched Engine (Advanced)
+                  </label>
+                  <p className="text-xs text-iris-text-dim mt-1">
+                    Use kernel-level spoofing from patched Chromium binary. Overrides JS-level fingerprint injection for signals handled natively.
+                  </p>
+                </div>
+                <Toggle checked={settings.usePatchedEngine} onChange={(checked) => handleUpdateSetting("usePatchedEngine", checked)} />
+              </div>
+
               <div>
                 <label className="text-sm text-iris-text mb-2 block">Preferred Binary</label>
                 <Select
@@ -428,6 +444,53 @@ connectToIris();`}
                 <CheckCircle className="w-4 h-4 text-iris-success" />
                 <span className="text-sm text-iris-text">Local automation API</span>
               </div>
+            </div>
+
+            <div className="bg-iris-bg-base border border-iris-border rounded p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Shield className="w-4 h-4 text-iris-gold" />
+                <span className="text-sm font-medium text-iris-text">Engine Health Check</span>
+              </div>
+              <div className={`flex items-center gap-2 ${healthCheck?.passed ? "text-iris-success" : "text-iris-danger"}`}>
+                {healthCheck?.passed ? <CheckCircle className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+                <span className="text-sm">{healthCheck?.message || "Running health check..."}</span>
+              </div>
+              {healthCheck?.capabilities && (
+                <div className="space-y-1 mt-2">
+                  <div className="text-xs text-iris-text-dim">Capabilities:</div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="flex items-center gap-1">
+                      {healthCheck.capabilities.kernelLevelSpoofing ? <CheckCircle className="w-3 h-3 text-iris-success" /> : <AlertCircle className="w-3 h-3 text-iris-danger" />}
+                      <span>Kernel-level spoofing</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {healthCheck.capabilities.webglSpoofing ? <CheckCircle className="w-3 h-3 text-iris-success" /> : <AlertCircle className="w-3 h-3 text-iris-danger" />}
+                      <span>WebGL spoofing</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {healthCheck.capabilities.canvasSpoofing ? <CheckCircle className="w-3 h-3 text-iris-success" /> : <AlertCircle className="w-3 h-3 text-iris-danger" />}
+                      <span>Canvas spoofing</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {healthCheck.capabilities.audioSpoofing ? <CheckCircle className="w-3 h-3 text-iris-success" /> : <AlertCircle className="w-3 h-3 text-iris-danger" />}
+                      <span>Audio spoofing</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {healthCheck.capabilities.fontSpoofing ? <CheckCircle className="w-3 h-3 text-iris-success" /> : <AlertCircle className="w-3 h-3 text-iris-danger" />}
+                      <span>Font spoofing</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {healthCheck.capabilities.webrtcControl ? <CheckCircle className="w-3 h-3 text-iris-success" /> : <AlertCircle className="w-3 h-3 text-iris-danger" />}
+                      <span>WebRTC control</span>
+                    </div>
+                  </div>
+                  {healthCheck.capabilities.userAgentSuffix && (
+                    <div className="text-xs text-iris-text-dim mt-2">
+                      UA suffix: {healthCheck.capabilities.userAgentSuffix}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="text-center">

@@ -131,6 +131,7 @@ export interface SettingsIPC {
   clearChromeData: () => Promise<void>;
   isOnboardingCompleted: () => Promise<boolean>;
   setOnboardingCompleted: (completed: boolean) => Promise<void>;
+  getHealthCheck: () => Promise<{ passed: boolean; message: string; capabilities: any }>;
 }
 
 export interface IpcApi {

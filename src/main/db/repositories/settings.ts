@@ -13,6 +13,7 @@ export interface Settings {
   defaultStartUrl?: string;
   language?: string;
   onboardingCompleted?: boolean;
+  usePatchedEngine?: boolean;
 }
 
 export const settingsRepository = {
@@ -32,7 +33,8 @@ export const settingsRepository = {
       customChromiumPath: row.custom_chromium_path,
       defaultStartUrl: row.default_start_url,
       language: row.language,
-      onboardingCompleted: row.onboarding_completed === 1
+      onboardingCompleted: row.onboarding_completed === 1,
+      usePatchedEngine: row.use_patched_engine === 1
     };
   },
 
@@ -46,7 +48,7 @@ export const settingsRepository = {
           api_token = ?, api_port = ?, api_enabled = ?, 
           start_minimized = ?, launch_at_login = ?,
           preferred_binary = ?, custom_chromium_path = ?, default_start_url = ?,
-          language = ?, onboarding_completed = ?
+          language = ?, onboarding_completed = ?, use_patched_engine = ?
         WHERE id = 1
       `);
       stmt.run(
@@ -59,12 +61,13 @@ export const settingsRepository = {
         settings.customChromiumPath || null,
         settings.defaultStartUrl || null,
         settings.language || null,
-        settings.onboardingCompleted === true ? 1 : 0
+        settings.onboardingCompleted === true ? 1 : 0,
+        settings.usePatchedEngine === true ? 1 : 0
       );
     } else {
       const stmt = db.prepare(`
-        INSERT INTO settings (id, api_token, api_port, api_enabled, start_minimized, launch_at_login, preferred_binary, custom_chromium_path, default_start_url, language, onboarding_completed)
-        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO settings (id, api_token, api_port, api_enabled, start_minimized, launch_at_login, preferred_binary, custom_chromium_path, default_start_url, language, onboarding_completed, use_patched_engine)
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       stmt.run(
         settings.apiToken || null,
@@ -76,7 +79,8 @@ export const settingsRepository = {
         settings.customChromiumPath || null,
         settings.defaultStartUrl || null,
         settings.language || null,
-        settings.onboardingCompleted === true ? 1 : 0
+        settings.onboardingCompleted === true ? 1 : 0,
+        settings.usePatchedEngine === true ? 1 : 0
       );
     }
   },

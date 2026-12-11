@@ -318,6 +318,10 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("settings:clearChromeData", async () => repositories.settingsRepository.clearChromeDataCaches());
   ipcMain.handle("settings:isOnboardingCompleted", async () => repositories.settingsRepository.isOnboardingCompleted());
   ipcMain.handle("settings:setOnboardingCompleted", async (_, completed: boolean) => repositories.settingsRepository.setOnboardingCompleted(completed));
+  ipcMain.handle("settings:getHealthCheck", async () => {
+    const { BinarySelector } = require("./browser");
+    return BinarySelector.getHealthCheck();
+  });
 }
 
 export function stopAllBrowsers(): void {

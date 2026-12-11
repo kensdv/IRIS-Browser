@@ -118,7 +118,8 @@ const api: IpcApi = {
     getDataDirectory: () => ipcRenderer.invoke("settings:getDataDirectory"),
     clearChromeData: () => ipcRenderer.invoke("settings:clearChromeData"),
     isOnboardingCompleted: () => ipcRenderer.invoke("settings:isOnboardingCompleted"),
-    setOnboardingCompleted: (completed: boolean) => ipcRenderer.invoke("settings:setOnboardingCompleted", completed)
+    setOnboardingCompleted: (completed: boolean) => ipcRenderer.invoke("settings:setOnboardingCompleted", completed),
+    getHealthCheck: () => ipcRenderer.invoke("settings:getHealthCheck")
   }
 };
 
