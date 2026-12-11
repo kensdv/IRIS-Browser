@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 	_ "github.com/mattn/go-sqlite3"
+	"golang.org/x/sys/windows/registry"
 )
 
 type Extractor interface {
@@ -193,9 +195,50 @@ func (e *ChromiumExtractor) GetCookieCount() (int, error) {
 		}
 	}
 
-	// Open read-only with WAL-safe URI
+	// Try opening read-only with WAL-safe URI first
 	uri := fmt.Sprintf("file:%s?immutable=1&mode=ro", cookiesPath)
 	db, err := sql.Open("sqlite3", uri)
+	if err == nil {
+		defer db.Close()
+		var count int
+		err = db.QueryRow("SELECT COUNT(*) FROM cookies").Scan(&count)
+		if err == nil {
+			return count, nil
+		}
+	}
+
+	// Fallback: copy DB with WAL files to temp directory
+	tempDir, err := os.MkdirTemp("", "iris-cookies-*")
+	if err != nil {
+		return 0, err
+	}
+	defer os.RemoveAll(tempDir)
+
+	tempCookiesPath := filepath.Join(tempDir, "Cookies")
+	
+	// Copy main DB
+	if err := copyFile(cookiesPath, tempCookiesPath); err != nil {
+		return 0, err
+	}
+
+	// Copy WAL and SHM files if they exist
+	walPath := cookiesPath + "-wal"
+	shmPath := cookiesPath + "-shm"
+	
+	if _, err := os.Stat(walPath); err == nil {
+		if err := copyFile(walPath, tempCookiesPath+"-wal"); err != nil {
+			// Non-fatal, continue without WAL
+		}
+	}
+	
+	if _, err := os.Stat(shmPath); err == nil {
+		if err := copyFile(shmPath, tempCookiesPath+"-shm"); err != nil {
+			// Non-fatal, continue without SHM
+		}
+	}
+
+	// Open the copy
+	db, err = sql.Open("sqlite3", tempCookiesPath)
 	if err != nil {
 		return 0, err
 	}
@@ -208,6 +251,23 @@ func (e *ChromiumExtractor) GetCookieCount() (int, error) {
 	}
 
 	return count, nil
+}
+
+func copyFile(src, dst string) error {
+	source, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+
+	destination, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer destination.Close()
+
+	_, err = io.Copy(destination, source)
+	return err
 }
 
 func (e *ChromiumExtractor) IsLocked() bool {
@@ -683,28 +743,102 @@ func discoverBrowsersWindows() []BrowserInstallation {
 	var browsers []BrowserInstallation
 	usr, _ := user.Current()
 
-	// Known browser paths
-	candidates := []struct {
+	// Scan registry for installed browsers
+	registryKeys := []struct {
 		name string
-		appDataPath string
-		programFilesPath string
-		exeName string
+		key registry.Key
+		path string
 	}{
-		{"Chrome", filepath.Join(usr.HomeDir, "AppData", "Local", "Google", "Chrome", "User Data"), filepath.Join(os.Getenv("ProgramFiles"), "Google", "Chrome", "Application"), "chrome.exe"},
-		{"Edge", filepath.Join(usr.HomeDir, "AppData", "Local", "Microsoft", "Edge", "User Data"), filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "Edge", "Application"), "msedge.exe"},
-		{"Brave", filepath.Join(usr.HomeDir, "AppData", "Local", "BraveSoftware", "Brave-Browser", "User Data"), filepath.Join(os.Getenv("ProgramFiles"), "BraveSoftware", "Brave-Browser", "Application"), "brave.exe"},
-		{"Vivaldi", filepath.Join(usr.HomeDir, "AppData", "Local", "Vivaldi", "User Data"), filepath.Join(os.Getenv("ProgramFiles"), "Vivaldi", "Application"), "vivaldi.exe"},
-		{"Opera", filepath.Join(usr.HomeDir, "AppData", "Roaming", "Opera Software", "Opera Stable"), filepath.Join(os.Getenv("ProgramFiles"), "Opera"), "opera.exe"},
-		{"Firefox", filepath.Join(usr.HomeDir, "AppData", "Roaming", "Mozilla", "Firefox", "Profiles"), filepath.Join(os.Getenv("ProgramFiles"), "Mozilla Firefox"), "firefox.exe"},
+		{"Chrome", registry.CURRENT_USER, `Software\Google\Chrome`},
+		{"Chrome", registry.LOCAL_MACHINE, `Software\Google\Chrome`},
+		{"Edge", registry.CURRENT_USER, `Software\Microsoft\Edge`},
+		{"Edge", registry.LOCAL_MACHINE, `Software\Microsoft\Edge`},
+		{"Brave", registry.CURRENT_USER, `Software\BraveSoftware\Brave-Browser`},
+		{"Brave", registry.LOCAL_MACHINE, `Software\BraveSoftware\Brave-Browser`},
+		{"Vivaldi", registry.CURRENT_USER, `Software\Vivaldi`},
+		{"Vivaldi", registry.LOCAL_MACHINE, `Software\Vivaldi`},
+		{"Opera", registry.CURRENT_USER, `Software\Opera Software`},
+		{"Opera", registry.LOCAL_MACHINE, `Software\Opera Software`},
+		{"Firefox", registry.CURRENT_USER, `Software\Mozilla\Firefox`},
+		{"Firefox", registry.LOCAL_MACHINE, `Software\Mozilla\Firefox`},
 	}
 
-	for _, c := range candidates {
-		if _, err := os.Stat(c.appDataPath); err == nil {
-			browsers = append(browsers, BrowserInstallation{
-				Name: c.name,
-				Path: filepath.Join(c.programFilesPath, c.exeName),
-				UserDataDir: c.appDataPath,
-			})
+	for _, rk := range registryKeys {
+		key, err := registry.OpenKey(rk.key, `Software\Microsoft\Windows\CurrentVersion\Uninstall`, registry.READ)
+		if err != nil {
+			continue
+		}
+		defer key.Close()
+
+		subkeys, err := key.ReadSubKeyNames(-1)
+		if err != nil {
+			continue
+		}
+
+		for _, subkey := range subkeys {
+			if strings.Contains(strings.ToLower(subkey), strings.ToLower(rk.name)) {
+				installKey, err := registry.OpenKey(rk.key, `Software\Microsoft\Windows\CurrentVersion\Uninstall\`+subkey, registry.READ)
+				if err != nil {
+					continue
+				}
+
+				installPath, _, err := installKey.GetStringValue("InstallLocation")
+				installKey.Close()
+				if err == nil && installPath != "" {
+					// Found via registry
+					// Map to user data directory
+					var userDataDir string
+					switch rk.name {
+					case "Chrome":
+						userDataDir = filepath.Join(usr.HomeDir, "AppData", "Local", "Google", "Chrome", "User Data")
+					case "Edge":
+						userDataDir = filepath.Join(usr.HomeDir, "AppData", "Local", "Microsoft", "Edge", "User Data")
+					case "Brave":
+						userDataDir = filepath.Join(usr.HomeDir, "AppData", "Local", "BraveSoftware", "Brave-Browser", "User Data")
+					case "Vivaldi":
+						userDataDir = filepath.Join(usr.HomeDir, "AppData", "Local", "Vivaldi", "User Data")
+					case "Opera":
+						userDataDir = filepath.Join(usr.HomeDir, "AppData", "Roaming", "Opera Software", "Opera Stable")
+					case "Firefox":
+						userDataDir = filepath.Join(usr.HomeDir, "AppData", "Roaming", "Mozilla", "Firefox", "Profiles")
+					}
+
+					if _, err := os.Stat(userDataDir); err == nil {
+						browsers = append(browsers, BrowserInstallation{
+							Name: rk.name,
+							Path: installPath,
+							UserDataDir: userDataDir,
+						})
+					}
+				}
+			}
+		}
+	}
+
+	// Fallback to known paths if registry scan found nothing
+	if len(browsers) == 0 {
+		candidates := []struct {
+			name string
+			appDataPath string
+			programFilesPath string
+			exeName string
+		}{
+			{"Chrome", filepath.Join(usr.HomeDir, "AppData", "Local", "Google", "Chrome", "User Data"), filepath.Join(os.Getenv("ProgramFiles"), "Google", "Chrome", "Application"), "chrome.exe"},
+			{"Edge", filepath.Join(usr.HomeDir, "AppData", "Local", "Microsoft", "Edge", "User Data"), filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "Edge", "Application"), "msedge.exe"},
+			{"Brave", filepath.Join(usr.HomeDir, "AppData", "Local", "BraveSoftware", "Brave-Browser", "User Data"), filepath.Join(os.Getenv("ProgramFiles"), "BraveSoftware", "Brave-Browser", "Application"), "brave.exe"},
+			{"Vivaldi", filepath.Join(usr.HomeDir, "AppData", "Local", "Vivaldi", "User Data"), filepath.Join(os.Getenv("ProgramFiles"), "Vivaldi", "Application"), "vivaldi.exe"},
+			{"Opera", filepath.Join(usr.HomeDir, "AppData", "Roaming", "Opera Software", "Opera Stable"), filepath.Join(os.Getenv("ProgramFiles"), "Opera"), "opera.exe"},
+			{"Firefox", filepath.Join(usr.HomeDir, "AppData", "Roaming", "Mozilla", "Firefox", "Profiles"), filepath.Join(os.Getenv("ProgramFiles"), "Mozilla Firefox"), "firefox.exe"},
+		}
+
+		for _, c := range candidates {
+			if _, err := os.Stat(c.appDataPath); err == nil {
+				browsers = append(browsers, BrowserInstallation{
+					Name: c.name,
+					Path: filepath.Join(c.programFilesPath, c.exeName),
+					UserDataDir: c.appDataPath,
+				})
+			}
 		}
 	}
 
