@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { X, Save, Eye, EyeOff, AlertCircle } from "lucide-react";
+import { X, Save, Eye, EyeOff, AlertCircle, CheckCircle } from "lucide-react";
 import { Input, Select, Button, Textarea } from "../ui";
 import { cn } from "../../lib/utils";
 import type { Profile, Folder, Tag, Proxy, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue } from "../../../shared/ipc";
@@ -41,6 +41,8 @@ export function ProfilePanel({
   const [selectedTagIds, setSelectedTagIds] = useState<Set<string>>(new Set());
   const [proxyId, setProxyId] = useState<string>("");
   const [startUrl, setStartUrl] = useState("");
+  const [proxyCheckResult, setProxyCheckResult] = useState<"working" | "not_working" | "unknown" | null>(null);
+  const [checkingProxy, setCheckingProxy] = useState(false);
   
   // Fingerprint state
   const [activeTab, setActiveTab] = useState<"basic" | "fingerprint">("basic");
@@ -119,6 +121,19 @@ export function ProfilePanel({
       }
       return next;
     });
+  };
+
+  const handleTestProxy = async () => {
+    if (!proxyId) return;
+    setCheckingProxy(true);
+    try {
+      const result = await window.iris.proxies.check(proxyId);
+      setProxyCheckResult(result.success ? "working" : "not_working");
+    } catch (error) {
+      setProxyCheckResult("not_working");
+    } finally {
+      setCheckingProxy(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -214,15 +229,38 @@ export function ProfilePanel({
                 </div>
               </div>
 
-              <Select
-                label="Proxy"
-                value={proxyId}
-                onChange={(e) => setProxyId(e.target.value)}
-                options={[
-                  { value: "", label: "None" },
-                  ...proxies.map((p) => ({ value: p.id, label: p.label }))
-                ]}
-              />
+              <div className="flex gap-2">
+                <div className="flex-1">
+                  <Select
+                    label="Proxy"
+                    value={proxyId}
+                    onChange={(e) => setProxyId(e.target.value)}
+                    options={[
+                      { value: "", label: "None" },
+                      ...proxies.map((p) => ({ value: p.id, label: p.label }))
+                    ]}
+                  />
+                </div>
+                {proxyId && (
+                  <div className="flex items-end">
+                    <Button variant="secondary" size="sm" onClick={handleTestProxy} disabled={checkingProxy}>
+                      {checkingProxy ? "Testing..." : "Test"}
+                    </Button>
+                  </div>
+                )}
+              </div>
+              {proxyCheckResult && (
+                <div className="flex items-center gap-2 text-xs">
+                  {proxyCheckResult === "working" ? (
+                    <CheckCircle className="w-4 h-4 text-iris-success" />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-iris-danger" />
+                  )}
+                  <span className={proxyCheckResult === "working" ? "text-iris-success" : "text-iris-danger"}>
+                    {proxyCheckResult === "working" ? "Proxy is working" : "Proxy check failed"}
+                  </span>
+                </div>
+              )}
 
               <Input label="Start URL" value={startUrl} onChange={(e) => setStartUrl(e.target.value)} placeholder="https://example.com" />
             </div>

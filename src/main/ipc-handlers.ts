@@ -2,12 +2,14 @@ import { ipcMain, BrowserWindow } from "electron";
 import * as repositories from "./db/repositories";
 import { BrowserService } from "./browser";
 import { FingerprintGenerator, ConsistencyEngine, FingerprintVerifier } from "./fingerprint";
+import { ProxyService } from "./proxy";
 import type { IpcApi } from "../shared/ipc";
 
 const browserService = new BrowserService();
 const fingerprintGenerator = new FingerprintGenerator();
 const consistencyEngine = new ConsistencyEngine();
 const fingerprintVerifier = new FingerprintVerifier();
+const proxyService = new ProxyService();
 
 export function registerIpcHandlers(): void {
   // Profiles
@@ -56,7 +58,38 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("proxies:create", async (_, data) => repositories.proxiesRepository.create(data));
   ipcMain.handle("proxies:update", async (_, id: string, data) => repositories.proxiesRepository.update(id, data));
   ipcMain.handle("proxies:delete", async (_, id: string) => repositories.proxiesRepository.delete(id));
-  ipcMain.handle("proxies:updateStatus", async (_, id: string, status) => repositories.proxiesRepository.updateStatus(id, status));
+  ipcMain.handle("proxies:check", async (_, id: string) => {
+    const proxy = repositories.proxiesRepository.getById(id);
+    if (!proxy) throw new Error("Proxy not found");
+    const result = await proxyService.checkProxy(proxy);
+    repositories.proxiesRepository.updateStatus(id, result.success ? "working" : "not_working");
+    return result;
+  });
+  ipcMain.handle("proxies:checkAll", async () => {
+    const proxies = repositories.proxiesRepository.list();
+    const results = await Promise.all(
+      proxies.map(async (proxy) => {
+        const result = await proxyService.checkProxy(proxy);
+        repositories.proxiesRepository.updateStatus(proxy.id, result.success ? "working" : "not_working");
+        return result;
+      })
+    );
+    return results;
+  });
+  ipcMain.handle("proxies:importFromText", async (_, text: string, format: "url" | "csv") => {
+    const lines = text.split("\n").filter((line: string) => line.trim());
+    const proxies = [];
+    for (const line of lines) {
+      const data = format === "url" 
+        ? proxyService.parseProxyLine(line)
+        : proxyService.parseCSVLine(line);
+      if (data) {
+        const proxy = repositories.proxiesRepository.create(data);
+        proxies.push(proxy);
+      }
+    }
+    return proxies;
+  });
 
   // Log
   ipcMain.handle("log:list", async (_, limit?: number) => repositories.logRepository.list(limit));
@@ -66,17 +99,22 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("log:clearBefore", async (_, before: number) => repositories.logRepository.clearBefore(before));
 
   // Browser
-  ipcMain.handle("browser:launch", async (_, profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation) => {
-    // Validate fingerprint before launch
+  ipcMain.handle("browser:launch", async (_, profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId) => {
     if (!overrideValidation) {
       const fingerprint = fingerprintGenerator.generate(fingerprintMode, fingerprintPresetId, manualFingerprint);
       const issues = consistencyEngine.validateFingerprint(fingerprint);
-      const errors = issues.filter(i => i.severity === "error");
+      const errors = issues.filter((i) => i.severity === "error");
       if (errors.length > 0) {
         throw new Error(`Fingerprint validation failed: ${errors.map(e => e.message).join("; ")}`);
       }
     }
-    return browserService.launch(profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl);
+
+    let proxy = undefined;
+    if (proxyId) {
+      proxy = repositories.proxiesRepository.getById(proxyId);
+    }
+
+    return browserService.launch(profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, proxy);
   });
 
   ipcMain.handle("browser:stop", async (_, profileId: string) => {
@@ -95,7 +133,6 @@ export function registerIpcHandlers(): void {
     browserService.stopAll();
   });
 
-  // Browser status events are handled via IPC send (not invoke)
   const statusListeners = new Set<any>();
 
   const handleStatus = (event: any) => {

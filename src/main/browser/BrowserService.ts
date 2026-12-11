@@ -3,6 +3,7 @@ import { ProcessManager, RunningInstance, InstanceStatusEvent } from "./ProcessM
 import { BinarySelector } from "./BinarySelector";
 import { FingerprintGenerator } from "../fingerprint";
 import type { Fingerprint, FingerprintMode } from "@shared/fingerprint";
+import type { Proxy } from "@shared/proxy";
 
 export class BrowserService extends EventEmitter {
   private processManager: ProcessManager;
@@ -26,7 +27,8 @@ export class BrowserService extends EventEmitter {
     fingerprintMode: FingerprintMode = "preset",
     fingerprintPresetId?: string,
     manualFingerprint?: Fingerprint,
-    startUrl?: string
+    startUrl?: string,
+    proxy?: Proxy
   ): RunningInstance {
     const binaryPath = this.binarySelector.resolve();
     
@@ -40,7 +42,7 @@ export class BrowserService extends EventEmitter {
     // Generate injection script
     const injectionScript = this.fingerprintGenerator.generateInjectionScript(fingerprint);
 
-    return this.processManager.launch(profileId, binaryPath, startUrl, injectionScript);
+    return this.processManager.launch(profileId, binaryPath, startUrl, injectionScript, proxy);
   }
 
   stop(profileId: string): boolean {

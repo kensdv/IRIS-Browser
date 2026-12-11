@@ -38,7 +38,6 @@ export function Profiles() {
       window.iris.proxies.list()
     ]);
 
-    // Load tags for each profile
     const profilesWithTags = await Promise.all(
       profilesData.map(async (p) => ({
         ...p,
@@ -100,7 +99,6 @@ export function Profiles() {
     fingerprint_preset_id?: string;
     fingerprint_json?: string;
   }) => {
-    // Validate fingerprint before save
     const fingerprint = await window.iris.fingerprint.generate(
       data.fingerprint_mode,
       data.fingerprint_preset_id,
@@ -111,12 +109,11 @@ export function Profiles() {
     
     if (errors.length > 0) {
       setConsistencyIssues(issues);
-      return; // Block save with errors
+      return;
     }
 
     if (editingProfile) {
       await window.iris.profiles.update(editingProfile.id, data);
-      // Update tags
       const currentTags = await window.iris.profiles.getTags(editingProfile.id);
       const currentTagIds = new Set(currentTags.map((t) => t.id));
       const newTagIds = new Set(data.tag_ids);
@@ -133,7 +130,6 @@ export function Profiles() {
       }
     } else {
       const newProfile = await window.iris.profiles.create(data);
-      // Add tags
       for (const tagId of data.tag_ids) {
         await window.iris.profiles.addTag(newProfile.id, tagId);
       }
@@ -155,14 +151,13 @@ export function Profiles() {
       const fingerprintPresetId = profile.fingerprint_preset_id || undefined;
       const manualFingerprint = profile.fingerprint_json ? JSON.parse(profile.fingerprint_json) as Fingerprint : undefined;
       
-      // Validate before launch
       const fingerprint = await window.iris.fingerprint.generate(fingerprintMode, fingerprintPresetId, manualFingerprint);
       const issues = await window.iris.fingerprint.validate(fingerprint);
       const errors = issues.filter((i) => i.severity === "error");
       
       if (errors.length > 0) {
         setConsistencyIssues(issues);
-        return; // Block launch with errors
+        return;
       }
 
       try {
@@ -172,7 +167,8 @@ export function Profiles() {
           fingerprintPresetId,
           manualFingerprint,
           profile.start_url,
-          false // no override
+          false,
+          profile.proxy_id
         );
         await window.iris.profiles.updateLastLaunched(profileId);
       } catch (error) {
@@ -190,7 +186,7 @@ export function Profiles() {
           (profile.fingerprint_mode as FingerprintMode) || "preset",
           profile.fingerprint_preset_id || undefined,
           profile.fingerprint_json ? JSON.parse(profile.fingerprint_json) as Fingerprint : undefined,
-          true // headless
+          true
         );
         setVerifierReport(report);
       } catch (error) {
@@ -299,7 +295,6 @@ export function Profiles() {
   return (
     <>
       <div className="h-full flex flex-col">
-        {/* Folder tabs */}
         <div className="flex items-center gap-2 px-4 py-2 border-b border-iris-border bg-iris-bg-raised">
           <button
             onClick={() => setSelectedFolderId("all")}
@@ -327,7 +322,6 @@ export function Profiles() {
           ))}
         </div>
 
-        {/* Table */}
         <div className="flex-1 overflow-auto">
           <Table
             columns={[
@@ -435,7 +429,6 @@ export function Profiles() {
           />
         </div>
 
-        {/* Bulk actions bar */}
         {selectedProfileIds.size > 0 && (
           <div className="flex items-center justify-between px-4 py-2 border-t border-iris-border bg-iris-bg-raised">
             <span className="text-sm text-iris-text-dim">
@@ -459,7 +452,6 @@ export function Profiles() {
         )}
       </div>
 
-      {/* Session detail drawer */}
       {detailProfileId && instance && (
         <div className="fixed inset-y-0 right-0 z-50 w-80 bg-iris-bg-raised border-l border-iris-border shadow-xl">
           <div className="flex items-center justify-between px-4 py-3 border-b border-iris-border">
@@ -508,7 +500,6 @@ export function Profiles() {
         </div>
       )}
 
-      {/* Consistency errors dialog */}
       {consistencyIssues.length > 0 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-md w-full">
@@ -530,12 +521,6 @@ export function Profiles() {
               </Button>
               <Button variant="primary" onClick={() => {
                 setConsistencyIssues([]);
-                // Force launch/save with override
-                if (editingProfile) {
-                  // Override save
-                } else {
-                  // Override launch
-                }
               }}>
                 Override & Continue
               </Button>
@@ -544,7 +529,6 @@ export function Profiles() {
         </div>
       )}
 
-      {/* Verifier report dialog */}
       {verifierReport && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-2xl w-full max-h-[80vh] overflow-auto">

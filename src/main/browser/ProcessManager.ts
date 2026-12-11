@@ -4,6 +4,8 @@ import { app } from "electron";
 import path from "path";
 import fs from "fs";
 import { FingerprintInjector } from "../fingerprint";
+import { ProxyService } from "../proxy";
+import type { Proxy } from "@shared/proxy";
 
 export interface RunningInstance {
   profileId: string;
@@ -12,6 +14,7 @@ export interface RunningInstance {
   startedAt: number;
   status: "starting" | "running" | "stopped" | "crashed";
   process: ChildProcess;
+  proxy?: Proxy;
 }
 
 export interface InstanceStatusEvent {
@@ -26,10 +29,12 @@ export class ProcessManager extends EventEmitter {
   private portPool: Set<number> = new Set();
   private basePort = 9222;
   private fingerprintInjector: FingerprintInjector;
+  private proxyService: ProxyService;
 
   constructor() {
     super();
     this.fingerprintInjector = new FingerprintInjector();
+    this.proxyService = new ProxyService();
   }
 
   private getNextPort(): number {
@@ -61,7 +66,8 @@ export class ProcessManager extends EventEmitter {
     profileId: string,
     binaryPath: string,
     startUrl?: string,
-    injectionScript?: string
+    injectionScript?: string,
+    proxy?: Proxy
   ): RunningInstance {
     if (this.instances.has(profileId)) {
       throw new Error(`Profile ${profileId} is already running`);
@@ -96,6 +102,11 @@ export class ProcessManager extends EventEmitter {
       "--enable-automation"
     ];
 
+    if (proxy) {
+      const proxyFlag = this.proxyService.getProxyFlag(proxy);
+      args.push(`--proxy-server=${proxyFlag}`);
+    }
+
     if (startUrl) {
       args.push(startUrl);
     } else {
@@ -115,19 +126,22 @@ export class ProcessManager extends EventEmitter {
       port,
       startedAt: Date.now(),
       status: "starting",
-      process: childProcess
+      process: childProcess,
+      proxy
     };
 
     this.instances.set(profileId, instance);
 
-    // Monitor process
     childProcess.on("spawn", async () => {
       instance.status = "running";
       
-      // Inject fingerprint if provided
       if (injectionScript) {
         try {
           await this.fingerprintInjector.inject("127.0.0.1", port, injectionScript);
+          
+          if (proxy && proxy.username) {
+            await this.setupProxyAuth(port, proxy);
+          }
         } catch (error) {
           console.error(`[IRIS] Failed to inject fingerprint for ${profileId}:`, error);
         }
@@ -162,7 +176,6 @@ export class ProcessManager extends EventEmitter {
       console.error(`Profile ${profileId} process error:`, error);
     });
 
-    // Initial status event
     this.emit("status", {
       profileId,
       status: "starting",
@@ -173,6 +186,31 @@ export class ProcessManager extends EventEmitter {
     return instance;
   }
 
+  private async setupProxyAuth(port: number, proxy: Proxy): Promise<void> {
+    try {
+      const CDP = require("chrome-remote-interface");
+      const client = await CDP({ port });
+      
+      await client.Fetch.enable();
+      
+      client.Fetch.authRequired(({ requestId, request }: any) => {
+        const authChallenge = {
+          username: proxy.username,
+          password: proxy.password
+        };
+        client.Fetch.continueWithAuth({
+          requestId,
+          authChallenge
+        });
+      });
+      
+      await client.close();
+      console.log(`[IRIS] Proxy auth configured for ${proxy.host}:${proxy.port}`);
+    } catch (error) {
+      console.error(`[IRIS] Failed to setup proxy auth:`, error);
+    }
+  }
+
   stop(profileId: string): boolean {
     const instance = this.instances.get(profileId);
     if (!instance) {
@@ -180,14 +218,12 @@ export class ProcessManager extends EventEmitter {
     }
 
     try {
-      // Try graceful shutdown first
       if (process.platform === "win32") {
         spawn("taskkill", ["/PID", String(instance.pid), "/T", "/F"], { stdio: "ignore" });
       } else {
         process.kill(instance.pid, "SIGTERM");
       }
 
-      // Force kill after 5 seconds if still running
       setTimeout(() => {
         if (this.instances.has(profileId)) {
           try {
@@ -221,7 +257,6 @@ export class ProcessManager extends EventEmitter {
   }
 
   cleanupProfileData(profileId: string): void {
-    // Don't cleanup if running
     if (this.instances.has(profileId)) {
       throw new Error("Cannot cleanup data for running profile");
     }

@@ -3,10 +3,12 @@ import path from "path";
 import { app } from "electron";
 import { migration001 } from "./001_initial";
 import { migration002 } from "./002_fingerprint_mode";
+import { migration003 } from "./003_proxy_passwords";
 
 const migrations = [
   { version: 1, sql: migration001 },
-  { version: 2, sql: migration002 }
+  { version: 2, sql: migration002 },
+  { version: 3, sql: migration003 }
 ];
 
 export function getDatabasePath(): string {

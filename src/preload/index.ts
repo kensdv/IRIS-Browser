@@ -49,7 +49,9 @@ const api: IpcApi = {
     create: (data) => ipcRenderer.invoke("proxies:create", data),
     update: (id: string, data) => ipcRenderer.invoke("proxies:update", id, data),
     delete: (id: string) => ipcRenderer.invoke("proxies:delete", id),
-    updateStatus: (id: string, status) => ipcRenderer.invoke("proxies:updateStatus", id, status)
+    check: (id: string) => ipcRenderer.invoke("proxies:check", id),
+    checkAll: () => ipcRenderer.invoke("proxies:checkAll"),
+    importFromText: (text, format) => ipcRenderer.invoke("proxies:importFromText", text, format)
   },
   log: {
     list: (limit?: number) => ipcRenderer.invoke("log:list", limit),
@@ -59,7 +61,7 @@ const api: IpcApi = {
     clearBefore: (before: number) => ipcRenderer.invoke("log:clearBefore", before)
   },
   browser: {
-    launch: (profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation) => ipcRenderer.invoke("browser:launch", profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation),
+    launch: (profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId) => ipcRenderer.invoke("browser:launch", profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId),
     stop: (profileId: string) => ipcRenderer.invoke("browser:stop", profileId),
     getInstance: (profileId: string) => ipcRenderer.invoke("browser:getInstance", profileId),
     getAllInstances: () => ipcRenderer.invoke("browser:getAllInstances"),

@@ -8,16 +8,14 @@ import type {
   Tag,
   CreateTag,
   UpdateTag,
-  Proxy,
-  CreateProxy,
-  UpdateProxy,
   ActionLog
 } from "./database";
 import type { RunningInstance, InstanceStatusEvent } from "./browser";
 import type { Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport } from "./fingerprint";
+import type { Proxy, CreateProxy, UpdateProxy, ProxyCheckResult } from "./proxy";
 
 // Re-export types for preload use
-export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport };
+export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult };
 
 // Profiles
 export interface ProfilesIPC {
@@ -68,7 +66,9 @@ export interface ProxiesIPC {
   create: (data: CreateProxy) => Promise<Proxy>;
   update: (id: string, data: UpdateProxy) => Promise<Proxy | undefined>;
   delete: (id: string) => Promise<void>;
-  updateStatus: (id: string, status: Proxy["last_status"]) => Promise<void>;
+  check: (id: string) => Promise<ProxyCheckResult>;
+  checkAll: () => Promise<ProxyCheckResult[]>;
+  importFromText: (text: string, format: "url" | "csv") => Promise<Proxy[]>;
 }
 
 // Log
@@ -82,7 +82,7 @@ export interface LogIPC {
 
 // Browser
 export interface BrowserIPC {
-  launch: (profileId: string, fingerprintMode?: FingerprintMode, fingerprintPresetId?: string, manualFingerprint?: Fingerprint, startUrl?: string, overrideValidation?: boolean) => Promise<RunningInstance>;
+  launch: (profileId: string, fingerprintMode?: FingerprintMode, fingerprintPresetId?: string, manualFingerprint?: Fingerprint, startUrl?: string, overrideValidation?: boolean, proxyId?: string) => Promise<RunningInstance>;
   stop: (profileId: string) => Promise<boolean>;
   getInstance: (profileId: string) => Promise<RunningInstance | undefined>;
   getAllInstances: () => Promise<RunningInstance[]>;

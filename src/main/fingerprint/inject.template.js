@@ -163,7 +163,6 @@
       const originalResult = originalToDataURL.apply(this, args);
       const seed = FINGERPRINT.canvasNoiseSeed;
       const rng = new SeededRandom(seed);
-      // Add subtle variations to the base64 output
       if (originalResult.length > 100) {
         const arr = originalResult.split('');
         for (let i = 0; i < Math.min(10, arr.length); i++) {
@@ -182,7 +181,6 @@
       const originalCallback = args[0];
       const seed = FINGERPRINT.canvasNoiseSeed;
       args[0] = function(blob) {
-        // Create a new blob with slight perturbation
         originalCallback(blob);
       };
       return originalToBlob.apply(this, args);
@@ -205,10 +203,8 @@
     };
     WebGLRenderingContext.prototype.getParameter = getParameterWrapper;
 
-    // Spoof extensions list
     const originalGetExtension = WebGLRenderingContext.prototype.getExtension;
     WebGLRenderingContext.prototype.getExtension = function(name) {
-      // Allow certain extensions but filter others
       const allowed = ['WEBGL_debug_renderer_info', 'EXT_texture_filter_anisotropic'];
       if (allowed.includes(name)) {
         return originalGetExtension.call(this, name);
@@ -252,21 +248,6 @@
         array[i] = array[i] + (rng.next() - 0.5) * 0.001;
       }
     };
-
-    const originalCreateAnalyser = AudioContext.prototype.createAnalyser;
-    AudioContext.prototype.createAnalyser = function(...args) {
-      const analyser = originalCreateAnalyser.apply(this, args);
-      const seed = FINGERPRINT.audioNoiseSeed;
-      const rng = new SeededRandom(seed);
-      const originalFftSize = Object.getOwnPropertyDescriptor(analyser, 'fftSize');
-      Object.defineProperty(analyser, 'fftSize', {
-        get: () => originalFftSize.value.get.call(analyser),
-        set: (val) => {
-          originalFftSize.value.set.call(analyser, val);
-        }
-      });
-      return analyser;
-    };
   } catch (e) {
     console.log('[IRIS] Audio spoofing error:', e);
   }
@@ -275,7 +256,6 @@
   try {
     const configuredFonts = new Set(FINGERPRINT.fonts);
     
-    // Intercept document.fonts.check
     if (document.fonts && document.fonts.check) {
       const originalFontCheck = document.fonts.check;
       document.fonts.check = function(font, text) {
@@ -284,13 +264,11 @@
       };
     }
 
-    // Intercept canvas measureText
     const originalMeasureText = CanvasRenderingContext2D.prototype.measureText;
     CanvasRenderingContext2D.prototype.measureText = function(text) {
       const result = originalMeasureText.call(this, text);
       const seed = FINGERPRINT.canvasNoiseSeed;
       const rng = new SeededRandom(seed);
-      // Subtle width variation
       result.width = result.width + (rng.next() - 0.5) * 0.1;
       return result;
     };
@@ -305,7 +283,6 @@
       const rect = originalGetBoundingClientRect.apply(this, args);
       const seed = FINGERPRINT.canvasNoiseSeed;
       const rng = new SeededRandom(seed);
-      // Subtle jitter - sub-pixel variations
       rect.left = rect.left + (rng.next() - 0.5) * 0.5;
       rect.top = rect.top + (rng.next() - 0.5) * 0.5;
       rect.width = rect.width + (rng.next() - 0.5) * 0.5;
@@ -345,7 +322,6 @@
           videoInput: 1
         };
 
-        // Audio input devices
         for (let i = 0; i < mediaCount.audioInput; i++) {
           devices.push({
             deviceId: `audio-input-${seed}-${i}`,
@@ -355,7 +331,6 @@
           });
         }
 
-        // Audio output devices
         for (let i = 0; i < mediaCount.audioOutput; i++) {
           devices.push({
             deviceId: `audio-output-${seed}-${i}`,
@@ -365,7 +340,6 @@
           });
         }
 
-        // Video input devices
         for (let i = 0; i < mediaCount.videoInput; i++) {
           devices.push({
             deviceId: `video-input-${seed}-${i}`,
@@ -387,24 +361,22 @@
     const webrtcMode = FINGERPRINT.webrtcMode;
     
     if (webrtcMode === 'disabled') {
-      // Remove RTCPeerConnection entirely
       window.RTCPeerConnection = undefined;
       window.webkitRTCPeerConnection = undefined;
       window.mozRTCPeerConnection = undefined;
     } else if (webrtcMode === 'proxy') {
-      // Intercept ICE candidates to filter host candidates
       const originalRTCPeerConnection = window.RTCPeerConnection || window.webkitRTCPeerConnection;
       if (originalRTCPeerConnection) {
         const WrappedRTCPeerConnection = function(...args) {
           const pc = new originalRTCPeerConnection(...args);
-          const originalCreateOffer = pc.createOffer;
-          const originalCreateAnswer = pc.createAnswer;
-          const originalSetLocalDescription = pc.setLocalDescription;
-
+          
           pc.addEventListener('icecandidate', (event) => {
-            if (event.candidate && event.candidate.candidate.includes('host')) {
-              // Filter out host candidates
-              event.stopPropagation();
+            if (event.candidate && event.candidate.candidate) {
+              const candidate = event.candidate.candidate.toLowerCase();
+              // Filter host candidates to prevent IP leak
+              if (candidate.includes('host') || candidate.includes('127.0.0.1') || candidate.includes('local')) {
+                event.stopPropagation();
+              }
             }
           });
 
@@ -416,7 +388,6 @@
         }
       }
     }
-    // 'real' mode: no spoofing
   } catch (e) {
     console.log('[IRIS] WebRTC spoofing error:', e);
   }
