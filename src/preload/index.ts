@@ -80,6 +80,10 @@ const api: IpcApi = {
     export: (profileId, options) => ipcRenderer.invoke("bundles:export", profileId, options),
     import: () => ipcRenderer.invoke("bundles:import")
   },
+  irisport: {
+    import: (passphrase?: string) => ipcRenderer.invoke("irisport:import", passphrase),
+    createProfile: (importResult: any, profileName: string, folderId: string | null) => ipcRenderer.invoke("irisport:createProfile", importResult, profileName, folderId)
+  },
   log: {
     list: (limit?: number) => ipcRenderer.invoke("log:list", limit),
     listByProfile: (profileId: string, limit?: number) => ipcRenderer.invoke("log:listByProfile", profileId, limit),

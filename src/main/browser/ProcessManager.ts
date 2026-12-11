@@ -156,6 +156,21 @@ export class ProcessManager extends EventEmitter {
           const result = await this.cookieService.applyCookiesViaCDP(port, cookies, 50);
           console.log(`[IRIS] Applied ${result.success} cookies for ${profileId}, ${result.failed} failed`);
         }
+
+        // Apply localStorage if present (from remote import)
+        const profile = (await import("../db/repositories")).profilesRepository.getById(profileId);
+        if (profile && profile.note) {
+          const localStorageMatch = profile.note.match(/LocalStorage: (\[.*\])/s);
+          if (localStorageMatch) {
+            try {
+              const localStorageData = JSON.parse(localStorageMatch[1]);
+              await this.applyLocalStorageViaCDP(port, localStorageData);
+              console.log(`[IRIS] Applied localStorage for ${profileId}`);
+            } catch (error) {
+              console.error(`[IRIS] Failed to apply localStorage:`, error);
+            }
+          }
+        }
       } catch (error) {
         console.error(`[IRIS] Error during launch setup for ${profileId}:`, error);
       }
@@ -221,6 +236,51 @@ export class ProcessManager extends EventEmitter {
       console.log(`[IRIS] Proxy auth configured for ${proxy.host}:${proxy.port}`);
     } catch (error) {
       console.error(`[IRIS] Failed to setup proxy auth:`, error);
+    }
+  }
+
+  private async applyLocalStorageViaCDP(port: number, localStorageData: any[]): Promise<void> {
+    try {
+      const CDP = require("chrome-remote-interface");
+      const client = await CDP({ port });
+      
+      // Group by origin
+      const byOrigin = new Map<string, Record<string, any>>();
+      for (const item of localStorageData) {
+        if (!byOrigin.has(item.origin)) {
+          byOrigin.set(item.origin, {});
+        }
+        Object.assign(byOrigin.get(item.origin)!, item.data);
+      }
+
+      // Inject localStorage for each origin
+      for (const [origin, data] of byOrigin) {
+        const keys = Object.keys(data);
+        if (keys.length === 0) continue;
+
+        const scriptData = JSON.stringify(data);
+        const script = `
+          (function() {
+            try {
+              const data = ${scriptData};
+              Object.keys(data).forEach(key => {
+                localStorage.setItem(key, data[key]);
+              });
+            } catch (e) {
+              console.error('Failed to set localStorage:', e);
+            }
+          })();
+        `;
+
+        await client.Page.addScriptToEvaluateOnNewDocument({
+          source: script,
+          worldName: "iris-localstorage"
+        });
+      }
+
+      await client.close();
+    } catch (error) {
+      console.error(`[IRIS] Failed to apply localStorage:`, error);
     }
   }
 

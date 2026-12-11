@@ -6,6 +6,7 @@ import { FingerprintGenerator, ConsistencyEngine, FingerprintVerifier } from "./
 import { ProxyService } from "./proxy";
 import { CookieParser } from "./cookies";
 import { BundleService } from "./bundles";
+import { IrisportService } from "./irisport";
 import type { IpcApi } from "../shared/ipc";
 
 const browserService = new BrowserService();
@@ -15,6 +16,7 @@ const fingerprintVerifier = new FingerprintVerifier();
 const proxyService = new ProxyService();
 const cookieParser = new CookieParser();
 const bundleService = new BundleService();
+const irisportService = IrisportService;
 
 export function runStartupTasks(): void {
   const purged = repositories.profilesRepository.autoPurgeOld(30);
@@ -226,6 +228,121 @@ export function registerIpcHandlers(): void {
     const result = await bundleService.importBundle(bundlePath);
     
     return { canceled: false, filePath: bundlePath, result };
+  });
+
+  // Irisport Import
+  ipcMain.handle("irisport:import", async (_, passphrase?: string) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      filters: [
+        { name: "IRIS Port Bundle", extensions: ["irisport"] },
+        { name: "All Files", extensions: ["*"] }
+      ],
+      properties: ["openFile"]
+    });
+
+    if (canceled || !filePaths || filePaths.length === 0) {
+      return { canceled: true, filePath: null, result: null };
+    }
+
+    const result = await irisportService.import(filePaths[0], passphrase);
+    
+    return { canceled: false, filePath: filePaths[0], result };
+  });
+
+  ipcMain.handle("irisport:createProfile", async (_, importResult: any, profileName: string, folderId: string | null) => {
+    const { manifest, cookies, localStorage, fingerprint, proxy } = importResult;
+
+    // Convert irisport fingerprint to IRIS fingerprint format
+    let fingerprintJson: any = undefined;
+    if (fingerprint) {
+      fingerprintJson = {
+        userAgent: fingerprint.userAgent,
+        platform: fingerprint.platform,
+        appVersion: fingerprint.userAgent.match(/Chrome\/(\d+\.\d+\.\d+)/)?.[1] || "131.0.0.0",
+        vendor: "Google Inc.",
+        language: fingerprint.language,
+        languages: [fingerprint.language],
+        timezone: fingerprint.timezone,
+        locale: fingerprint.language,
+        screen: {
+          width: fingerprint.screenWidth,
+          height: fingerprint.screenHeight,
+          availWidth: fingerprint.screenWidth,
+          availHeight: fingerprint.screenHeight,
+          colorDepth: 24,
+          pixelRatio: 1
+        },
+        hardware: {
+          hardwareConcurrency: 8,
+          deviceMemory: 8
+        },
+        webgl: {
+          vendor: fingerprint.webglVendor,
+          renderer: fingerprint.webglRenderer
+        },
+        canvasNoiseSeed: 0,
+        audioNoiseSeed: 0,
+        fonts: fingerprint.fonts || [],
+        webrtcMode: "proxy"
+      };
+    }
+
+    // Create profile
+    const profile = repositories.profilesRepository.create({
+      name: profileName,
+      note: `Imported from ${manifest.sourceBrowser} on ${manifest.sourceOS}`,
+      folder_id: folderId || undefined,
+      status: "draft" as any,
+      fingerprint_mode: "remote" as any,
+      fingerprint_json: fingerprintJson ? JSON.stringify(fingerprintJson) : undefined,
+      start_url: "https://www.google.com"
+    });
+
+    // Import cookies
+    if (cookies && cookies.length > 0) {
+      const parsedCookies = cookies.map((c: any) => ({
+        domain: c.domain,
+        name: c.name,
+        value: c.value,
+        path: c.path,
+        expires: c.expires,
+        httpOnly: c.httpOnly,
+        secure: c.secure,
+        sameSite: c.sameSite
+      }));
+      repositories.cookiesRepository.batchUpsert(profile.id, parsedCookies, "overwrite");
+    }
+
+    // Import localStorage into profile metadata (for CDP replay)
+    if (localStorage && localStorage.length > 0) {
+      // Store localStorage data in a separate table or as JSON in profile metadata
+      // For now, we'll store it in the note field as JSON
+      const localStorageJson = JSON.stringify(localStorage);
+      repositories.profilesRepository.update(profile.id, {
+        note: `Imported from ${manifest.sourceBrowser} on ${manifest.sourceOS}\n\nLocalStorage: ${localStorageJson}`
+      });
+    }
+
+    // If proxy hint exists, create it
+    let proxyId: string | undefined;
+    if (proxy) {
+      const newProxy = repositories.proxiesRepository.create({
+        label: `${proxy.label} (from ${manifest.sourceBrowser})`,
+        type: proxy.type,
+        host: proxy.host,
+        port: proxy.port,
+        username: proxy.username,
+        password: proxy.password
+      });
+      proxyId = newProxy.id;
+    }
+
+    repositories.logRepository.add(profile.id, "profile_imported_remote", `Imported from ${manifest.sourceBrowser} via .irisport`);
+
+    return {
+      profileId: profile.id,
+      proxyId
+    };
   });
 
   // Log

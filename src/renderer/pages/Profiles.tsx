@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Button, Input, Badge, EmptyState, Table, Checkbox, Select, TableSkeleton } from "../components/ui";
 import { ProfilePanel } from "../components/profiles/ProfilePanel";
-import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock, CheckCircle, XCircle, AlertCircle, Download, Upload, Lock, Search, Filter } from "lucide-react";
+import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock, CheckCircle, XCircle, AlertCircle, Download, Upload, Lock, Search, Filter, Globe } from "lucide-react";
 import type { Profile, Folder, Tag as TagType, Proxy, Fingerprint, FingerprintMode, VerifierReport, ConsistencyIssue, BundleExportOptions, BundleImportResult } from "../../../shared/ipc";
 
 interface ProfileWithTags extends Profile {
@@ -42,6 +42,11 @@ export function Profiles() {
   const [importing, setImporting] = useState(false);
   const [draggedProfileId, setDraggedProfileId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  
+  const [irisportModalOpen, setIrisportModalOpen] = useState(false);
+  const [irisportResult, setIrisportResult] = useState<any>(null);
+  const [irisportPassphrase, setIrisportPassphrase] = useState("");
+  const [irisportImporting, setIrisportImporting] = useState(false);
 
   const searchTimeoutRef = useRef<NodeJS.Timeout>();
 
@@ -425,6 +430,39 @@ export function Profiles() {
     }
   };
 
+  const handleIrisportImport = async () => {
+    setIrisportImporting(true);
+    const result = await window.iris.irisport.import(irisportPassphrase || undefined);
+    setIrisportImporting(false);
+    
+    if (!result.canceled && result.result) {
+      if (result.result.valid) {
+        setIrisportResult(result.result);
+        setIrisportModalOpen(true);
+      } else {
+        alert(`Import failed: ${result.result.errors.join(", ")}`);
+      }
+    }
+  };
+
+  const handleIrisportConfirm = async () => {
+    if (!irisportResult) return;
+    
+    const profileName = `${irisportResult.manifest.sourceProfileName} (Remote)`;
+    const folderId = selectedFolderId === "all" ? null : selectedFolderId;
+    
+    const result = await window.iris.irisport.createProfile(irisportResult, profileName, folderId);
+    
+    setIrisportModalOpen(false);
+    setIrisportResult(null);
+    setIrisportPassphrase("");
+    
+    await loadData();
+    await window.iris.log.add(result.profileId, "profile_imported_remote", "Imported from .irisport bundle");
+    
+    alert(`Profile created successfully${result.proxyId ? " with proxy" : ""}. Proxy assignment required before launch.`);
+  };
+
   const handleImportConfirm = async () => {
     if (!importResult) return;
     
@@ -573,6 +611,10 @@ export function Profiles() {
             <Button variant="secondary" size="sm" onClick={handleImport} disabled={importing}>
               <Upload className="w-4 h-4 mr-2" />
               Import
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleIrisportImport} disabled={importing}>
+              <Globe className="w-4 h-4 mr-2" />
+              Import Remote
             </Button>
           </div>
         </div>
@@ -1000,6 +1042,86 @@ export function Profiles() {
                   setImportPassphrase("");
                 }}>Cancel</Button>
                 <Button onClick={handleImportConfirm}>Import</Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {irisportModalOpen && irisportResult && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-lg w-full">
+            <h2 className="text-lg font-medium text-iris-text mb-4">Import Remote Environment</h2>
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs text-iris-text-dim">Source Browser</label>
+                  <div className="text-sm text-iris-text">{irisportResult.manifest.sourceBrowser}</div>
+                </div>
+                <div>
+                  <label className="text-xs text-iris-text-dim">Source OS</label>
+                  <div className="text-sm text-iris-text">{irisportResult.manifest.sourceOS}</div>
+                </div>
+                <div>
+                  <label className="text-xs text-iris-text-dim">Profile Name</label>
+                  <div className="text-sm text-iris-text">{irisportResult.manifest.sourceProfileName}</div>
+                </div>
+                <div>
+                  <label className="text-xs text-iris-text-dim">Machine Hostname</label>
+                  <div className="text-sm text-iris-text">{irisportResult.manifest.machineHostname}</div>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs text-iris-text-dim">Cookies</label>
+                  <div className="text-sm text-iris-text">{irisportResult.cookies?.length || 0} cookies</div>
+                </div>
+                <div>
+                  <label className="text-xs text-iris-text-dim">LocalStorage Origins</label>
+                  <div className="text-sm text-iris-text">{irisportResult.localStorage?.length || 0} origins</div>
+                </div>
+              </div>
+              {irisportResult.fingerprint && (
+                <div>
+                  <label className="text-xs text-iris-text-dim">Fingerprint Completeness</label>
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 h-2 bg-iris-bg-base rounded overflow-hidden">
+                      <div 
+                        className="h-full bg-iris-gold transition-all"
+                        style={{ width: `${irisportResult.fingerprint ? 75 : 0}%` }}
+                      />
+                    </div>
+                    <span className="text-sm text-iris-text">75%</span>
+                  </div>
+                  <div className="text-xs text-iris-text-dim mt-1">
+                    User-Agent, platform, screen, timezone seeded from client machine
+                  </div>
+                </div>
+              )}
+              {irisportResult.proxy && (
+                <div className="bg-iris-bg-base border border-iris-border rounded p-3">
+                  <label className="text-xs text-iris-text-dim">Proxy Hint (from client)</label>
+                  <div className="text-sm text-iris-text mt-1">
+                    {irisportResult.proxy.label} ({irisportResult.proxy.host}:{irisportResult.proxy.port})
+                  </div>
+                  <div className="text-xs text-iris-text-dim mt-1">
+                    Will be created as a proxy option
+                  </div>
+                </div>
+              )}
+              <div className="bg-iris-bg-base border border-iris-accent/30 rounded p-3">
+                <label className="text-xs text-iris-gold">⚠️ Draft Status</label>
+                <div className="text-sm text-iris-text mt-1">
+                  Profile will be created in "Draft" status. A proxy must be assigned before launch.
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-4">
+                <Button variant="ghost" onClick={() => {
+                  setIrisportModalOpen(false);
+                  setIrisportResult(null);
+                  setIrisportPassphrase("");
+                }}>Cancel</Button>
+                <Button onClick={handleIrisportConfirm}>Create Profile</Button>
               </div>
             </div>
           </div>

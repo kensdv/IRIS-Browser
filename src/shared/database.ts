@@ -5,16 +5,20 @@ export interface Profile {
   name: string;
   note?: string;
   folder_id?: string;
-  status: "active" | "stopped" | "error";
+  status: "active" | "stopped" | "error" | "draft";
   created_at: number;
   updated_at: number;
   last_launched_at?: number;
   fingerprint_json?: string;
-  fingerprint_mode?: "preset" | "random" | "manual";
+  fingerprint_mode?: "preset" | "random" | "manual" | "remote";
   fingerprint_preset_id?: string;
   proxy_id?: string;
   start_url?: string;
   archived: 0 | 1;
+  source_browser?: string;
+  source_os?: string;
+  machine_hostname?: string;
+  imported_at?: number;
 }
 
 export interface Folder {
@@ -78,11 +82,16 @@ export interface CreateProfile {
   name: string;
   note?: string;
   folder_id?: string;
-  fingerprint_mode?: "preset" | "random" | "manual";
+  status?: "active" | "stopped" | "error" | "draft";
+  fingerprint_mode?: "preset" | "random" | "manual" | "remote";
   fingerprint_preset_id?: string;
   fingerprint_json?: string;
   proxy_id?: string;
   start_url?: string;
+  source_browser?: string;
+  source_os?: string;
+  machine_hostname?: string;
+  imported_at?: number;
 }
 
 export interface UpdateProfile {

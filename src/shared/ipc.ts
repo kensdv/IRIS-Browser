@@ -16,8 +16,9 @@ import type { Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue,
 import type { Proxy, CreateProxy, UpdateProxy, ProxyCheckResult } from "./proxy";
 import type { ParsedCookie, ImportResult } from "./cookies";
 import type { BundleManifest, BundleExportOptions, BundleImportResult } from "./bundles";
+import type { IrisportImportResult } from "./irisport";
 
-export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, BundleManifest, BundleExportOptions, BundleImportResult };
+export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, BundleManifest, BundleExportOptions, BundleImportResult, IrisportImportResult };
 
 export interface ProfilesIPC {
   list: (archived?: boolean) => Promise<Profile[]>;
@@ -97,6 +98,11 @@ export interface BundlesIPC {
   import: () => Promise<{ canceled: boolean; filePath: string | null; result: BundleImportResult | null }>;
 }
 
+export interface IrisportIPC {
+  import: (passphrase?: string) => Promise<{ canceled: boolean; filePath: string | null; result: IrisportImportResult | null }>;
+  createProfile: (importResult: IrisportImportResult, profileName: string, folderId: string | null) => Promise<{ profileId: string; proxyId?: string }>;
+}
+
 export interface LogIPC {
   list: (limit?: number) => Promise<ActionLog[]>;
   listByProfile: (profileId: string, limit?: number) => Promise<ActionLog[]>;
@@ -149,6 +155,7 @@ export interface IpcApi {
   proxies: ProxiesIPC;
   cookies: CookiesIPC;
   bundles: BundlesIPC;
+  irisport: IrisportIPC;
   log: LogIPC;
   browser: BrowserIPC;
   api: ApiIPC;
