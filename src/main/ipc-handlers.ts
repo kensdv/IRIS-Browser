@@ -16,20 +16,62 @@ const proxyService = new ProxyService();
 const cookieParser = new CookieParser();
 const bundleService = new BundleService();
 
+export function runStartupTasks(): void {
+  const purged = repositories.profilesRepository.autoPurgeOld(30);
+  if (purged > 0) {
+    console.log(`[IRIS] Auto-purged ${purged} profiles older than 30 days from trash`);
+  }
+}
+
 export function registerIpcHandlers(): void {
   // Profiles
   ipcMain.handle("profiles:list", async (_, archived?: boolean) => repositories.profilesRepository.list(archived));
+  ipcMain.handle("profiles:search", async (_, query: string, archived?: boolean) => repositories.profilesRepository.search(query, archived));
+  ipcMain.handle("profiles:sortBy", async (_, sortBy: "name" | "created" | "last_launched" | "status", order: "asc" | "desc", archived?: boolean) => repositories.profilesRepository.sortBy(sortBy, order, archived));
+  ipcMain.handle("profiles:filterByFolder", async (_, folderId: string | null, archived?: boolean) => repositories.profilesRepository.filterByFolder(folderId, archived));
+  ipcMain.handle("profiles:filterByTags", async (_, tagIds: string[], archived?: boolean) => repositories.profilesRepository.filterByTags(tagIds, archived));
   ipcMain.handle("profiles:getById", async (_, id: string) => repositories.profilesRepository.getById(id));
-  ipcMain.handle("profiles:create", async (_, data) => repositories.profilesRepository.create(data));
+  ipcMain.handle("profiles:create", async (_, data) => {
+    const profile = repositories.profilesRepository.create(data);
+    repositories.logRepository.add(profile.id, "profile_created", `Created profile: ${data.name}`);
+    return profile;
+  });
   ipcMain.handle("profiles:update", async (_, id: string, data) => repositories.profilesRepository.update(id, data));
-  ipcMain.handle("profiles:softDelete", async (_, id: string) => repositories.profilesRepository.softDelete(id));
-  ipcMain.handle("profiles:restore", async (_, id: string) => repositories.profilesRepository.restore(id));
-  ipcMain.handle("profiles:purge", async (_, id: string) => repositories.profilesRepository.purge(id));
+  ipcMain.handle("profiles:softDelete", async (_, id: string) => {
+    repositories.profilesRepository.softDelete(id);
+    repositories.logRepository.add(id, "profile_deleted", "Profile moved to trash");
+  });
+  ipcMain.handle("profiles:restore", async (_, id: string) => {
+    repositories.profilesRepository.restore(id);
+    repositories.logRepository.add(id, "profile_restored", "Profile restored from trash");
+  });
+  ipcMain.handle("profiles:purge", async (_, id: string) => {
+    repositories.profilesRepository.purge(id);
+    repositories.logRepository.add(id, "profile_purged", "Profile permanently deleted");
+  });
   ipcMain.handle("profiles:updateLastLaunched", async (_, id: string) => repositories.profilesRepository.updateLastLaunched(id));
   ipcMain.handle("profiles:updateStatus", async (_, id: string, status) => repositories.profilesRepository.updateStatus(id, status));
   ipcMain.handle("profiles:addTag", async (_, profileId: string, tagId: string) => repositories.profilesRepository.addTag(profileId, tagId));
   ipcMain.handle("profiles:removeTag", async (_, profileId: string, tagId: string) => repositories.profilesRepository.removeTag(profileId, tagId));
   ipcMain.handle("profiles:getTags", async (_, profileId: string) => repositories.profilesRepository.getTags(profileId));
+  ipcMain.handle("profiles:moveToFolder", async (_, profileId: string, folderId: string | null) => repositories.profilesRepository.moveToFolder(profileId, folderId));
+  ipcMain.handle("profiles:batchMoveToFolder", async (_, profileIds: string[], folderId: string | null) => {
+    repositories.profilesRepository.batchMoveToFolder(profileIds, folderId);
+    repositories.logRepository.add(null, "profiles_moved", `Moved ${profileIds.length} profiles to folder`);
+  });
+  ipcMain.handle("profiles:batchAddTag", async (_, profileIds: string[], tagId: string) => {
+    repositories.profilesRepository.batchAddTag(profileIds, tagId);
+    repositories.logRepository.add(null, "profiles_tagged", `Added tag to ${profileIds.length} profiles`);
+  });
+  ipcMain.handle("profiles:batchRemoveTag", async (_, profileIds: string[], tagId: string) => repositories.profilesRepository.batchRemoveTag(profileIds, tagId));
+  ipcMain.handle("profiles:batchSoftDelete", async (_, profileIds: string[]) => {
+    repositories.profilesRepository.batchSoftDelete(profileIds);
+    repositories.logRepository.add(null, "profiles_deleted", `Moved ${profileIds.length} profiles to trash`);
+  });
+  ipcMain.handle("profiles:batchPurge", async (_, profileIds: string[]) => {
+    repositories.profilesRepository.batchPurge(profileIds);
+    repositories.logRepository.add(null, "profiles_purged", `Permanently deleted ${profileIds.length} profiles`);
+  });
 
   // Fingerprint
   ipcMain.handle("fingerprint:getPresets", async () => fingerprintGenerator.getPresets());
@@ -49,20 +91,36 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("folders:create", async (_, data) => repositories.foldersRepository.create(data));
   ipcMain.handle("folders:update", async (_, id: string, data) => repositories.foldersRepository.update(id, data));
   ipcMain.handle("folders:delete", async (_, id: string) => repositories.foldersRepository.delete(id));
+  ipcMain.handle("folders:reorder", async (_, folderIds: string[]) => repositories.foldersRepository.reorder(folderIds));
 
   // Tags
   ipcMain.handle("tags:list", async () => repositories.tagsRepository.list());
   ipcMain.handle("tags:getById", async (_, id: string) => repositories.tagsRepository.getById(id));
-  ipcMain.handle("tags:create", async (_, data) => repositories.tagsRepository.create(data));
+  ipcMain.handle("tags:create", async (_, data) => {
+    const tag = repositories.tagsRepository.create(data);
+    repositories.logRepository.add(null, "tag_created", `Created tag: ${data.name}`);
+    return tag;
+  });
   ipcMain.handle("tags:update", async (_, id: string, data) => repositories.tagsRepository.update(id, data));
-  ipcMain.handle("tags:delete", async (_, id: string) => repositories.tagsRepository.delete(id));
+  ipcMain.handle("tags:delete", async (_, id: string) => {
+    repositories.tagsRepository.delete(id);
+    repositories.logRepository.add(null, "tag_deleted", `Deleted tag: ${id}`);
+  });
+  ipcMain.handle("tags:getUsage", async (_, id: string) => repositories.tagsRepository.getUsage(id));
 
   // Proxies
   ipcMain.handle("proxies:list", async () => repositories.proxiesRepository.list());
   ipcMain.handle("proxies:getById", async (_, id: string) => repositories.proxiesRepository.getById(id));
-  ipcMain.handle("proxies:create", async (_, data) => repositories.proxiesRepository.create(data));
+  ipcMain.handle("proxies:create", async (_, data) => {
+    const proxy = repositories.proxiesRepository.create(data);
+    repositories.logRepository.add(null, "proxy_added", `Added proxy: ${data.label}`);
+    return proxy;
+  });
   ipcMain.handle("proxies:update", async (_, id: string, data) => repositories.proxiesRepository.update(id, data));
-  ipcMain.handle("proxies:delete", async (_, id: string) => repositories.proxiesRepository.delete(id));
+  ipcMain.handle("proxies:delete", async (_, id: string) => {
+    repositories.proxiesRepository.delete(id);
+    repositories.logRepository.add(null, "proxy_deleted", `Deleted proxy: ${id}`);
+  });
   ipcMain.handle("proxies:check", async (_, id: string) => {
     const proxy = repositories.proxiesRepository.getById(id);
     if (!proxy) throw new Error("Proxy not found");
@@ -93,6 +151,7 @@ export function registerIpcHandlers(): void {
         proxies.push(proxy);
       }
     }
+    repositories.logRepository.add(null, "proxies_imported", `Imported ${proxies.length} proxies from text`);
     return proxies;
   });
 
@@ -103,7 +162,9 @@ export function registerIpcHandlers(): void {
     return cookieParser.parse(content, filename);
   });
   ipcMain.handle("cookies:import", async (_, profileId: string, cookies: any[], policy: "skip" | "overwrite" | "keep_both") => {
-    return repositories.cookiesRepository.batchUpsert(profileId, cookies, policy);
+    const result = repositories.cookiesRepository.batchUpsert(profileId, cookies, policy);
+    repositories.logRepository.add(profileId, "cookies_imported", `Imported ${result.added} cookies`);
+    return result;
   });
   ipcMain.handle("cookies:delete", async (_, id: string) => repositories.cookiesRepository.deleteById(id));
   ipcMain.handle("cookies:clear", async (_, profileId: string) => repositories.cookiesRepository.clearProfile(profileId));
@@ -126,7 +187,7 @@ export function registerIpcHandlers(): void {
     if (!profile) throw new Error("Profile not found");
 
     const fingerprint = profile.fingerprint_json ? JSON.parse(profile.fingerprint_json) as any : null;
-    const proxy = profile.proxy_id ? repositories.proxiesRepository.getById(profile.proxy_id) ?? null : null;
+    const proxy = profile.proxy_id ? repositories.proxiesRepository.getById(profileId) ?? null : null;
     const cookies = options.includeCookies ? repositories.cookiesRepository.list(profileId) : [];
 
     const bundleBuffer = await bundleService.exportProfile(profile, fingerprint, proxy, cookies, options);
@@ -144,6 +205,7 @@ export function registerIpcHandlers(): void {
     }
 
     fs.writeFileSync(filePath, bundleBuffer);
+    repositories.logRepository.add(profileId, "profile_exported", `Exported to ${filePath}`);
     return { canceled: false, filePath };
   });
 
@@ -172,6 +234,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("log:add", async (_, profileId: string | null, action: string, detail?: string) => repositories.logRepository.add(profileId, action, detail));
   ipcMain.handle("log:clear", async () => repositories.logRepository.clear());
   ipcMain.handle("log:clearBefore", async (_, before: number) => repositories.logRepository.clearBefore(before));
+  ipcMain.handle("log:exportCSV", async () => {
+    const logs = repositories.logRepository.list();
+    const header = "id,ts,profile_id,action,detail\n";
+    const rows = logs.map((log) => `${log.id},${log.ts},${log.profile_id || ""},"${log.action}","${log.detail || ""}"`).join("\n");
+    return header + rows;
+  });
 
   // Browser
   ipcMain.handle("browser:launch", async (_, profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId) => {
@@ -189,11 +257,15 @@ export function registerIpcHandlers(): void {
       proxy = repositories.proxiesRepository.getById(proxyId);
     }
 
-    return browserService.launch(profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, proxy);
+    const instance = browserService.launch(profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, proxy);
+    repositories.logRepository.add(profileId, "profile_launched", `Profile launched with ${fingerprintMode} fingerprint`);
+    return instance;
   });
 
   ipcMain.handle("browser:stop", async (_, profileId: string) => {
-    return browserService.stop(profileId);
+    const result = browserService.stop(profileId);
+    repositories.logRepository.add(profileId, "profile_stopped", "Profile stopped");
+    return result;
   });
 
   ipcMain.handle("browser:getInstance", async (_, profileId: string) => {

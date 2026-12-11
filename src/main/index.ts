@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain } from "electron";
 import path from "path";
 import { closeDatabase } from "./db";
-import { registerIpcHandlers, stopAllBrowsers } from "./ipc-handlers";
+import { registerIpcHandlers, stopAllBrowsers, runStartupTasks } from "./ipc-handlers";
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -20,7 +20,6 @@ function createWindow(): void {
     backgroundColor: "#4A0E1A"
   });
 
-  // Load the renderer app
   if (process.env.NODE_ENV === "development") {
     mainWindow.loadFile("dist/renderer/index.html");
     mainWindow.webContents.openDevTools();
@@ -30,6 +29,7 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  runStartupTasks();
   registerIpcHandlers();
   createWindow();
 
@@ -52,10 +52,8 @@ app.on("before-quit", () => {
   stopAllBrowsers();
 });
 
-// IPC handlers
 ipcMain.handle("get-version", () => app.getVersion());
 
-// Window controls
 ipcMain.on("window-minimize", () => {
   if (mainWindow) mainWindow.minimize();
 });

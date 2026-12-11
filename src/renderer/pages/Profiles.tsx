@@ -1,12 +1,15 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Button, Input, Badge, EmptyState, Table, Checkbox, Select } from "../components/ui";
 import { ProfilePanel } from "../components/profiles/ProfilePanel";
-import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock, CheckCircle, XCircle, AlertCircle, Download, Upload, Lock } from "lucide-react";
+import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock, CheckCircle, XCircle, AlertCircle, Download, Upload, Lock, Search, Filter } from "lucide-react";
 import type { Profile, Folder, Tag as TagType, Proxy, Fingerprint, FingerprintMode, VerifierReport, ConsistencyIssue, BundleExportOptions, BundleImportResult } from "../../../shared/ipc";
 
 interface ProfileWithTags extends Profile {
   profileTags: TagType[];
 }
+
+type SortBy = "name" | "created" | "last_launched" | "status";
+type SortOrder = "asc" | "desc";
 
 export function Profiles() {
   const [profiles, setProfiles] = useState<ProfileWithTags[]>([]);
@@ -16,7 +19,10 @@ export function Profiles() {
   const [runningInstances, setRunningInstances] = useState<Map<string, any>>(new Map());
   const [selectedProfileIds, setSelectedProfileIds] = useState<Set<string>>(new Set());
   const [selectedFolderId, setSelectedFolderId] = useState<string>("all");
+  const [selectedTagIds, setSelectedTagIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<SortBy>("created");
+  const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const [panelOpen, setPanelOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState<Profile | undefined>();
   const [detailProfileId, setDetailProfileId] = useState<string | null>(null);
@@ -24,7 +30,6 @@ export function Profiles() {
   const [verifierReport, setVerifierReport] = useState<VerifierReport | null>(null);
   const [consistencyIssues, setConsistencyIssues] = useState<ConsistencyIssue[]>([]);
   
-  // Bundle export/import state
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportingProfileId, setExportingProfileId] = useState<string | null>(null);
   const [exportOptions, setExportOptions] = useState<BundleExportOptions>({
@@ -37,11 +42,26 @@ export function Profiles() {
   const [importPassphrase, setImportPassphrase] = useState("");
   const [importing, setImporting] = useState(false);
 
+  const searchTimeoutRef = useRef<NodeJS.Timeout>();
+
   useEffect(() => {
     loadData();
     subscribeToStatus();
     loadRunningInstances();
+    loadSettings();
   }, []);
+
+  const loadSettings = () => {
+    const savedSortBy = localStorage.getItem("profiles_sortBy") as SortBy;
+    const savedSortOrder = localStorage.getItem("profiles_sortOrder") as SortOrder;
+    if (savedSortBy) setSortBy(savedSortBy);
+    if (savedSortOrder) setSortOrder(savedSortOrder);
+  };
+
+  const saveSettings = () => {
+    localStorage.setItem("profiles_sortBy", sortBy);
+    localStorage.setItem("profiles_sortOrder", sortOrder);
+  };
 
   const loadData = async () => {
     const [profilesData, foldersData, tagsData, proxiesData] = await Promise.all([
@@ -91,6 +111,55 @@ export function Profiles() {
     return unsubscribe;
   };
 
+  const applyFilters = useCallback(async () => {
+    let filtered: Profile[] = [];
+
+    if (searchQuery) {
+      filtered = await window.iris.profiles.search(searchQuery, false);
+    } else if (selectedTagIds.size > 0) {
+      filtered = await window.iris.profiles.filterByTags(Array.from(selectedTagIds), false);
+    } else if (selectedFolderId === "ungrouped") {
+      filtered = await window.iris.profiles.filterByFolder(null, false);
+    } else if (selectedFolderId !== "all") {
+      filtered = await window.iris.profiles.filterByFolder(selectedFolderId, false);
+    } else {
+      filtered = await window.iris.profiles.list(false);
+    }
+
+    filtered = await window.iris.profiles.sortBy(sortBy, sortOrder, false);
+
+    const profilesWithTags = await Promise.all(
+      filtered.map(async (p) => ({
+        ...p,
+        profileTags: await window.iris.profiles.getTags(p.id)
+      }))
+    );
+
+    setProfiles(profilesWithTags);
+  }, [searchQuery, selectedFolderId, selectedTagIds, sortBy, sortOrder]);
+
+  useEffect(() => {
+    applyFilters();
+  }, [applyFilters]);
+
+  useEffect(() => {
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const handleSearch = (value: string) => {
+    setSearchQuery(value);
+    if (searchTimeoutRef.current) {
+      clearTimeout(searchTimeoutRef.current);
+    }
+    searchTimeoutRef.current = setTimeout(() => {
+      // applyFilters will handle it via the effect
+    }, 150);
+  };
+
   const handleCreate = () => {
     setEditingProfile(undefined);
     setPanelOpen(true);
@@ -125,6 +194,9 @@ export function Profiles() {
       return;
     }
 
+    const logAction = editingProfile ? "profile_updated" : "profile_created";
+    const logDetail = editingProfile ? `Updated profile: ${data.name}` : `Created profile: ${data.name}`;
+
     if (editingProfile) {
       await window.iris.profiles.update(editingProfile.id, data);
       const currentTags = await window.iris.profiles.getTags(editingProfile.id);
@@ -147,6 +219,9 @@ export function Profiles() {
         await window.iris.profiles.addTag(newProfile.id, tagId);
       }
     }
+
+    await window.iris.log.add(editingProfile?.id || null, logAction, logDetail);
+
     setPanelOpen(false);
     setConsistencyIssues([]);
     loadData();
@@ -154,6 +229,7 @@ export function Profiles() {
 
   const handleDelete = async (id: string) => {
     await window.iris.profiles.softDelete(id);
+    await window.iris.log.add(id, "profile_deleted", "Profile moved to trash");
     loadData();
   };
 
@@ -184,6 +260,7 @@ export function Profiles() {
           profile.proxy_id
         );
         await window.iris.profiles.updateLastLaunched(profileId);
+        await window.iris.log.add(profileId, "profile_launched", `Profile launched: ${profile.name}`);
       } catch (error) {
         alert(`Launch failed: ${(error as Error).message}`);
       }
@@ -212,11 +289,12 @@ export function Profiles() {
 
   const handleStop = async (profileId: string) => {
     await window.iris.browser.stop(profileId);
+    await window.iris.log.add(profileId, "profile_stopped", "Profile stopped");
   };
 
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
-      setSelectedProfileIds(new Set(filteredProfiles.map((p) => p.id)));
+      setSelectedProfileIds(new Set(profiles.map((p) => p.id)));
     } else {
       setSelectedProfileIds(new Set());
     }
@@ -234,6 +312,39 @@ export function Profiles() {
     });
   };
 
+  const handleSortChange = (newSortBy: SortBy) => {
+    if (newSortBy === sortBy) {
+      setSortOrder(sortOrder === "asc" ? "desc" : "asc");
+    } else {
+      setSortBy(newSortBy);
+      setSortOrder("desc");
+    }
+    saveSettings();
+  };
+
+  const handleBulkMoveToFolder = async (folderId: string | null) => {
+    await window.iris.profiles.batchMoveToFolder(Array.from(selectedProfileIds), folderId);
+    await window.iris.log.add(null, "profiles_moved", `Moved ${selectedProfileIds.size} profiles to folder`);
+    setSelectedProfileIds(new Set());
+    loadData();
+  };
+
+  const handleBulkAddTag = async (tagId: string) => {
+    await window.iris.profiles.batchAddTag(Array.from(selectedProfileIds), tagId);
+    await window.iris.log.add(null, "profiles_tagged", `Added tag to ${selectedProfileIds.size} profiles`);
+    setSelectedProfileIds(new Set());
+    loadData();
+  };
+
+  const handleBulkDelete = async () => {
+    if (confirm(`Move ${selectedProfileIds.size} profile(s) to trash?`)) {
+      await window.iris.profiles.batchSoftDelete(Array.from(selectedProfileIds));
+      await window.iris.log.add(null, "profiles_deleted", `Moved ${selectedProfileIds.size} profiles to trash`);
+      setSelectedProfileIds(new Set());
+      loadData();
+    }
+  };
+
   const handleExport = async (profileId: string) => {
     setExportingProfileId(profileId);
     setExportModalOpen(true);
@@ -245,6 +356,7 @@ export function Profiles() {
     setExportModalOpen(false);
     setExportingProfileId(null);
     if (!result.canceled && result.filePath) {
+      await window.iris.log.add(exportingProfileId, "profile_exported", `Exported to ${result.filePath}`);
       alert(`Exported to ${result.filePath}`);
     }
   };
@@ -291,17 +403,13 @@ export function Profiles() {
       await window.iris.profiles.update(profile.id, { proxy_id: proxy.id });
     }
 
+    await window.iris.log.add(profile.id, "profile_imported", `Imported from bundle: ${importResult.manifest.profile.name}`);
+
     setImportModalOpen(false);
     setImportResult(null);
     setImportPassphrase("");
     loadData();
   };
-
-  const filteredProfiles = profiles.filter((p) => {
-    const matchesFolder = selectedFolderId === "all" || p.folder_id === selectedFolderId;
-    const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesFolder && matchesSearch;
-  });
 
   const getProxyLabel = (proxyId: string | undefined) => {
     if (!proxyId) return "None";
@@ -372,10 +480,10 @@ export function Profiles() {
     <>
       <div className="h-full flex flex-col">
         <div className="flex items-center justify-between px-4 py-2 border-b border-iris-border bg-iris-bg-raised">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto">
             <button
               onClick={() => setSelectedFolderId("all")}
-              className={`px-3 py-1 text-sm rounded-md transition-colors ${
+              className={`px-3 py-1 text-sm rounded-md transition-colors whitespace-nowrap ${
                 selectedFolderId === "all"
                   ? "bg-iris-accent text-iris-text"
                   : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
@@ -387,7 +495,7 @@ export function Profiles() {
               <button
                 key={folder.id}
                 onClick={() => setSelectedFolderId(folder.id)}
-                className={`px-3 py-1 text-sm rounded-md transition-colors flex items-center gap-1.5 ${
+                className={`px-3 py-1 text-sm rounded-md transition-colors flex items-center gap-1.5 whitespace-nowrap ${
                   selectedFolderId === folder.id
                     ? "bg-iris-accent text-iris-text"
                     : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
@@ -397,6 +505,16 @@ export function Profiles() {
                 {folder.name}
               </button>
             ))}
+            <button
+              onClick={() => setSelectedFolderId("ungrouped")}
+              className={`px-3 py-1 text-sm rounded-md transition-colors whitespace-nowrap ${
+                selectedFolderId === "ungrouped"
+                  ? "bg-iris-accent text-iris-text"
+                  : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
+              }`}
+            >
+              Ungrouped
+            </button>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" onClick={handleImport} disabled={importing}>
@@ -404,6 +522,58 @@ export function Profiles() {
               Import
             </Button>
           </div>
+        </div>
+
+        <div className="flex items-center gap-2 px-4 py-2 border-b border-iris-border bg-iris-bg-raised">
+          <div className="flex items-center gap-2 flex-1">
+            <Search className="w-4 h-4 text-iris-text-dim" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => handleSearch(e.target.value)}
+              placeholder="Search profiles..."
+              className="w-64"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <Filter className="w-4 h-4 text-iris-text-dim" />
+            <div className="flex gap-1">
+              {tags.map((tag) => (
+                <button
+                  key={tag.id}
+                  onClick={() => {
+                    setSelectedTagIds((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(tag.id)) {
+                        next.delete(tag.id);
+                      } else {
+                        next.add(tag.id);
+                      }
+                      return next;
+                    });
+                  }}
+                  className={`px-2 py-1 text-xs rounded-full border transition-colors ${
+                    selectedTagIds.has(tag.id)
+                      ? "bg-iris-accent text-iris-text border-iris-accent"
+                      : "bg-iris-bg-base text-iris-text-dim border-iris-border hover:border-iris-accent"
+                  }`}
+                  style={{ borderColor: selectedTagIds.has(tag.id) ? tag.color : undefined }}
+                >
+                  {tag.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Select
+            value={sortBy}
+            onChange={(e) => handleSortChange(e.target.value as SortBy)}
+            options={[
+              { value: "name", label: "Name" },
+              { value: "created", label: "Created" },
+              { value: "last_launched", label: "Last Launched" },
+              { value: "status", label: "Status" }
+            ]}
+            className="w-32"
+          />
         </div>
 
         <div className="flex-1 overflow-auto">
@@ -417,7 +587,7 @@ export function Profiles() {
               { key: "lastLaunched", label: "Last Launched" },
               { key: "actions", label: "" }
             ]}
-            data={filteredProfiles.map((profile) => ({
+            data={profiles.map((profile) => ({
               select: (
                 <Checkbox
                   checked={selectedProfileIds.has(profile.id)}
@@ -437,7 +607,7 @@ export function Profiles() {
                 <div className="flex gap-1 flex-wrap">
                   {profile.profileTags.length > 0 ? (
                     profile.profileTags.map((tag) => (
-                      <Badge key={tag.id} variant="default" className="text-xs">
+                      <Badge key={tag.id} variant="default" className="text-xs" style={{ backgroundColor: tag.color }}>
                         {tag.name}
                       </Badge>
                     ))
@@ -526,15 +696,36 @@ export function Profiles() {
               {selectedProfileIds.size} profile{selectedProfileIds.size !== 1 ? "s" : ""} selected
             </span>
             <div className="flex gap-2">
-              <Button variant="ghost" size="sm">
-                <Folder className="w-4 h-4 mr-2" />
-                Move to Folder
-              </Button>
-              <Button variant="ghost" size="sm">
-                <Tag className="w-4 h-4 mr-2" />
-                Add Tag
-              </Button>
-              <Button variant="danger" size="sm">
+              <Select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value === "ungrouped") {
+                    handleBulkMoveToFolder(null);
+                  } else if (e.target.value) {
+                    handleBulkMoveToFolder(e.target.value);
+                  }
+                }}
+                options={[
+                  { value: "", label: "Move to folder..." },
+                  { value: "ungrouped", label: "Ungrouped" },
+                  ...folders.map((f) => ({ value: f.id, label: f.name }))
+                ]}
+                className="w-40"
+              />
+              <Select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) {
+                    handleBulkAddTag(e.target.value);
+                  }
+                }}
+                options={[
+                  { value: "", label: "Add tag..." },
+                  ...tags.map((t) => ({ value: t.id, label: t.name }))
+                ]}
+                className="w-40"
+              />
+              <Button variant="danger" size="sm" onClick={handleBulkDelete}>
                 <Trash2 className="w-4 h-4 mr-2" />
                 Delete
               </Button>

@@ -21,6 +21,10 @@ export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstan
 
 export interface ProfilesIPC {
   list: (archived?: boolean) => Promise<Profile[]>;
+  search: (query: string, archived?: boolean) => Promise<Profile[]>;
+  sortBy: (sortBy: "name" | "created" | "last_launched" | "status", order: "asc" | "desc", archived?: boolean) => Promise<Profile[]>;
+  filterByFolder: (folderId: string | null, archived?: boolean) => Promise<Profile[]>;
+  filterByTags: (tagIds: string[], archived?: boolean) => Promise<Profile[]>;
   getById: (id: string) => Promise<Profile | undefined>;
   create: (data: CreateProfile) => Promise<Profile>;
   update: (id: string, data: UpdateProfile) => Promise<Profile | undefined>;
@@ -32,6 +36,12 @@ export interface ProfilesIPC {
   addTag: (profileId: string, tagId: string) => Promise<void>;
   removeTag: (profileId: string, tagId: string) => Promise<void>;
   getTags: (profileId: string) => Promise<Tag[]>;
+  moveToFolder: (profileId: string, folderId: string | null) => Promise<void>;
+  batchMoveToFolder: (profileIds: string[], folderId: string | null) => Promise<void>;
+  batchAddTag: (profileIds: string[], tagId: string) => Promise<void>;
+  batchRemoveTag: (profileIds: string[], tagId: string) => Promise<void>;
+  batchSoftDelete: (profileIds: string[]) => Promise<void>;
+  batchPurge: (profileIds: string[]) => Promise<void>;
 }
 
 export interface FingerprintIPC {
@@ -47,6 +57,7 @@ export interface FoldersIPC {
   create: (data: CreateFolder) => Promise<Folder>;
   update: (id: string, data: UpdateFolder) => Promise<Folder | undefined>;
   delete: (id: string) => Promise<void>;
+  reorder: (folderIds: string[]) => Promise<void>;
 }
 
 export interface TagsIPC {
@@ -55,6 +66,7 @@ export interface TagsIPC {
   create: (data: CreateTag) => Promise<Tag>;
   update: (id: string, data: UpdateTag) => Promise<Tag | undefined>;
   delete: (id: string) => Promise<void>;
+  getUsage: (id: string) => Promise<number>;
 }
 
 export interface ProxiesIPC {
@@ -91,6 +103,7 @@ export interface LogIPC {
   add: (profileId: string | null, action: string, detail?: string) => Promise<ActionLog>;
   clear: () => Promise<void>;
   clearBefore: (before: number) => Promise<void>;
+  exportCSV: () => Promise<string>;
 }
 
 export interface BrowserIPC {

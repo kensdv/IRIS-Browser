@@ -17,38 +17,36 @@ export const tagsRepository = {
   create: (data: CreateTag): Tag => {
     const db = getDatabase();
     const id = crypto.randomUUID();
-
+    
     const stmt = db.prepare(`
       INSERT INTO tags (id, name, color)
       VALUES (?, ?, ?)
     `);
-
-    stmt.run(id, data.name, data.color || "#D4AF37");
-
+    stmt.run(id, data.name, data.color || "#6366f1");
+    
     return tagsRepository.getById(id)!;
   },
 
   update: (id: string, data: UpdateTag): Tag | undefined => {
     const db = getDatabase();
-
     const updates: string[] = [];
-    const values: any[] = [];
+    const params: any[] = [];
 
     if (data.name !== undefined) {
       updates.push("name = ?");
-      values.push(data.name);
+      params.push(data.name);
     }
     if (data.color !== undefined) {
       updates.push("color = ?");
-      values.push(data.color);
+      params.push(data.color);
     }
 
-    if (updates.length > 0) {
-      values.push(id);
-      const stmt = db.prepare(`UPDATE tags SET ${updates.join(", ")} WHERE id = ?`);
-      stmt.run(...values);
-    }
+    if (updates.length === 0) return tagsRepository.getById(id);
 
+    params.push(id);
+    const stmt = db.prepare(`UPDATE tags SET ${updates.join(", ")} WHERE id = ?`);
+    stmt.run(...params);
+    
     return tagsRepository.getById(id);
   },
 
@@ -56,5 +54,15 @@ export const tagsRepository = {
     const db = getDatabase();
     const stmt = db.prepare("DELETE FROM tags WHERE id = ?");
     stmt.run(id);
+    
+    // Remove from profile_tags
+    db.prepare("DELETE FROM profile_tags WHERE tag_id = ?").run(id);
+  },
+
+  getUsage: (id: string): number => {
+    const db = getDatabase();
+    const stmt = db.prepare("SELECT COUNT(*) as count FROM profile_tags WHERE tag_id = ?");
+    const result = stmt.get(id) as { count: number };
+    return result.count;
   }
 };

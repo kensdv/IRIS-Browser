@@ -11,6 +11,10 @@ const api: IpcApi = {
   },
   profiles: {
     list: (archived?: boolean) => ipcRenderer.invoke("profiles:list", archived),
+    search: (query, archived) => ipcRenderer.invoke("profiles:search", query, archived),
+    sortBy: (sortBy, order, archived) => ipcRenderer.invoke("profiles:sortBy", sortBy, order, archived),
+    filterByFolder: (folderId, archived) => ipcRenderer.invoke("profiles:filterByFolder", folderId, archived),
+    filterByTags: (tagIds, archived) => ipcRenderer.invoke("profiles:filterByTags", tagIds, archived),
     getById: (id: string) => ipcRenderer.invoke("profiles:getById", id),
     create: (data) => ipcRenderer.invoke("profiles:create", data),
     update: (id: string, data) => ipcRenderer.invoke("profiles:update", id, data),
@@ -21,7 +25,13 @@ const api: IpcApi = {
     updateStatus: (id: string, status) => ipcRenderer.invoke("profiles:updateStatus", id, status),
     addTag: (profileId: string, tagId: string) => ipcRenderer.invoke("profiles:addTag", profileId, tagId),
     removeTag: (profileId: string, tagId: string) => ipcRenderer.invoke("profiles:removeTag", profileId, tagId),
-    getTags: (profileId: string) => ipcRenderer.invoke("profiles:getTags", profileId)
+    getTags: (profileId: string) => ipcRenderer.invoke("profiles:getTags", profileId),
+    moveToFolder: (profileId, folderId) => ipcRenderer.invoke("profiles:moveToFolder", profileId, folderId),
+    batchMoveToFolder: (profileIds, folderId) => ipcRenderer.invoke("profiles:batchMoveToFolder", profileIds, folderId),
+    batchAddTag: (profileIds, tagId) => ipcRenderer.invoke("profiles:batchAddTag", profileIds, tagId),
+    batchRemoveTag: (profileIds, tagId) => ipcRenderer.invoke("profiles:batchRemoveTag", profileIds, tagId),
+    batchSoftDelete: (profileIds) => ipcRenderer.invoke("profiles:batchSoftDelete", profileIds),
+    batchPurge: (profileIds) => ipcRenderer.invoke("profiles:batchPurge", profileIds)
   },
   fingerprint: {
     getPresets: () => ipcRenderer.invoke("fingerprint:getPresets"),
@@ -34,14 +44,16 @@ const api: IpcApi = {
     getById: (id: string) => ipcRenderer.invoke("folders:getById", id),
     create: (data) => ipcRenderer.invoke("folders:create", data),
     update: (id: string, data) => ipcRenderer.invoke("folders:update", id, data),
-    delete: (id: string) => ipcRenderer.invoke("folders:delete", id)
+    delete: (id: string) => ipcRenderer.invoke("folders:delete", id),
+    reorder: (folderIds) => ipcRenderer.invoke("folders:reorder", folderIds)
   },
   tags: {
     list: () => ipcRenderer.invoke("tags:list"),
     getById: (id: string) => ipcRenderer.invoke("tags:getById", id),
     create: (data) => ipcRenderer.invoke("tags:create", data),
     update: (id: string, data) => ipcRenderer.invoke("tags:update", id, data),
-    delete: (id: string) => ipcRenderer.invoke("tags:delete", id)
+    delete: (id: string) => ipcRenderer.invoke("tags:delete", id),
+    getUsage: (id: string) => ipcRenderer.invoke("tags:getUsage", id)
   },
   proxies: {
     list: () => ipcRenderer.invoke("proxies:list"),
@@ -73,7 +85,8 @@ const api: IpcApi = {
     listByProfile: (profileId: string, limit?: number) => ipcRenderer.invoke("log:listByProfile", profileId, limit),
     add: (profileId: string | null, action: string, detail?: string) => ipcRenderer.invoke("log:add", profileId, action, detail),
     clear: () => ipcRenderer.invoke("log:clear"),
-    clearBefore: (before: number) => ipcRenderer.invoke("log:clearBefore", before)
+    clearBefore: (before: number) => ipcRenderer.invoke("log:clearBefore", before),
+    exportCSV: () => ipcRenderer.invoke("log:exportCSV")
   },
   browser: {
     launch: (profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId) => ipcRenderer.invoke("browser:launch", profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId),

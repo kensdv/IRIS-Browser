@@ -4,7 +4,7 @@ import type { Folder, CreateFolder, UpdateFolder } from "../../../shared/databas
 export const foldersRepository = {
   list: (): Folder[] => {
     const db = getDatabase();
-    const stmt = db.prepare("SELECT * FROM folders ORDER BY sort_order, name");
+    const stmt = db.prepare("SELECT * FROM folders ORDER BY sort_order");
     return stmt.all() as Folder[];
   },
 
@@ -17,47 +17,41 @@ export const foldersRepository = {
   create: (data: CreateFolder): Folder => {
     const db = getDatabase();
     const id = crypto.randomUUID();
-
+    const sortOrder = data.sort_order ?? (db.prepare("SELECT MAX(sort_order) as max FROM folders").get() as { max: number | null }).max ?? 0;
+    
     const stmt = db.prepare(`
       INSERT INTO folders (id, name, color, sort_order)
       VALUES (?, ?, ?, ?)
     `);
-
-    stmt.run(
-      id,
-      data.name,
-      data.color || "#8B2E3E",
-      data.sort_order ?? 0
-    );
-
+    stmt.run(id, data.name, data.color || "#6366f1", sortOrder);
+    
     return foldersRepository.getById(id)!;
   },
 
   update: (id: string, data: UpdateFolder): Folder | undefined => {
     const db = getDatabase();
-
     const updates: string[] = [];
-    const values: any[] = [];
+    const params: any[] = [];
 
     if (data.name !== undefined) {
       updates.push("name = ?");
-      values.push(data.name);
+      params.push(data.name);
     }
     if (data.color !== undefined) {
       updates.push("color = ?");
-      values.push(data.color);
+      params.push(data.color);
     }
     if (data.sort_order !== undefined) {
       updates.push("sort_order = ?");
-      values.push(data.sort_order);
+      params.push(data.sort_order);
     }
 
-    if (updates.length > 0) {
-      values.push(id);
-      const stmt = db.prepare(`UPDATE folders SET ${updates.join(", ")} WHERE id = ?`);
-      stmt.run(...values);
-    }
+    if (updates.length === 0) return foldersRepository.getById(id);
 
+    params.push(id);
+    const stmt = db.prepare(`UPDATE folders SET ${updates.join(", ")} WHERE id = ?`);
+    stmt.run(...params);
+    
     return foldersRepository.getById(id);
   },
 
@@ -65,5 +59,15 @@ export const foldersRepository = {
     const db = getDatabase();
     const stmt = db.prepare("DELETE FROM folders WHERE id = ?");
     stmt.run(id);
+    
+    // Remove folder_id from profiles in this folder
+    db.prepare("UPDATE profiles SET folder_id = NULL WHERE folder_id = ?").run(id);
+  },
+
+  reorder: (folderIds: string[]): void => {
+    const db = getDatabase();
+    folderIds.forEach((id, index) => {
+      db.prepare("UPDATE folders SET sort_order = ? WHERE id = ?").run(index, id);
+    });
   }
 };
