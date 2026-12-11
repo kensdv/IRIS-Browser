@@ -1,0 +1,14 @@
+# Binaries
+iris-export
+iris-export.exe
+iris-export-amd64
+iris-export-arm64
+
+# Temp files
+*.tmp
+*.zip
+*.irisport
+
+# OS files
+.DS_Store
+Thumbs.db
