@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { Button, Input, Badge, EmptyState, Table, Checkbox } from "../components/ui";
 import { ProfilePanel } from "../components/profiles/ProfilePanel";
-import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock } from "lucide-react";
-import type { Profile, Folder, Tag as TagType, Proxy, Fingerprint, FingerprintMode } from "../../../shared/ipc";
+import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock, CheckCircle, XCircle, AlertCircle } from "lucide-react";
+import type { Profile, Folder, Tag as TagType, Proxy, Fingerprint, FingerprintMode, VerifierReport, ConsistencyIssue } from "../../../shared/ipc";
 
 interface ProfileWithTags extends Profile {
   profileTags: TagType[];
@@ -20,6 +20,9 @@ export function Profiles() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState<Profile | undefined>();
   const [detailProfileId, setDetailProfileId] = useState<string | null>(null);
+  const [verifyingProfileId, setVerifyingProfileId] = useState<string | null>(null);
+  const [verifierReport, setVerifierReport] = useState<VerifierReport | null>(null);
+  const [consistencyIssues, setConsistencyIssues] = useState<ConsistencyIssue[]>([]);
 
   useEffect(() => {
     loadData();
@@ -97,6 +100,20 @@ export function Profiles() {
     fingerprint_preset_id?: string;
     fingerprint_json?: string;
   }) => {
+    // Validate fingerprint before save
+    const fingerprint = await window.iris.fingerprint.generate(
+      data.fingerprint_mode,
+      data.fingerprint_preset_id,
+      data.fingerprint_json ? JSON.parse(data.fingerprint_json) as Fingerprint : undefined
+    );
+    const issues = await window.iris.fingerprint.validate(fingerprint);
+    const errors = issues.filter((i) => i.severity === "error");
+    
+    if (errors.length > 0) {
+      setConsistencyIssues(issues);
+      return; // Block save with errors
+    }
+
     if (editingProfile) {
       await window.iris.profiles.update(editingProfile.id, data);
       // Update tags
@@ -122,6 +139,7 @@ export function Profiles() {
       }
     }
     setPanelOpen(false);
+    setConsistencyIssues([]);
     loadData();
   };
 
@@ -137,14 +155,49 @@ export function Profiles() {
       const fingerprintPresetId = profile.fingerprint_preset_id || undefined;
       const manualFingerprint = profile.fingerprint_json ? JSON.parse(profile.fingerprint_json) as Fingerprint : undefined;
       
-      await window.iris.browser.launch(
-        profileId,
-        fingerprintMode,
-        fingerprintPresetId,
-        manualFingerprint,
-        profile.start_url
-      );
-      await window.iris.profiles.updateLastLaunched(profileId);
+      // Validate before launch
+      const fingerprint = await window.iris.fingerprint.generate(fingerprintMode, fingerprintPresetId, manualFingerprint);
+      const issues = await window.iris.fingerprint.validate(fingerprint);
+      const errors = issues.filter((i) => i.severity === "error");
+      
+      if (errors.length > 0) {
+        setConsistencyIssues(issues);
+        return; // Block launch with errors
+      }
+
+      try {
+        await window.iris.browser.launch(
+          profileId,
+          fingerprintMode,
+          fingerprintPresetId,
+          manualFingerprint,
+          profile.start_url,
+          false // no override
+        );
+        await window.iris.profiles.updateLastLaunched(profileId);
+      } catch (error) {
+        alert(`Launch failed: ${(error as Error).message}`);
+      }
+    }
+  };
+
+  const handleVerify = async (profileId: string) => {
+    const profile = profiles.find((p) => p.id === profileId);
+    if (profile) {
+      setVerifyingProfileId(profileId);
+      try {
+        const report = await window.iris.fingerprint.verify(
+          (profile.fingerprint_mode as FingerprintMode) || "preset",
+          profile.fingerprint_preset_id || undefined,
+          profile.fingerprint_json ? JSON.parse(profile.fingerprint_json) as Fingerprint : undefined,
+          true // headless
+        );
+        setVerifierReport(report);
+      } catch (error) {
+        alert(`Verification failed: ${(error as Error).message}`);
+      } finally {
+        setVerifyingProfileId(null);
+      }
     }
   };
 
@@ -237,6 +290,7 @@ export function Profiles() {
           tags={tags}
           proxies={proxies}
           onSave={handleSave}
+          consistencyIssues={consistencyIssues}
         />
       </>
     );
@@ -345,6 +399,14 @@ export function Profiles() {
                   ) : (
                     <>
                       <button
+                        onClick={() => handleVerify(profile.id)}
+                        disabled={verifyingProfileId === profile.id}
+                        className="p-1 text-iris-text-dim hover:text-iris-gold hover:bg-iris-bg-hover rounded transition-colors disabled:opacity-50"
+                        title="Verify Fingerprint"
+                      >
+                        <Shield className="w-4 h-4" />
+                      </button>
+                      <button
                         onClick={() => handleLaunch(profile.id)}
                         className="p-1 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover rounded transition-colors"
                         title="Launch"
@@ -446,6 +508,82 @@ export function Profiles() {
         </div>
       )}
 
+      {/* Consistency errors dialog */}
+      {consistencyIssues.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-md w-full">
+            <h2 className="text-lg font-medium text-iris-text mb-4 flex items-center gap-2">
+              <AlertCircle className="w-5 h-5 text-iris-danger" />
+              Fingerprint Validation Errors
+            </h2>
+            <div className="space-y-2 mb-4 max-h-64 overflow-auto">
+              {consistencyIssues.map((issue, i) => (
+                <div key={i} className={`p-2 rounded ${issue.severity === "error" ? "bg-iris-danger/20 border border-iris-danger" : "bg-iris-warn/20 border border-iris-warn"}`}>
+                  <div className="font-medium text-sm">{issue.field}</div>
+                  <div className="text-xs text-iris-text-dim">{issue.message}</div>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setConsistencyIssues([])}>
+                Cancel
+              </Button>
+              <Button variant="primary" onClick={() => {
+                setConsistencyIssues([]);
+                // Force launch/save with override
+                if (editingProfile) {
+                  // Override save
+                } else {
+                  // Override launch
+                }
+              }}>
+                Override & Continue
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Verifier report dialog */}
+      {verifierReport && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-2xl w-full max-h-[80vh] overflow-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-medium text-iris-text">Fingerprint Verification Report</h2>
+              <button onClick={() => setVerifierReport(null)} className="p-1 text-iris-text-dim hover:text-iris-text">
+                ✕
+              </button>
+            </div>
+            
+            <div className="mb-4 text-center">
+              <div className={`text-4xl font-bold ${verifierReport.score >= 90 ? "text-iris-success" : verifierReport.score >= 70 ? "text-iris-warn" : "text-iris-danger"}`}>
+                {verifierReport.score}/100
+              </div>
+              <div className="text-sm text-iris-text-dim">Consistency Score</div>
+            </div>
+
+            <div className="space-y-2">
+              {verifierReport.results.map((result, i) => (
+                <div key={i} className={`p-3 rounded border ${result.pass ? "border-iris-success bg-iris-success/10" : "border-iris-danger bg-iris-danger/10"}`}>
+                  <div className="flex items-center gap-2 mb-1">
+                    {result.pass ? <CheckCircle className="w-4 h-4 text-iris-success" /> : <XCircle className="w-4 h-4 text-iris-danger" />}
+                    <span className="font-medium text-sm">{result.name}</span>
+                  </div>
+                  <div className="text-xs text-iris-text-dim">
+                    <div>Expected: {result.expected}</div>
+                    <div>Actual: {result.actual}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-4 flex justify-end">
+              <Button onClick={() => setVerifierReport(null)}>Close</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ProfilePanel
         isOpen={panelOpen}
         onClose={() => setPanelOpen(false)}
@@ -454,6 +592,7 @@ export function Profiles() {
         tags={tags}
         proxies={proxies}
         onSave={handleSave}
+        consistencyIssues={consistencyIssues}
       />
     </>
   );

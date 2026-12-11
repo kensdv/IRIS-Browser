@@ -14,10 +14,10 @@ import type {
   ActionLog
 } from "./database";
 import type { RunningInstance, InstanceStatusEvent } from "./browser";
-import type { Fingerprint, FingerprintPreset, FingerprintMode } from "./fingerprint";
+import type { Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport } from "./fingerprint";
 
 // Re-export types for preload use
-export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode };
+export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport };
 
 // Profiles
 export interface ProfilesIPC {
@@ -39,6 +39,8 @@ export interface ProfilesIPC {
 export interface FingerprintIPC {
   getPresets: () => Promise<FingerprintPreset[]>;
   generate: (mode: FingerprintMode, presetId?: string, manualFingerprint?: Fingerprint) => Promise<Fingerprint>;
+  validate: (fingerprint: Fingerprint) => Promise<ConsistencyIssue[]>;
+  verify: (fingerprintMode: FingerprintMode, fingerprintPresetId?: string, manualFingerprint?: Fingerprint, headless?: boolean) => Promise<VerifierReport>;
 }
 
 // Folders
@@ -80,7 +82,7 @@ export interface LogIPC {
 
 // Browser
 export interface BrowserIPC {
-  launch: (profileId: string, fingerprintMode?: FingerprintMode, fingerprintPresetId?: string, manualFingerprint?: Fingerprint, startUrl?: string) => Promise<RunningInstance>;
+  launch: (profileId: string, fingerprintMode?: FingerprintMode, fingerprintPresetId?: string, manualFingerprint?: Fingerprint, startUrl?: string, overrideValidation?: boolean) => Promise<RunningInstance>;
   stop: (profileId: string) => Promise<boolean>;
   getInstance: (profileId: string) => Promise<RunningInstance | undefined>;
   getAllInstances: () => Promise<RunningInstance[]>;

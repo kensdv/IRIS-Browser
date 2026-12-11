@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { X, Save, Eye, EyeOff } from "lucide-react";
+import { X, Save, Eye, EyeOff, AlertCircle } from "lucide-react";
 import { Input, Select, Button, Textarea } from "../ui";
 import { cn } from "../../lib/utils";
-import type { Profile, Folder, Tag, Proxy, Fingerprint, FingerprintPreset, FingerprintMode } from "../../../shared/ipc";
+import type { Profile, Folder, Tag, Proxy, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue } from "../../../shared/ipc";
 
 interface ProfilePanelProps {
   isOpen: boolean;
@@ -22,6 +22,7 @@ interface ProfilePanelProps {
     fingerprint_preset_id?: string;
     fingerprint_json?: string;
   }) => void;
+  consistencyIssues?: ConsistencyIssue[];
 }
 
 export function ProfilePanel({
@@ -31,7 +32,8 @@ export function ProfilePanel({
   folders,
   tags,
   proxies,
-  onSave
+  onSave,
+  consistencyIssues = []
 }: ProfilePanelProps) {
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
@@ -136,6 +138,21 @@ export function ProfilePanel({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Consistency errors */}
+        {consistencyIssues.length > 0 && (
+          <div className="px-4 py-2 bg-iris-danger/20 border-b border-iris-danger">
+            <div className="flex items-center gap-2 text-iris-danger">
+              <AlertCircle className="w-4 h-4" />
+              <span className="text-sm font-medium">Validation Errors</span>
+            </div>
+            <div className="mt-1 text-xs text-iris-text-dim">
+              {consistencyIssues.map((issue, i) => (
+                <div key={i}>• {issue.message}</div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Tabs */}
         <div className="flex border-b border-iris-border">

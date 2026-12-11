@@ -1,11 +1,13 @@
 import { ipcMain, BrowserWindow } from "electron";
 import * as repositories from "./db/repositories";
 import { BrowserService } from "./browser";
-import { FingerprintGenerator } from "./fingerprint";
+import { FingerprintGenerator, ConsistencyEngine, FingerprintVerifier } from "./fingerprint";
 import type { IpcApi } from "../shared/ipc";
 
 const browserService = new BrowserService();
 const fingerprintGenerator = new FingerprintGenerator();
+const consistencyEngine = new ConsistencyEngine();
+const fingerprintVerifier = new FingerprintVerifier();
 
 export function registerIpcHandlers(): void {
   // Profiles
@@ -26,6 +28,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("fingerprint:getPresets", async () => fingerprintGenerator.getPresets());
   ipcMain.handle("fingerprint:generate", async (_, mode, presetId, manualFingerprint) => {
     return fingerprintGenerator.generate(mode, presetId, manualFingerprint);
+  });
+  ipcMain.handle("fingerprint:validate", async (_, fingerprint) => {
+    return consistencyEngine.validateFingerprint(fingerprint);
+  });
+  ipcMain.handle("fingerprint:verify", async (_, fingerprintMode, fingerprintPresetId, manualFingerprint, headless) => {
+    return fingerprintVerifier.verifyProfile(fingerprintMode, fingerprintPresetId, manualFingerprint, headless);
   });
 
   // Folders
@@ -58,7 +66,16 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("log:clearBefore", async (_, before: number) => repositories.logRepository.clearBefore(before));
 
   // Browser
-  ipcMain.handle("browser:launch", async (_, profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl) => {
+  ipcMain.handle("browser:launch", async (_, profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation) => {
+    // Validate fingerprint before launch
+    if (!overrideValidation) {
+      const fingerprint = fingerprintGenerator.generate(fingerprintMode, fingerprintPresetId, manualFingerprint);
+      const issues = consistencyEngine.validateFingerprint(fingerprint);
+      const errors = issues.filter(i => i.severity === "error");
+      if (errors.length > 0) {
+        throw new Error(`Fingerprint validation failed: ${errors.map(e => e.message).join("; ")}`);
+      }
+    }
     return browserService.launch(profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl);
   });
 

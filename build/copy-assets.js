@@ -1,28 +1,51 @@
-const fs = require("fs");
-const path = require("path");
+const fs = require('fs');
+const path = require('path');
 
-const sourceDir = path.join(__dirname, "../assets");
-const targetDir = path.join(__dirname, "../dist/assets");
+const sourceDir = path.join(__dirname, '..', 'assets');
+const destDir = path.join(__dirname, '..', 'dist', 'assets');
 
-function copyRecursiveSync(src, dest) {
-  const exists = fs.existsSync(src);
-  const stats = exists && fs.statSync(src);
-  const isDirectory = exists && stats.isDirectory();
-  if (isDirectory) {
-    if (!fs.existsSync(dest)) {
-      fs.mkdirSync(dest, { recursive: true });
-    }
-    fs.readdirSync(src).forEach((childItemName) => {
-      copyRecursiveSync(path.join(src, childItemName), path.join(dest, childItemName));
-    });
-  } else {
+// Create destination directory if it doesn't exist
+if (!fs.existsSync(destDir)) {
+  fs.mkdirSync(destDir, { recursive: true });
+}
+
+// Copy branding assets
+const brandingFiles = [
+  'iris-logo-full.svg',
+  'iris-logo-icon.svg',
+  'iris-logo-mono.svg',
+  'iris-logo-1024.png'
+];
+
+for (const file of brandingFiles) {
+  const src = path.join(sourceDir, 'branding', file);
+  const dest = path.join(destDir, file);
+  if (fs.existsSync(src)) {
     fs.copyFileSync(src, dest);
+    console.log(`Copied ${file}`);
   }
 }
 
-if (fs.existsSync(sourceDir)) {
-  copyRecursiveSync(sourceDir, targetDir);
-  console.log("Assets copied to dist/assets");
-} else {
-  console.log("Source assets directory not found");
+// Copy icons folder
+const iconsSource = path.join(sourceDir, 'branding', 'icons');
+const iconsDest = path.join(destDir, 'icons');
+if (fs.existsSync(iconsSource)) {
+  if (!fs.existsSync(iconsDest)) {
+    fs.mkdirSync(iconsDest, { recursive: true });
+  }
+  const iconFiles = fs.readdirSync(iconsSource);
+  for (const file of iconFiles) {
+    fs.copyFileSync(path.join(iconsSource, file), path.join(iconsDest, file));
+  }
+  console.log('Copied icons');
 }
+
+// Copy fingerprint verifier HTML
+const verifierSource = path.join(__dirname, '..', 'src', 'main', 'fingerprint', 'verifier.html');
+const verifierDest = path.join(__dirname, '..', 'dist', 'verifier.html');
+if (fs.existsSync(verifierSource)) {
+  fs.copyFileSync(verifierSource, verifierDest);
+  console.log('Copied verifier.html');
+}
+
+console.log('Assets copied successfully');

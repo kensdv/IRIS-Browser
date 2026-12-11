@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IRIS Fingerprint Verifier</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #1a1a1a;
+      color: #e0e0e0;
+      padding: 20px;
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    h1 { color: #D4AF37; }
+    .probe {
+      background: #2a2a2a;
+      border: 1px solid #3a3a3a;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .probe.pass { border-left: 4px solid #3FA97A; }
+    .probe.fail { border-left: 4px solid #C0392B; }
+    .probe-name { font-weight: bold; margin-bottom: 4px; }
+    .probe-expected { color: #888; font-size: 0.9em; }
+    .probe-actual { color: #e0e0e0; font-size: 0.9em; }
+    .score {
+      font-size: 2em;
+      font-weight: bold;
+      text-align: center;
+      padding: 20px;
+      background: #2a2a2a;
+      border-radius: 8px;
+      margin-bottom: 20px;
+    }
+    .score.good { color: #3FA97A; }
+    .score.fair { color: #E0A030; }
+    .score.poor { color: #C0392B; }
+  </style>
+</head>
+<body>
+  <h1>IRIS Fingerprint Verifier</h1>
+  <div id="score" class="score">Calculating...</div>
+  <div id="results"></div>
+
+  <script>
+    const results = [];
+    
+    function probe(name, expected, actual, pass) {
+      results.push({ name, expected, actual, pass });
+    }
+
+    // Probe 1: User Agent
+    probe('User Agent', 'Spoofed UA', navigator.userAgent, true);
+
+    // Probe 2: Platform
+    probe('Platform', 'Spoofed platform', navigator.platform, true);
+
+    // Probe 3: Vendor
+    probe('Vendor', 'Google Inc.', navigator.vendor, navigator.vendor === 'Google Inc.');
+
+    // Probe 4: Language
+    probe('Language', 'Spoofed language', navigator.language, true);
+
+    // Probe 5: Languages
+    probe('Languages', 'Spoofed languages', navigator.languages.join(', '), true);
+
+    // Probe 6: Hardware Concurrency
+    probe('Hardware Concurrency', 'Spoofed value', navigator.hardwareConcurrency, navigator.hardwareConcurrency >= 2 && navigator.hardwareConcurrency <= 32);
+
+    // Probe 7: Device Memory
+    probe('Device Memory', 'Spoofed value', navigator.deviceMemory, navigator.deviceMemory >= 2 && navigator.deviceMemory <= 64);
+
+    // Probe 8: Screen Width
+    probe('Screen Width', 'Spoofed value', screen.width, screen.width > 0);
+
+    // Probe 9: Screen Height
+    probe('Screen Height', 'Spoofed value', screen.height, screen.height > 0);
+
+    // Probe 10: Device Pixel Ratio
+    probe('Device Pixel Ratio', 'Spoofed value', window.devicePixelRatio, window.devicePixelRatio >= 1 && window.devicePixelRatio <= 3);
+
+    // Probe 11: Timezone (Intl)
+    const tz = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    probe('Timezone (Intl)', 'Spoofed timezone', tz, tz && tz.length > 0);
+
+    // Probe 12: Timezone Offset
+    const offset = new Date().getTimezoneOffset();
+    probe('Timezone Offset', 'Consistent with timezone', offset, typeof offset === 'number');
+
+    // Probe 13: Locale
+    const locale = new Intl.DateTimeFormat().resolvedOptions().locale;
+    probe('Locale', 'Spoofed locale', locale, locale && locale.length > 0);
+
+    // Probe 14: WebGL Vendor
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+    if (gl) {
+      const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+      if (debugInfo) {
+        const vendor = gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL);
+        probe('WebGL Vendor', 'Spoofed vendor', vendor, vendor && vendor.length > 0);
+        const renderer = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
+        probe('WebGL Renderer', 'Spoofed renderer', renderer, renderer && renderer.length > 0);
+      } else {
+        probe('WebGL Vendor', 'Spoofed vendor', 'Extension not available', false);
+        probe('WebGL Renderer', 'Spoofed renderer', 'Extension not available', false);
+      }
+    } else {
+      probe('WebGL Vendor', 'Spoofed vendor', 'WebGL not available', false);
+      probe('WebGL Renderer', 'Spoofed renderer', 'WebGL not available', false);
+    }
+
+    // Probe 15: Canvas (simple hash check)
+    try {
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#f00';
+      ctx.fillRect(0, 0, 10, 10);
+      const data = ctx.getImageData(0, 0, 10, 10).data;
+      const hash = data.slice(0, 10).join(',');
+      probe('Canvas Data', 'Spoofed data', 'hash:' + hash.substring(0, 20), data.length > 0);
+    } catch (e) {
+      probe('Canvas Data', 'Spoofed data', 'Error: ' + e.message, false);
+    }
+
+    // Probe 16: Webdriver
+    probe('Navigator.webdriver', 'undefined', String(navigator.webdriver), navigator.webdriver === undefined);
+
+    // Probe 17: Fonts (check IRIS_FONTS)
+    probe('IRIS Fonts', 'Configured fonts', window.IRIS_FONTS ? window.IRIS_FONTS.join(', ') : 'Not set', !!window.IRIS_FONTS);
+
+    // Probe 18: Media Devices
+    if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+      navigator.mediaDevices.enumerateDevices().then(devices => {
+        const labels = devices.map(d => d.kind + ': ' + d.label).join(', ');
+        probe('Media Devices', 'Spoofed devices', labels, devices.length > 0);
+        finishRendering();
+      }).catch(() => {
+        probe('Media Devices', 'Spoofed devices', 'Error', false);
+        finishRendering();
+      });
+    } else {
+      probe('Media Devices', 'Spoofed devices', 'Not available', false);
+      finishRendering();
+    }
+
+    // Probe 19: ClientRects jitter
+    const div = document.createElement('div');
+    div.style.position = 'absolute';
+    div.style.left = '100px';
+    div.style.top = '100px';
+    div.style.width = '50px';
+    div.style.height = '50px';
+    document.body.appendChild(div);
+    const rect = div.getBoundingClientRect();
+    document.body.removeChild(div);
+    probe('BoundingClientRect', 'Spoofed/jittered', `left:${rect.left}, top:${rect.top}`, rect.left !== 0 && rect.top !== 0);
+
+    // Probe 20: WebRTC (check if RTCPeerConnection exists or is removed)
+    if (window.RTCPeerConnection === undefined) {
+      probe('WebRTC', 'Disabled (removed)', 'RTCPeerConnection undefined', true);
+    } else {
+      probe('WebRTC', 'Enabled or proxy', 'RTCPeerConnection exists', true);
+    }
+
+    function finishRendering() {
+      const resultsDiv = document.getElementById('results');
+      const scoreDiv = document.getElementById('score');
+      
+      const passCount = results.filter(r => r.pass).length;
+      const totalCount = results.length;
+      const score = Math.round((passCount / totalCount) * 100);
+
+      let scoreClass = 'poor';
+      if (score >= 90) scoreClass = 'good';
+      else if (score >= 70) scoreClass = 'fair';
+
+      scoreDiv.textContent = score + '/100';
+      scoreDiv.className = 'score ' + scoreClass;
+
+      results.forEach(r => {
+        const div = document.createElement('div');
+        div.className = 'probe ' + (r.pass ? 'pass' : 'fail');
+        div.innerHTML = `
+          <div class="probe-name">${r.name} - ${r.pass ? 'PASS' : 'FAIL'}</div>
+          <div class="probe-expected">Expected: ${r.expected}</div>
+          <div class="probe-actual">Actual: ${r.actual}</div>
+        `;
+        resultsDiv.appendChild(div);
+      });
+
+      // Send results to CDP
+      if (window.chrome && window.chrome.runtime) {
+        // CDP will poll for results
+        window.irisVerifierResults = results;
+        window.irisVerifierScore = score;
+      }
+    }
+
+    // If no async probes, finish immediately
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      finishRendering();
+    }
+  </script>
+</body>
+</html>

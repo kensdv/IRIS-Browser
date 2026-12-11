@@ -25,7 +25,9 @@ const api: IpcApi = {
   },
   fingerprint: {
     getPresets: () => ipcRenderer.invoke("fingerprint:getPresets"),
-    generate: (mode, presetId, manualFingerprint) => ipcRenderer.invoke("fingerprint:generate", mode, presetId, manualFingerprint)
+    generate: (mode, presetId, manualFingerprint) => ipcRenderer.invoke("fingerprint:generate", mode, presetId, manualFingerprint),
+    validate: (fingerprint) => ipcRenderer.invoke("fingerprint:validate", fingerprint),
+    verify: (fingerprintMode, fingerprintPresetId, manualFingerprint, headless) => ipcRenderer.invoke("fingerprint:verify", fingerprintMode, fingerprintPresetId, manualFingerprint, headless)
   },
   folders: {
     list: () => ipcRenderer.invoke("folders:list"),
@@ -57,7 +59,7 @@ const api: IpcApi = {
     clearBefore: (before: number) => ipcRenderer.invoke("log:clearBefore", before)
   },
   browser: {
-    launch: (profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl) => ipcRenderer.invoke("browser:launch", profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl),
+    launch: (profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation) => ipcRenderer.invoke("browser:launch", profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation),
     stop: (profileId: string) => ipcRenderer.invoke("browser:stop", profileId),
     getInstance: (profileId: string) => ipcRenderer.invoke("browser:getInstance", profileId),
     getAllInstances: () => ipcRenderer.invoke("browser:getAllInstances"),

@@ -43,3 +43,21 @@ export interface FingerprintPreset {
 }
 
 export type FingerprintMode = "preset" | "random" | "manual";
+
+export interface ConsistencyIssue {
+  field: string;
+  severity: "error" | "warning";
+  message: string;
+}
+
+export interface VerifierResult {
+  name: string;
+  expected: string;
+  actual: string;
+  pass: boolean;
+}
+
+export interface VerifierReport {
+  score: number;
+  results: VerifierResult[];
+}
