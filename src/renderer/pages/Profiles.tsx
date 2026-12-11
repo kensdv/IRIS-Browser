@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { Button, Input, Badge, EmptyState, Table, Checkbox } from "../components/ui";
+import { Button, Input, Badge, EmptyState, Table, Checkbox, Select } from "../components/ui";
 import { ProfilePanel } from "../components/profiles/ProfilePanel";
-import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock, CheckCircle, XCircle, AlertCircle } from "lucide-react";
-import type { Profile, Folder, Tag as TagType, Proxy, Fingerprint, FingerprintMode, VerifierReport, ConsistencyIssue } from "../../../shared/ipc";
+import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock, CheckCircle, XCircle, AlertCircle, Download, Upload, Lock } from "lucide-react";
+import type { Profile, Folder, Tag as TagType, Proxy, Fingerprint, FingerprintMode, VerifierReport, ConsistencyIssue, BundleExportOptions, BundleImportResult } from "../../../shared/ipc";
 
 interface ProfileWithTags extends Profile {
   profileTags: TagType[];
@@ -23,6 +23,19 @@ export function Profiles() {
   const [verifyingProfileId, setVerifyingProfileId] = useState<string | null>(null);
   const [verifierReport, setVerifierReport] = useState<VerifierReport | null>(null);
   const [consistencyIssues, setConsistencyIssues] = useState<ConsistencyIssue[]>([]);
+  
+  // Bundle export/import state
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportingProfileId, setExportingProfileId] = useState<string | null>(null);
+  const [exportOptions, setExportOptions] = useState<BundleExportOptions>({
+    includeCookies: true,
+    includeProxyCredentials: false,
+    passphrase: ""
+  });
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importResult, setImportResult] = useState<BundleImportResult | null>(null);
+  const [importPassphrase, setImportPassphrase] = useState("");
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -221,6 +234,69 @@ export function Profiles() {
     });
   };
 
+  const handleExport = async (profileId: string) => {
+    setExportingProfileId(profileId);
+    setExportModalOpen(true);
+  };
+
+  const handleExportConfirm = async () => {
+    if (!exportingProfileId) return;
+    const result = await window.iris.bundles.export(exportingProfileId, exportOptions);
+    setExportModalOpen(false);
+    setExportingProfileId(null);
+    if (!result.canceled && result.filePath) {
+      alert(`Exported to ${result.filePath}`);
+    }
+  };
+
+  const handleImport = async () => {
+    setImporting(true);
+    const result = await window.iris.bundles.import();
+    setImporting(false);
+    
+    if (!result.canceled && result.result) {
+      if (result.result.valid) {
+        setImportResult(result.result);
+        setImportModalOpen(true);
+      } else {
+        alert(`Import failed: ${result.result.errors.join(", ")}`);
+      }
+    }
+  };
+
+  const handleImportConfirm = async () => {
+    if (!importResult) return;
+    
+    const profile = await window.iris.profiles.create({
+      name: importResult.manifest.profile.name,
+      note: importResult.manifest.profile.note,
+      start_url: importResult.manifest.profile.startUrl,
+      fingerprint_mode: "manual",
+      fingerprint_json: JSON.stringify(importResult.manifest.fingerprint)
+    });
+
+    if (importResult.cookies.length > 0) {
+      await window.iris.cookies.import(profile.id, importResult.cookies, "overwrite");
+    }
+
+    if (importResult.manifest.proxy) {
+      const proxy = await window.iris.proxies.create({
+        label: importResult.manifest.proxy.label,
+        type: importResult.manifest.proxy.type,
+        host: importResult.manifest.proxy.host,
+        port: importResult.manifest.proxy.port,
+        username: importResult.manifest.proxy.username,
+        password: importResult.manifest.proxy.password
+      });
+      await window.iris.profiles.update(profile.id, { proxy_id: proxy.id });
+    }
+
+    setImportModalOpen(false);
+    setImportResult(null);
+    setImportPassphrase("");
+    loadData();
+  };
+
   const filteredProfiles = profiles.filter((p) => {
     const matchesFolder = selectedFolderId === "all" || p.folder_id === selectedFolderId;
     const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -295,31 +371,39 @@ export function Profiles() {
   return (
     <>
       <div className="h-full flex flex-col">
-        <div className="flex items-center gap-2 px-4 py-2 border-b border-iris-border bg-iris-bg-raised">
-          <button
-            onClick={() => setSelectedFolderId("all")}
-            className={`px-3 py-1 text-sm rounded-md transition-colors ${
-              selectedFolderId === "all"
-                ? "bg-iris-accent text-iris-text"
-                : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-            }`}
-          >
-            All
-          </button>
-          {folders.map((folder) => (
+        <div className="flex items-center justify-between px-4 py-2 border-b border-iris-border bg-iris-bg-raised">
+          <div className="flex items-center gap-2">
             <button
-              key={folder.id}
-              onClick={() => setSelectedFolderId(folder.id)}
-              className={`px-3 py-1 text-sm rounded-md transition-colors flex items-center gap-1.5 ${
-                selectedFolderId === folder.id
+              onClick={() => setSelectedFolderId("all")}
+              className={`px-3 py-1 text-sm rounded-md transition-colors ${
+                selectedFolderId === "all"
                   ? "bg-iris-accent text-iris-text"
                   : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
               }`}
             >
-              <Folder className="w-3.5 h-3.5" style={{ color: folder.color }} />
-              {folder.name}
+              All
             </button>
-          ))}
+            {folders.map((folder) => (
+              <button
+                key={folder.id}
+                onClick={() => setSelectedFolderId(folder.id)}
+                className={`px-3 py-1 text-sm rounded-md transition-colors flex items-center gap-1.5 ${
+                  selectedFolderId === folder.id
+                    ? "bg-iris-accent text-iris-text"
+                    : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
+                }`}
+              >
+                <Folder className="w-3.5 h-3.5" style={{ color: folder.color }} />
+                {folder.name}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={handleImport} disabled={importing}>
+              <Upload className="w-4 h-4 mr-2" />
+              Import
+            </Button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-auto">
@@ -392,6 +476,13 @@ export function Profiles() {
                     </>
                   ) : (
                     <>
+                      <button
+                        onClick={() => handleExport(profile.id)}
+                        className="p-1 text-iris-text-dim hover:text-iris-gold hover:bg-iris-bg-hover rounded transition-colors"
+                        title="Export"
+                      >
+                        <Download className="w-4 h-4" />
+                      </button>
                       <button
                         onClick={() => handleVerify(profile.id)}
                         disabled={verifyingProfileId === profile.id}
@@ -563,6 +654,100 @@ export function Profiles() {
 
             <div className="mt-4 flex justify-end">
               <Button onClick={() => setVerifierReport(null)}>Close</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {exportModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-md w-full">
+            <h2 className="text-lg font-medium text-iris-text mb-4">Export Profile</h2>
+            <div className="space-y-4">
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="includeCookies"
+                  checked={exportOptions.includeCookies}
+                  onChange={(e) => setExportOptions({ ...exportOptions, includeCookies: e.target.checked })}
+                />
+                <label htmlFor="includeCookies" className="text-sm text-iris-text">Include cookies</label>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="includeProxyCredentials"
+                  checked={exportOptions.includeProxyCredentials}
+                  onChange={(e) => setExportOptions({ ...exportOptions, includeProxyCredentials: e.target.checked })}
+                />
+                <label htmlFor="includeProxyCredentials" className="text-sm text-iris-text">Include proxy credentials</label>
+              </div>
+              {exportOptions.includeProxyCredentials && (
+                <div>
+                  <label className="text-xs text-iris-text-dim mb-1 block">Passphrase for encryption</label>
+                  <input
+                    type="password"
+                    value={exportOptions.passphrase}
+                    onChange={(e) => setExportOptions({ ...exportOptions, passphrase: e.target.value })}
+                    placeholder="Enter passphrase"
+                    className="w-full px-3 py-2 bg-iris-bg-base border border-iris-border rounded text-iris-text focus:outline-none focus:border-iris-gold"
+                  />
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-4">
+                <Button variant="ghost" onClick={() => setExportModalOpen(false)}>Cancel</Button>
+                <Button onClick={handleExportConfirm}>Export</Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {importModalOpen && importResult && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-md w-full">
+            <h2 className="text-lg font-medium text-iris-text mb-4">Import Profile</h2>
+            <div className="space-y-4">
+              <div>
+                <label className="text-xs text-iris-text-dim">Name</label>
+                <div className="text-sm text-iris-text">{importResult.manifest.profile.name}</div>
+              </div>
+              {importResult.manifest.profile.note && (
+                <div>
+                  <label className="text-xs text-iris-text-dim">Note</label>
+                  <div className="text-sm text-iris-text">{importResult.manifest.profile.note}</div>
+                </div>
+              )}
+              <div>
+                <label className="text-xs text-iris-text-dim">Cookies</label>
+                <div className="text-sm text-iris-text">{importResult.cookieCount} cookies</div>
+              </div>
+              {importResult.manifest.proxy && (
+                <div>
+                  <label className="text-xs text-iris-text-dim">Proxy</label>
+                  <div className="text-sm text-iris-text">{importResult.manifest.proxy.label} ({importResult.manifest.proxy.host}:{importResult.manifest.proxy.port})</div>
+                </div>
+              )}
+              {importResult.manifest.hasCredentials && (
+                <div>
+                  <label className="text-xs text-iris-text-dim mb-1 block">Passphrase for decryption</label>
+                  <input
+                    type="password"
+                    value={importPassphrase}
+                    onChange={(e) => setImportPassphrase(e.target.value)}
+                    placeholder="Enter passphrase"
+                    className="w-full px-3 py-2 bg-iris-bg-base border border-iris-border rounded text-iris-text focus:outline-none focus:border-iris-gold"
+                  />
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-4">
+                <Button variant="ghost" onClick={() => {
+                  setImportModalOpen(false);
+                  setImportResult(null);
+                  setImportPassphrase("");
+                }}>Cancel</Button>
+                <Button onClick={handleImportConfirm}>Import</Button>
+              </div>
             </div>
           </div>
         </div>

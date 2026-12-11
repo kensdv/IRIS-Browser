@@ -1,9 +1,11 @@
-import { ipcMain, BrowserWindow } from "electron";
+import { ipcMain, BrowserWindow, dialog } from "electron";
+import fs from "fs";
 import * as repositories from "./db/repositories";
 import { BrowserService } from "./browser";
 import { FingerprintGenerator, ConsistencyEngine, FingerprintVerifier } from "./fingerprint";
 import { ProxyService } from "./proxy";
 import { CookieParser } from "./cookies";
+import { BundleService } from "./bundles";
 import type { IpcApi } from "../shared/ipc";
 
 const browserService = new BrowserService();
@@ -12,6 +14,7 @@ const consistencyEngine = new ConsistencyEngine();
 const fingerprintVerifier = new FingerprintVerifier();
 const proxyService = new ProxyService();
 const cookieParser = new CookieParser();
+const bundleService = new BundleService();
 
 export function registerIpcHandlers(): void {
   // Profiles
@@ -115,6 +118,52 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("cookies:exportPlaywright", async (_, profileId: string) => {
     const cookies = repositories.cookiesRepository.list(profileId);
     return cookieParser.exportToPlaywright(cookies);
+  });
+
+  // Bundles
+  ipcMain.handle("bundles:export", async (_, profileId: string, options: { includeCookies: boolean; includeProxyCredentials: boolean; passphrase?: string }) => {
+    const profile = repositories.profilesRepository.getById(profileId);
+    if (!profile) throw new Error("Profile not found");
+
+    const fingerprint = profile.fingerprint_json ? JSON.parse(profile.fingerprint_json) as any : null;
+    const proxy = profile.proxy_id ? repositories.proxiesRepository.getById(profile.proxy_id) ?? null : null;
+    const cookies = options.includeCookies ? repositories.cookiesRepository.list(profileId) : [];
+
+    const bundleBuffer = await bundleService.exportProfile(profile, fingerprint, proxy, cookies, options);
+    
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      defaultPath: `${profile.name.replace(/[^a-z0-9]/gi, "_")}.iris`,
+      filters: [
+        { name: "IRIS Bundle", extensions: ["iris"] },
+        { name: "ZIP Archive", extensions: ["zip"] }
+      ]
+    });
+
+    if (canceled || !filePath) {
+      return { canceled: true, filePath: null };
+    }
+
+    fs.writeFileSync(filePath, bundleBuffer);
+    return { canceled: false, filePath };
+  });
+
+  ipcMain.handle("bundles:import", async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      filters: [
+        { name: "IRIS Bundle", extensions: ["iris", "zip"] },
+        { name: "All Files", extensions: ["*"] }
+      ],
+      properties: ["openFile"]
+    });
+
+    if (canceled || !filePaths || filePaths.length === 0) {
+      return { canceled: true, filePath: null, result: null };
+    }
+
+    const bundlePath = filePaths[0];
+    const result = await bundleService.importBundle(bundlePath);
+    
+    return { canceled: false, filePath: bundlePath, result };
   });
 
   // Log

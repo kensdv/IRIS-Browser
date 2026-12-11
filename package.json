@@ -20,6 +20,7 @@
   "type": "commonjs",
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
+    "@types/adm-zip": "^0.5.8",
     "@types/better-sqlite3": "^9.6.0",
     "@types/chrome-remote-interface": "^0.34.1",
     "@types/node": "^26.6.12",
@@ -47,6 +48,7 @@
     "vite": "^8.4.2"
   },
   "dependencies": {
+    "adm-zip": "^0.5.16",
     "better-sqlite3": "^13.2.0",
     "chrome-remote-interface": "^0.34.0",
     "lucide-react": "^1.90.0",

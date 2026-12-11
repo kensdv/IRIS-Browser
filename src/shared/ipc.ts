@@ -15,8 +15,9 @@ import type { RunningInstance, InstanceStatusEvent } from "./browser";
 import type { Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport } from "./fingerprint";
 import type { Proxy, CreateProxy, UpdateProxy, ProxyCheckResult } from "./proxy";
 import type { ParsedCookie, ImportResult } from "./cookies";
+import type { BundleManifest, BundleExportOptions, BundleImportResult } from "./bundles";
 
-export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie };
+export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, BundleManifest, BundleExportOptions, BundleImportResult };
 
 export interface ProfilesIPC {
   list: (archived?: boolean) => Promise<Profile[]>;
@@ -79,6 +80,11 @@ export interface CookiesIPC {
   exportPlaywright: (profileId: string) => Promise<string>;
 }
 
+export interface BundlesIPC {
+  export: (profileId: string, options: BundleExportOptions) => Promise<{ canceled: boolean; filePath: string | null }>;
+  import: () => Promise<{ canceled: boolean; filePath: string | null; result: BundleImportResult | null }>;
+}
+
 export interface LogIPC {
   list: (limit?: number) => Promise<ActionLog[]>;
   listByProfile: (profileId: string, limit?: number) => Promise<ActionLog[]>;
@@ -110,6 +116,7 @@ export interface IpcApi {
   tags: TagsIPC;
   proxies: ProxiesIPC;
   cookies: CookiesIPC;
+  bundles: BundlesIPC;
   log: LogIPC;
   browser: BrowserIPC;
 }

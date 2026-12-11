@@ -64,6 +64,10 @@ const api: IpcApi = {
     exportJSON: (profileId: string) => ipcRenderer.invoke("cookies:exportJSON", profileId),
     exportPlaywright: (profileId: string) => ipcRenderer.invoke("cookies:exportPlaywright", profileId)
   },
+  bundles: {
+    export: (profileId, options) => ipcRenderer.invoke("bundles:export", profileId, options),
+    import: () => ipcRenderer.invoke("bundles:import")
+  },
   log: {
     list: (limit?: number) => ipcRenderer.invoke("log:list", limit),
     listByProfile: (profileId: string, limit?: number) => ipcRenderer.invoke("log:listByProfile", profileId, limit),
