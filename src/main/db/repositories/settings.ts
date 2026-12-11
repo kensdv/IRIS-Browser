@@ -1,32 +1,64 @@
 import { getDatabase } from "../index";
-import type { Setting } from "../../../shared/database";
+import crypto from "crypto";
+
+export interface Settings {
+  apiToken?: string;
+  apiPort?: number;
+}
 
 export const settingsRepository = {
-  get: (key: string): string | undefined => {
+  get: (): Settings => {
     const db = getDatabase();
-    const stmt = db.prepare("SELECT value FROM settings WHERE key = ?");
-    const result = stmt.get(key) as { value: string } | undefined;
-    return result?.value;
+    const row = db.prepare("SELECT * FROM settings WHERE id = 1").get() as any;
+    if (!row) {
+      return {};
+    }
+    return {
+      apiToken: row.api_token,
+      apiPort: row.api_port
+    };
   },
 
-  set: (key: string, value: string): void => {
+  set: (settings: Partial<Settings>): void => {
     const db = getDatabase();
-    const stmt = db.prepare(`
-      INSERT INTO settings (key, value) VALUES (?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value
-    `);
-    stmt.run(key, value);
+    const existing = db.prepare("SELECT * FROM settings WHERE id = 1").get();
+    
+    if (existing) {
+      const stmt = db.prepare(`
+        UPDATE settings SET api_token = ?, api_port = ? WHERE id = 1
+      `);
+      stmt.run(settings.apiToken || null, settings.apiPort || null);
+    } else {
+      const stmt = db.prepare(`
+        INSERT INTO settings (id, api_token, api_port) VALUES (1, ?, ?)
+      `);
+      stmt.run(settings.apiToken || null, settings.apiPort || null);
+    }
   },
 
-  delete: (key: string): void => {
-    const db = getDatabase();
-    const stmt = db.prepare("DELETE FROM settings WHERE key = ?");
-    stmt.run(key);
+  getOrCreateApiToken: (): string => {
+    const settings = settingsRepository.get();
+    if (settings.apiToken) {
+      return settings.apiToken;
+    }
+
+    const token = crypto.randomBytes(32).toString("hex");
+    settingsRepository.set({ apiToken: token });
+    return token;
   },
 
-  getAll: (): Setting[] => {
-    const db = getDatabase();
-    const stmt = db.prepare("SELECT * FROM settings");
-    return stmt.all() as Setting[];
+  getApiPort: (): number => {
+    const settings = settingsRepository.get();
+    return settings.apiPort || 50325;
+  },
+
+  setApiPort: (port: number): void => {
+    settingsRepository.set({ apiPort: port });
+  },
+
+  regenerateApiToken: (): string => {
+    const token = crypto.randomBytes(32).toString("hex");
+    settingsRepository.set({ apiToken: token });
+    return token;
   }
 };

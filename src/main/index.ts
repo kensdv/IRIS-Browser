@@ -2,8 +2,11 @@ import { app, BrowserWindow, ipcMain } from "electron";
 import path from "path";
 import { closeDatabase } from "./db";
 import { registerIpcHandlers, stopAllBrowsers, runStartupTasks } from "./ipc-handlers";
+import { ApiServer } from "./api/apiServer";
+import { settingsRepository } from "./db/repositories/settings";
 
 let mainWindow: BrowserWindow | null = null;
+let apiServer: ApiServer | null = null;
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -31,6 +34,12 @@ function createWindow(): void {
 app.whenReady().then(() => {
   runStartupTasks();
   registerIpcHandlers();
+  
+  const apiToken = settingsRepository.getOrCreateApiToken();
+  const apiPort = settingsRepository.getApiPort();
+  apiServer = new ApiServer(apiPort, apiToken);
+  apiServer.start();
+  
   createWindow();
 
   app.on("activate", () => {
@@ -50,6 +59,9 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", () => {
   stopAllBrowsers();
+  if (apiServer) {
+    apiServer.stop();
+  }
 });
 
 ipcMain.handle("get-version", () => app.getVersion());

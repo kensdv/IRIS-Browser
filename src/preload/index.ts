@@ -103,6 +103,12 @@ const api: IpcApi = {
         ipcRenderer.send("browser:unsubscribeStatus");
       };
     }
+  },
+  api: {
+    getToken: () => ipcRenderer.invoke("api:getToken"),
+    getPort: () => ipcRenderer.invoke("api:getPort"),
+    setPort: (port: number) => ipcRenderer.invoke("api:setPort", port),
+    regenerateToken: () => ipcRenderer.invoke("api:regenerateToken")
   }
 };
 

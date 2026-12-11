@@ -5,12 +5,14 @@ import { migration001 } from "./001_initial";
 import { migration002 } from "./002_fingerprint_mode";
 import { migration003 } from "./003_proxy_passwords";
 import { migration004 } from "./004_cookie_id";
+import { migration as migration005 } from "./005_settings";
 
 const migrations = [
   { version: 1, sql: migration001 },
   { version: 2, sql: migration002 },
   { version: 3, sql: migration003 },
-  { version: 4, sql: migration004 }
+  { version: 4, sql: migration004 },
+  { version: 5, migration: migration005 }
 ];
 
 export function getDatabasePath(): string {
@@ -33,7 +35,11 @@ export function runMigrations(db: Database.Database): void {
   for (const migration of migrations) {
     if (!appliedVersions.has(migration.version)) {
       console.log(`[IRIS] Running migration ${migration.version}`);
-      db.exec(migration.sql);
+      if (migration.sql) {
+        db.exec(migration.sql);
+      } else if (migration.migration) {
+        migration.migration.up(db);
+      }
       db.prepare("INSERT INTO _migrations (version, applied_at) VALUES (?, ?)").run(
         migration.version,
         Date.now()

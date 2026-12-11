@@ -115,6 +115,13 @@ export interface BrowserIPC {
   onStatus: (callback: (event: InstanceStatusEvent) => void) => () => void;
 }
 
+export interface ApiIPC {
+  getToken: () => Promise<string>;
+  getPort: () => Promise<number>;
+  setPort: (port: number) => Promise<void>;
+  regenerateToken: () => Promise<string>;
+}
+
 export interface IpcApi {
   getVersion: () => Promise<string>;
   window: {
@@ -132,4 +139,5 @@ export interface IpcApi {
   bundles: BundlesIPC;
   log: LogIPC;
   browser: BrowserIPC;
+  api: ApiIPC;
 }

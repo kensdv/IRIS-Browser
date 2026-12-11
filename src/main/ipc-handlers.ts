@@ -302,6 +302,12 @@ export function registerIpcHandlers(): void {
   ipcMain.on("browser:unsubscribeStatus", (event) => {
     statusListeners.delete(event.sender);
   });
+
+  // API Settings
+  ipcMain.handle("api:getToken", async () => repositories.settingsRepository.getOrCreateApiToken());
+  ipcMain.handle("api:getPort", async () => repositories.settingsRepository.getApiPort());
+  ipcMain.handle("api:setPort", async (_, port: number) => repositories.settingsRepository.setApiPort(port));
+  ipcMain.handle("api:regenerateToken", async () => repositories.settingsRepository.regenerateApiToken());
 }
 
 export function stopAllBrowsers(): void {
