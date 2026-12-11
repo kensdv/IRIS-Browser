@@ -1,20 +1,30 @@
 import { getDatabase } from "../index";
 import type { Cookie } from "../../../shared/database";
+import type { ParsedCookie } from "../../../shared/cookies";
+
+export type ConflictPolicy = "skip" | "overwrite" | "keep_both";
 
 export const cookiesRepository = {
   list: (profileId: string): Cookie[] => {
     const db = getDatabase();
-    const stmt = db.prepare("SELECT * FROM cookies WHERE profile_id = ?");
+    const stmt = db.prepare("SELECT * FROM cookies WHERE profile_id = ? ORDER BY domain, name");
     return stmt.all(profileId) as Cookie[];
   },
 
   upsert: (cookie: Cookie): void => {
     const db = getDatabase();
     const stmt = db.prepare(`
-      INSERT OR REPLACE INTO cookies (profile_id, domain, name, value, path, expires, http_only, secure, same_site)
+      INSERT INTO cookies (id, profile_id, domain, name, value, path, expires, http_only, secure, same_site)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(profile_id, domain, name, path) DO UPDATE SET
+        value = excluded.value,
+        expires = excluded.expires,
+        http_only = excluded.http_only,
+        secure = excluded.secure,
+        same_site = excluded.same_site
     `);
     stmt.run(
+      cookie.id,
       cookie.profile_id,
       cookie.domain,
       cookie.name,
@@ -27,6 +37,78 @@ export const cookiesRepository = {
     );
   },
 
+  checkConflicts: (profileId: string, cookies: ParsedCookie[]): { existing: string[] } => {
+    const db = getDatabase();
+    const conflicts: string[] = [];
+
+    for (const cookie of cookies) {
+      const stmt = db.prepare(
+        "SELECT 1 FROM cookies WHERE profile_id = ? AND domain = ? AND name = ? AND path = ?"
+      );
+      const result = stmt.get(profileId, cookie.domain, cookie.name, cookie.path);
+      if (result) {
+        conflicts.push(`${cookie.domain}/${cookie.name}`);
+      }
+    }
+
+    return { existing: conflicts };
+  },
+
+  batchUpsert: (profileId: string, cookies: ParsedCookie[], policy: ConflictPolicy = "overwrite"): { added: number; skipped: number; updated: number } => {
+    const db = getDatabase();
+    let added = 0;
+    let skipped = 0;
+    let updated = 0;
+
+    for (const cookie of cookies) {
+      const existing = db.prepare(
+        "SELECT id FROM cookies WHERE profile_id = ? AND domain = ? AND name = ? AND path = ?"
+      ).get(profileId, cookie.domain, cookie.name, cookie.path) as { id: string } | undefined;
+
+      if (existing) {
+        if (policy === "skip") {
+          skipped++;
+          continue;
+        }
+        if (policy === "overwrite") {
+          db.prepare(`
+            UPDATE cookies SET value = ?, expires = ?, http_only = ?, secure = ?, same_site = ?
+            WHERE id = ?
+          `).run(
+            cookie.value,
+            cookie.expires || null,
+            cookie.httpOnly ? 1 : 0,
+            cookie.secure ? 1 : 0,
+            cookie.sameSite,
+            existing.id
+          );
+          updated++;
+          continue;
+        }
+      }
+
+      const id = crypto.randomUUID();
+      db.prepare(`
+        INSERT INTO cookies (id, profile_id, domain, name, value, path, expires, http_only, secure, same_site)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        id,
+        profileId,
+        cookie.domain,
+        cookie.name,
+        cookie.value,
+        cookie.path,
+        cookie.expires || null,
+        cookie.httpOnly ? 1 : 0,
+        cookie.secure ? 1 : 0,
+        cookie.sameSite
+      );
+      added++;
+    }
+
+    return { added, skipped, updated };
+  },
+
   delete: (profileId: string, domain: string, name: string, path: string): void => {
     const db = getDatabase();
     const stmt = db.prepare(
@@ -35,9 +117,25 @@ export const cookiesRepository = {
     stmt.run(profileId, domain, name, path);
   },
 
+  deleteById: (id: string): void => {
+    const db = getDatabase();
+    const stmt = db.prepare("DELETE FROM cookies WHERE id = ?");
+    stmt.run(id);
+  },
+
   clearProfile: (profileId: string): void => {
     const db = getDatabase();
     const stmt = db.prepare("DELETE FROM cookies WHERE profile_id = ?");
     stmt.run(profileId);
+  },
+
+  search: (profileId: string, query: string): Cookie[] => {
+    const db = getDatabase();
+    const stmt = db.prepare(`
+      SELECT * FROM cookies WHERE profile_id = ? AND (domain LIKE ? OR name LIKE ?)
+      ORDER BY domain, name
+    `);
+    const pattern = `%${query}%`;
+    return stmt.all(profileId, pattern, pattern) as Cookie[];
   }
 };

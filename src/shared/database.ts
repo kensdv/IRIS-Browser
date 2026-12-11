@@ -48,6 +48,7 @@ export interface Proxy {
 }
 
 export interface Cookie {
+  id: string;
   profile_id: string;
   domain: string;
   name: string;

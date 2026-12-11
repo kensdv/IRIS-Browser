@@ -53,6 +53,17 @@ const api: IpcApi = {
     checkAll: () => ipcRenderer.invoke("proxies:checkAll"),
     importFromText: (text, format) => ipcRenderer.invoke("proxies:importFromText", text, format)
   },
+  cookies: {
+    list: (profileId: string) => ipcRenderer.invoke("cookies:list", profileId),
+    search: (profileId: string, query: string) => ipcRenderer.invoke("cookies:search", profileId, query),
+    parseImport: (content, filename) => ipcRenderer.invoke("cookies:parseImport", content, filename),
+    import: (profileId, cookies, policy) => ipcRenderer.invoke("cookies:import", profileId, cookies, policy),
+    delete: (id: string) => ipcRenderer.invoke("cookies:delete", id),
+    clear: (profileId: string) => ipcRenderer.invoke("cookies:clear", profileId),
+    exportNetscape: (profileId: string) => ipcRenderer.invoke("cookies:exportNetscape", profileId),
+    exportJSON: (profileId: string) => ipcRenderer.invoke("cookies:exportJSON", profileId),
+    exportPlaywright: (profileId: string) => ipcRenderer.invoke("cookies:exportPlaywright", profileId)
+  },
   log: {
     list: (limit?: number) => ipcRenderer.invoke("log:list", limit),
     listByProfile: (profileId: string, limit?: number) => ipcRenderer.invoke("log:listByProfile", profileId, limit),
@@ -80,7 +91,6 @@ const api: IpcApi = {
 
 contextBridge.exposeInMainWorld("iris", api);
 
-// Type augmentation for the window object
 declare global {
   interface Window {
     iris: IpcApi;

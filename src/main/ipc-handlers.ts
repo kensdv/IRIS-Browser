@@ -3,6 +3,7 @@ import * as repositories from "./db/repositories";
 import { BrowserService } from "./browser";
 import { FingerprintGenerator, ConsistencyEngine, FingerprintVerifier } from "./fingerprint";
 import { ProxyService } from "./proxy";
+import { CookieParser } from "./cookies";
 import type { IpcApi } from "../shared/ipc";
 
 const browserService = new BrowserService();
@@ -10,6 +11,7 @@ const fingerprintGenerator = new FingerprintGenerator();
 const consistencyEngine = new ConsistencyEngine();
 const fingerprintVerifier = new FingerprintVerifier();
 const proxyService = new ProxyService();
+const cookieParser = new CookieParser();
 
 export function registerIpcHandlers(): void {
   // Profiles
@@ -89,6 +91,30 @@ export function registerIpcHandlers(): void {
       }
     }
     return proxies;
+  });
+
+  // Cookies
+  ipcMain.handle("cookies:list", async (_, profileId: string) => repositories.cookiesRepository.list(profileId));
+  ipcMain.handle("cookies:search", async (_, profileId: string, query: string) => repositories.cookiesRepository.search(profileId, query));
+  ipcMain.handle("cookies:parseImport", async (_, content: string, filename?: string) => {
+    return cookieParser.parse(content, filename);
+  });
+  ipcMain.handle("cookies:import", async (_, profileId: string, cookies: any[], policy: "skip" | "overwrite" | "keep_both") => {
+    return repositories.cookiesRepository.batchUpsert(profileId, cookies, policy);
+  });
+  ipcMain.handle("cookies:delete", async (_, id: string) => repositories.cookiesRepository.deleteById(id));
+  ipcMain.handle("cookies:clear", async (_, profileId: string) => repositories.cookiesRepository.clearProfile(profileId));
+  ipcMain.handle("cookies:exportNetscape", async (_, profileId: string) => {
+    const cookies = repositories.cookiesRepository.list(profileId);
+    return cookieParser.exportToNetscape(cookies);
+  });
+  ipcMain.handle("cookies:exportJSON", async (_, profileId: string) => {
+    const cookies = repositories.cookiesRepository.list(profileId);
+    return cookieParser.exportToEditThisCookie(cookies);
+  });
+  ipcMain.handle("cookies:exportPlaywright", async (_, profileId: string) => {
+    const cookies = repositories.cookiesRepository.list(profileId);
+    return cookieParser.exportToPlaywright(cookies);
   });
 
   // Log

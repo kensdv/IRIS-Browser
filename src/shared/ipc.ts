@@ -8,16 +8,16 @@ import type {
   Tag,
   CreateTag,
   UpdateTag,
-  ActionLog
+  ActionLog,
+  Cookie
 } from "./database";
 import type { RunningInstance, InstanceStatusEvent } from "./browser";
 import type { Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport } from "./fingerprint";
 import type { Proxy, CreateProxy, UpdateProxy, ProxyCheckResult } from "./proxy";
+import type { ParsedCookie, ImportResult } from "./cookies";
 
-// Re-export types for preload use
-export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult };
+export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie };
 
-// Profiles
 export interface ProfilesIPC {
   list: (archived?: boolean) => Promise<Profile[]>;
   getById: (id: string) => Promise<Profile | undefined>;
@@ -33,7 +33,6 @@ export interface ProfilesIPC {
   getTags: (profileId: string) => Promise<Tag[]>;
 }
 
-// Fingerprint
 export interface FingerprintIPC {
   getPresets: () => Promise<FingerprintPreset[]>;
   generate: (mode: FingerprintMode, presetId?: string, manualFingerprint?: Fingerprint) => Promise<Fingerprint>;
@@ -41,7 +40,6 @@ export interface FingerprintIPC {
   verify: (fingerprintMode: FingerprintMode, fingerprintPresetId?: string, manualFingerprint?: Fingerprint, headless?: boolean) => Promise<VerifierReport>;
 }
 
-// Folders
 export interface FoldersIPC {
   list: () => Promise<Folder[]>;
   getById: (id: string) => Promise<Folder | undefined>;
@@ -50,7 +48,6 @@ export interface FoldersIPC {
   delete: (id: string) => Promise<void>;
 }
 
-// Tags
 export interface TagsIPC {
   list: () => Promise<Tag[]>;
   getById: (id: string) => Promise<Tag | undefined>;
@@ -59,7 +56,6 @@ export interface TagsIPC {
   delete: (id: string) => Promise<void>;
 }
 
-// Proxies
 export interface ProxiesIPC {
   list: () => Promise<Proxy[]>;
   getById: (id: string) => Promise<Proxy | undefined>;
@@ -71,7 +67,18 @@ export interface ProxiesIPC {
   importFromText: (text: string, format: "url" | "csv") => Promise<Proxy[]>;
 }
 
-// Log
+export interface CookiesIPC {
+  list: (profileId: string) => Promise<Cookie[]>;
+  search: (profileId: string, query: string) => Promise<Cookie[]>;
+  parseImport: (content: string, filename?: string) => Promise<ImportResult>;
+  import: (profileId: string, cookies: ParsedCookie[], policy: "skip" | "overwrite" | "keep_both") => Promise<{ added: number; skipped: number; updated: number }>;
+  delete: (id: string) => Promise<void>;
+  clear: (profileId: string) => Promise<void>;
+  exportNetscape: (profileId: string) => Promise<string>;
+  exportJSON: (profileId: string) => Promise<string>;
+  exportPlaywright: (profileId: string) => Promise<string>;
+}
+
 export interface LogIPC {
   list: (limit?: number) => Promise<ActionLog[]>;
   listByProfile: (profileId: string, limit?: number) => Promise<ActionLog[]>;
@@ -80,7 +87,6 @@ export interface LogIPC {
   clearBefore: (before: number) => Promise<void>;
 }
 
-// Browser
 export interface BrowserIPC {
   launch: (profileId: string, fingerprintMode?: FingerprintMode, fingerprintPresetId?: string, manualFingerprint?: Fingerprint, startUrl?: string, overrideValidation?: boolean, proxyId?: string) => Promise<RunningInstance>;
   stop: (profileId: string) => Promise<boolean>;
@@ -90,7 +96,6 @@ export interface BrowserIPC {
   onStatus: (callback: (event: InstanceStatusEvent) => void) => () => void;
 }
 
-// Combined IPC API
 export interface IpcApi {
   getVersion: () => Promise<string>;
   window: {
@@ -104,6 +109,7 @@ export interface IpcApi {
   folders: FoldersIPC;
   tags: TagsIPC;
   proxies: ProxiesIPC;
+  cookies: CookiesIPC;
   log: LogIPC;
   browser: BrowserIPC;
 }

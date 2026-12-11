@@ -5,6 +5,8 @@ import path from "path";
 import fs from "fs";
 import { FingerprintInjector } from "../fingerprint";
 import { ProxyService } from "../proxy";
+import { CookieService } from "../cookies";
+import { cookiesRepository } from "../db/repositories";
 import type { Proxy } from "@shared/proxy";
 
 export interface RunningInstance {
@@ -30,11 +32,13 @@ export class ProcessManager extends EventEmitter {
   private basePort = 9222;
   private fingerprintInjector: FingerprintInjector;
   private proxyService: ProxyService;
+  private cookieService: CookieService;
 
   constructor() {
     super();
     this.fingerprintInjector = new FingerprintInjector();
     this.proxyService = new ProxyService();
+    this.cookieService = new CookieService();
   }
 
   private getNextPort(): number {
@@ -135,16 +139,25 @@ export class ProcessManager extends EventEmitter {
     childProcess.on("spawn", async () => {
       instance.status = "running";
       
-      if (injectionScript) {
-        try {
+      try {
+        // Inject fingerprint first
+        if (injectionScript) {
           await this.fingerprintInjector.inject("127.0.0.1", port, injectionScript);
-          
-          if (proxy && proxy.username) {
-            await this.setupProxyAuth(port, proxy);
-          }
-        } catch (error) {
-          console.error(`[IRIS] Failed to inject fingerprint for ${profileId}:`, error);
         }
+        
+        // Setup proxy auth if needed
+        if (proxy && proxy.username) {
+          await this.setupProxyAuth(port, proxy);
+        }
+
+        // Apply cookies via CDP
+        const cookies = cookiesRepository.list(profileId);
+        if (cookies.length > 0) {
+          const result = await this.cookieService.applyCookiesViaCDP(port, cookies, 50);
+          console.log(`[IRIS] Applied ${result.success} cookies for ${profileId}, ${result.failed} failed`);
+        }
+      } catch (error) {
+        console.error(`[IRIS] Error during launch setup for ${profileId}:`, error);
       }
       
       this.emit("status", {
