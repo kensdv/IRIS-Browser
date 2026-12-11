@@ -1,0 +1,84 @@
+import type {
+  Profile,
+  CreateProfile,
+  UpdateProfile,
+  Folder,
+  CreateFolder,
+  UpdateFolder,
+  Tag,
+  CreateTag,
+  UpdateTag,
+  Proxy,
+  CreateProxy,
+  UpdateProxy,
+  ActionLog
+} from "./database";
+
+// Profiles
+export interface ProfilesIPC {
+  list: (archived?: boolean) => Promise<Profile[]>;
+  getById: (id: string) => Promise<Profile | undefined>;
+  create: (data: CreateProfile) => Promise<Profile>;
+  update: (id: string, data: UpdateProfile) => Promise<Profile | undefined>;
+  softDelete: (id: string) => Promise<void>;
+  restore: (id: string) => Promise<void>;
+  purge: (id: string) => Promise<void>;
+  updateLastLaunched: (id: string) => Promise<void>;
+  updateStatus: (id: string, status: Profile["status"]) => Promise<void>;
+  addTag: (profileId: string, tagId: string) => Promise<void>;
+  removeTag: (profileId: string, tagId: string) => Promise<void>;
+  getTags: (profileId: string) => Promise<Tag[]>;
+}
+
+// Folders
+export interface FoldersIPC {
+  list: () => Promise<Folder[]>;
+  getById: (id: string) => Promise<Folder | undefined>;
+  create: (data: CreateFolder) => Promise<Folder>;
+  update: (id: string, data: UpdateFolder) => Promise<Folder | undefined>;
+  delete: (id: string) => Promise<void>;
+}
+
+// Tags
+export interface TagsIPC {
+  list: () => Promise<Tag[]>;
+  getById: (id: string) => Promise<Tag | undefined>;
+  create: (data: CreateTag) => Promise<Tag>;
+  update: (id: string, data: UpdateTag) => Promise<Tag | undefined>;
+  delete: (id: string) => Promise<void>;
+}
+
+// Proxies
+export interface ProxiesIPC {
+  list: () => Promise<Proxy[]>;
+  getById: (id: string) => Promise<Proxy | undefined>;
+  create: (data: CreateProxy) => Promise<Proxy>;
+  update: (id: string, data: UpdateProxy) => Promise<Proxy | undefined>;
+  delete: (id: string) => Promise<void>;
+  updateStatus: (id: string, status: Proxy["last_status"]) => Promise<void>;
+}
+
+// Log
+export interface LogIPC {
+  list: (limit?: number) => Promise<ActionLog[]>;
+  listByProfile: (profileId: string, limit?: number) => Promise<ActionLog[]>;
+  add: (profileId: string | null, action: string, detail?: string) => Promise<ActionLog>;
+  clear: () => Promise<void>;
+  clearBefore: (before: number) => Promise<void>;
+}
+
+// Combined IPC API
+export interface IpcApi {
+  getVersion: () => Promise<string>;
+  window: {
+    minimize: () => void;
+    maximize: () => void;
+    close: () => void;
+    isMaximized: () => Promise<boolean>;
+  };
+  profiles: ProfilesIPC;
+  folders: FoldersIPC;
+  tags: TagsIPC;
+  proxies: ProxiesIPC;
+  log: LogIPC;
+}

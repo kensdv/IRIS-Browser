@@ -1,5 +1,7 @@
 import { app, BrowserWindow, ipcMain } from "electron";
 import path from "path";
+import { closeDatabase } from "./db";
+import { registerIpcHandlers } from "./ipc-handlers";
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -28,6 +30,7 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  registerIpcHandlers();
   createWindow();
 
   app.on("activate", () => {
@@ -39,6 +42,7 @@ app.whenReady().then(() => {
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
+    closeDatabase();
     app.quit();
   }
 });

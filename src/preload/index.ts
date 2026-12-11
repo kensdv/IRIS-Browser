@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { IpcApi } from "@shared/types";
+import type { IpcApi } from "@shared/ipc";
 
 const api: IpcApi = {
   getVersion: () => ipcRenderer.invoke("get-version"),
@@ -8,6 +8,49 @@ const api: IpcApi = {
     maximize: () => ipcRenderer.send("window-maximize"),
     close: () => ipcRenderer.send("window-close"),
     isMaximized: () => ipcRenderer.invoke("window-is-maximized")
+  },
+  profiles: {
+    list: (archived?: boolean) => ipcRenderer.invoke("profiles:list", archived),
+    getById: (id: string) => ipcRenderer.invoke("profiles:getById", id),
+    create: (data) => ipcRenderer.invoke("profiles:create", data),
+    update: (id: string, data) => ipcRenderer.invoke("profiles:update", id, data),
+    softDelete: (id: string) => ipcRenderer.invoke("profiles:softDelete", id),
+    restore: (id: string) => ipcRenderer.invoke("profiles:restore", id),
+    purge: (id: string) => ipcRenderer.invoke("profiles:purge", id),
+    updateLastLaunched: (id: string) => ipcRenderer.invoke("profiles:updateLastLaunched", id),
+    updateStatus: (id: string, status) => ipcRenderer.invoke("profiles:updateStatus", id, status),
+    addTag: (profileId: string, tagId: string) => ipcRenderer.invoke("profiles:addTag", profileId, tagId),
+    removeTag: (profileId: string, tagId: string) => ipcRenderer.invoke("profiles:removeTag", profileId, tagId),
+    getTags: (profileId: string) => ipcRenderer.invoke("profiles:getTags", profileId)
+  },
+  folders: {
+    list: () => ipcRenderer.invoke("folders:list"),
+    getById: (id: string) => ipcRenderer.invoke("folders:getById", id),
+    create: (data) => ipcRenderer.invoke("folders:create", data),
+    update: (id: string, data) => ipcRenderer.invoke("folders:update", id, data),
+    delete: (id: string) => ipcRenderer.invoke("folders:delete", id)
+  },
+  tags: {
+    list: () => ipcRenderer.invoke("tags:list"),
+    getById: (id: string) => ipcRenderer.invoke("tags:getById", id),
+    create: (data) => ipcRenderer.invoke("tags:create", data),
+    update: (id: string, data) => ipcRenderer.invoke("tags:update", id, data),
+    delete: (id: string) => ipcRenderer.invoke("tags:delete", id)
+  },
+  proxies: {
+    list: () => ipcRenderer.invoke("proxies:list"),
+    getById: (id: string) => ipcRenderer.invoke("proxies:getById", id),
+    create: (data) => ipcRenderer.invoke("proxies:create", data),
+    update: (id: string, data) => ipcRenderer.invoke("proxies:update", id, data),
+    delete: (id: string) => ipcRenderer.invoke("proxies:delete", id),
+    updateStatus: (id: string, status) => ipcRenderer.invoke("proxies:updateStatus", id, status)
+  },
+  log: {
+    list: (limit?: number) => ipcRenderer.invoke("log:list", limit),
+    listByProfile: (profileId: string, limit?: number) => ipcRenderer.invoke("log:listByProfile", profileId, limit),
+    add: (profileId: string | null, action: string, detail?: string) => ipcRenderer.invoke("log:add", profileId, action, detail),
+    clear: () => ipcRenderer.invoke("log:clear"),
+    clearBefore: (before: number) => ipcRenderer.invoke("log:clearBefore", before)
   }
 };
 
@@ -16,13 +59,6 @@ contextBridge.exposeInMainWorld("iris", api);
 // Type augmentation for the window object
 declare global {
   interface Window {
-    iris: IpcApi & {
-      window: {
-        minimize: () => void;
-        maximize: () => void;
-        close: () => void;
-        isMaximized: () => Promise<boolean>;
-      };
-    };
+    iris: IpcApi;
   }
 }

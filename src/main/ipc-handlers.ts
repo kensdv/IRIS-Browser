@@ -1,0 +1,48 @@
+import { ipcMain } from "electron";
+import * as repositories from "./db/repositories";
+import type { IpcApi } from "../shared/ipc";
+
+export function registerIpcHandlers(): void {
+  // Profiles
+  ipcMain.handle("profiles:list", async (_, archived?: boolean) => repositories.profilesRepository.list(archived));
+  ipcMain.handle("profiles:getById", async (_, id: string) => repositories.profilesRepository.getById(id));
+  ipcMain.handle("profiles:create", async (_, data) => repositories.profilesRepository.create(data));
+  ipcMain.handle("profiles:update", async (_, id: string, data) => repositories.profilesRepository.update(id, data));
+  ipcMain.handle("profiles:softDelete", async (_, id: string) => repositories.profilesRepository.softDelete(id));
+  ipcMain.handle("profiles:restore", async (_, id: string) => repositories.profilesRepository.restore(id));
+  ipcMain.handle("profiles:purge", async (_, id: string) => repositories.profilesRepository.purge(id));
+  ipcMain.handle("profiles:updateLastLaunched", async (_, id: string) => repositories.profilesRepository.updateLastLaunched(id));
+  ipcMain.handle("profiles:updateStatus", async (_, id: string, status) => repositories.profilesRepository.updateStatus(id, status));
+  ipcMain.handle("profiles:addTag", async (_, profileId: string, tagId: string) => repositories.profilesRepository.addTag(profileId, tagId));
+  ipcMain.handle("profiles:removeTag", async (_, profileId: string, tagId: string) => repositories.profilesRepository.removeTag(profileId, tagId));
+  ipcMain.handle("profiles:getTags", async (_, profileId: string) => repositories.profilesRepository.getTags(profileId));
+
+  // Folders
+  ipcMain.handle("folders:list", async () => repositories.foldersRepository.list());
+  ipcMain.handle("folders:getById", async (_, id: string) => repositories.foldersRepository.getById(id));
+  ipcMain.handle("folders:create", async (_, data) => repositories.foldersRepository.create(data));
+  ipcMain.handle("folders:update", async (_, id: string, data) => repositories.foldersRepository.update(id, data));
+  ipcMain.handle("folders:delete", async (_, id: string) => repositories.foldersRepository.delete(id));
+
+  // Tags
+  ipcMain.handle("tags:list", async () => repositories.tagsRepository.list());
+  ipcMain.handle("tags:getById", async (_, id: string) => repositories.tagsRepository.getById(id));
+  ipcMain.handle("tags:create", async (_, data) => repositories.tagsRepository.create(data));
+  ipcMain.handle("tags:update", async (_, id: string, data) => repositories.tagsRepository.update(id, data));
+  ipcMain.handle("tags:delete", async (_, id: string) => repositories.tagsRepository.delete(id));
+
+  // Proxies
+  ipcMain.handle("proxies:list", async () => repositories.proxiesRepository.list());
+  ipcMain.handle("proxies:getById", async (_, id: string) => repositories.proxiesRepository.getById(id));
+  ipcMain.handle("proxies:create", async (_, data) => repositories.proxiesRepository.create(data));
+  ipcMain.handle("proxies:update", async (_, id: string, data) => repositories.proxiesRepository.update(id, data));
+  ipcMain.handle("proxies:delete", async (_, id: string) => repositories.proxiesRepository.delete(id));
+  ipcMain.handle("proxies:updateStatus", async (_, id: string, status) => repositories.proxiesRepository.updateStatus(id, status));
+
+  // Log
+  ipcMain.handle("log:list", async (_, limit?: number) => repositories.logRepository.list(limit));
+  ipcMain.handle("log:listByProfile", async (_, profileId: string, limit?: number) => repositories.logRepository.listByProfile(profileId, limit));
+  ipcMain.handle("log:add", async (_, profileId: string | null, action: string, detail?: string) => repositories.logRepository.add(profileId, action, detail));
+  ipcMain.handle("log:clear", async () => repositories.logRepository.clear());
+  ipcMain.handle("log:clearBefore", async (_, before: number) => repositories.logRepository.clearBefore(before));
+}
