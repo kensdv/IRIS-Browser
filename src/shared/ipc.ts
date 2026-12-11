@@ -13,6 +13,10 @@ import type {
   UpdateProxy,
   ActionLog
 } from "./database";
+import type { RunningInstance, InstanceStatusEvent } from "./browser";
+
+// Re-export types for preload use
+export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent };
 
 // Profiles
 export interface ProfilesIPC {
@@ -67,6 +71,16 @@ export interface LogIPC {
   clearBefore: (before: number) => Promise<void>;
 }
 
+// Browser
+export interface BrowserIPC {
+  launch: (profileId: string, startUrl?: string) => Promise<RunningInstance>;
+  stop: (profileId: string) => Promise<boolean>;
+  getInstance: (profileId: string) => Promise<RunningInstance | undefined>;
+  getAllInstances: () => Promise<RunningInstance[]>;
+  stopAll: () => Promise<void>;
+  onStatus: (callback: (event: InstanceStatusEvent) => void) => () => void;
+}
+
 // Combined IPC API
 export interface IpcApi {
   getVersion: () => Promise<string>;
@@ -81,4 +95,5 @@ export interface IpcApi {
   tags: TagsIPC;
   proxies: ProxiesIPC;
   log: LogIPC;
+  browser: BrowserIPC;
 }

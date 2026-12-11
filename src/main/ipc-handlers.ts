@@ -1,6 +1,9 @@
-import { ipcMain } from "electron";
+import { ipcMain, BrowserWindow } from "electron";
 import * as repositories from "./db/repositories";
+import { BrowserService } from "./browser";
 import type { IpcApi } from "../shared/ipc";
+
+const browserService = new BrowserService();
 
 export function registerIpcHandlers(): void {
   // Profiles
@@ -45,4 +48,55 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("log:add", async (_, profileId: string | null, action: string, detail?: string) => repositories.logRepository.add(profileId, action, detail));
   ipcMain.handle("log:clear", async () => repositories.logRepository.clear());
   ipcMain.handle("log:clearBefore", async (_, before: number) => repositories.logRepository.clearBefore(before));
+
+  // Browser
+  ipcMain.handle("browser:launch", async (_, profileId: string, startUrl?: string) => {
+    return browserService.launch(profileId, startUrl);
+  });
+
+  ipcMain.handle("browser:stop", async (_, profileId: string) => {
+    return browserService.stop(profileId);
+  });
+
+  ipcMain.handle("browser:getInstance", async (_, profileId: string) => {
+    return browserService.getInstance(profileId);
+  });
+
+  ipcMain.handle("browser:getAllInstances", async () => {
+    return browserService.getAllInstances();
+  });
+
+  ipcMain.handle("browser:stopAll", async () => {
+    browserService.stopAll();
+  });
+
+  // Browser status events are handled via IPC send (not invoke)
+  const statusListeners = new Set<any>();
+
+  const handleStatus = (event: any) => {
+    for (const wc of statusListeners) {
+      if (wc && !wc.isDestroyed()) {
+        wc.send("browser:status", event);
+      }
+    }
+  };
+
+  browserService.on("status", handleStatus);
+
+  ipcMain.on("browser:subscribeStatus", (event) => {
+    statusListeners.add(event.sender);
+    event.sender.on("destroyed", () => {
+      statusListeners.delete(event.sender);
+    });
+  });
+
+  ipcMain.on("browser:unsubscribeStatus", (event) => {
+    statusListeners.delete(event.sender);
+  });
+}
+
+export function stopAllBrowsers(): void {
+  const { BrowserService } = require("./browser");
+  const service = new BrowserService();
+  service.stopAll();
 }

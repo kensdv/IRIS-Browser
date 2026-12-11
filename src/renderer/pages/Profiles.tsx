@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { Button, Input, Badge, EmptyState, Table, Checkbox } from "../components/ui";
 import { ProfilePanel } from "../components/profiles/ProfilePanel";
-import { Plus, Trash2, Folder, Tag, Shield, Play, Edit } from "lucide-react";
+import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock } from "lucide-react";
 import type { Profile, Folder, Tag as TagType, Proxy } from "../../../shared/database";
+import type { RunningInstance } from "../../../shared/browser";
 
 interface ProfileWithTags extends Profile {
   profileTags: TagType[];
@@ -13,14 +14,18 @@ export function Profiles() {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [tags, setTags] = useState<TagType[]>([]);
   const [proxies, setProxies] = useState<Proxy[]>([]);
+  const [runningInstances, setRunningInstances] = useState<Map<string, RunningInstance>>(new Map());
   const [selectedProfileIds, setSelectedProfileIds] = useState<Set<string>>(new Set());
   const [selectedFolderId, setSelectedFolderId] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState<Profile | undefined>();
+  const [detailProfileId, setDetailProfileId] = useState<string | null>(null);
 
   useEffect(() => {
     loadData();
+    subscribeToStatus();
+    loadRunningInstances();
   }, []);
 
   const loadData = async () => {
@@ -43,6 +48,33 @@ export function Profiles() {
     setFolders(foldersData);
     setTags(tagsData);
     setProxies(proxiesData);
+  };
+
+  const loadRunningInstances = async () => {
+    const instances = await window.iris.browser.getAllInstances();
+    const instanceMap = new Map(instances.map((i) => [i.profileId, i]));
+    setRunningInstances(instanceMap);
+  };
+
+  const subscribeToStatus = () => {
+    const unsubscribe = window.iris.browser.onStatus((event) => {
+      setRunningInstances((prev) => {
+        const next = new Map(prev);
+        if (event.status === "stopped" || event.status === "crashed") {
+          next.delete(event.profileId);
+        } else {
+          next.set(event.profileId, {
+            profileId: event.profileId,
+            pid: event.pid || 0,
+            port: event.port || 0,
+            startedAt: Date.now(),
+            status: event.status
+          });
+        }
+        return next;
+      });
+    });
+    return unsubscribe;
   };
 
   const handleCreate = () => {
@@ -96,6 +128,18 @@ export function Profiles() {
     loadData();
   };
 
+  const handleLaunch = async (profileId: string) => {
+    const profile = profiles.find((p) => p.id === profileId);
+    if (profile) {
+      await window.iris.browser.launch(profileId, profile.start_url);
+      await window.iris.profiles.updateLastLaunched(profileId);
+    }
+  };
+
+  const handleStop = async (profileId: string) => {
+    await window.iris.browser.stop(profileId);
+  };
+
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
       setSelectedProfileIds(new Set(filteredProfiles.map((p) => p.id)));
@@ -136,6 +180,34 @@ export function Profiles() {
     };
     return <Badge variant={variants[status]}>{status}</Badge>;
   };
+
+  const getRunningStatusBadge = (profileId: string) => {
+    const instance = runningInstances.get(profileId);
+    if (!instance) return null;
+
+    const variants: Record<RunningInstance["status"], "success" | "warn" | "danger"> = {
+      starting: "warn",
+      running: "success",
+      stopped: "default",
+      crashed: "danger"
+    };
+
+    return <Badge variant={variants[instance.status]}>{instance.status}</Badge>;
+  };
+
+  const getUptime = (startedAt: number) => {
+    const elapsed = Date.now() - startedAt;
+    const seconds = Math.floor(elapsed / 1000);
+    const minutes = Math.floor(seconds / 60);
+    const hours = Math.floor(minutes / 60);
+
+    if (hours > 0) return `${hours}h ${minutes % 60}m`;
+    if (minutes > 0) return `${minutes}m`;
+    return `${seconds}s`;
+  };
+
+  const instance = detailProfileId ? runningInstances.get(detailProfileId) : null;
+  const profile = detailProfileId ? profiles.find((p) => p.id === detailProfileId) : null;
 
   if (profiles.length === 0) {
     return (
@@ -209,9 +281,12 @@ export function Profiles() {
                 />
               ),
               name: (
-                <div>
-                  <div className="font-medium text-iris-text">{profile.name}</div>
-                  {profile.note && <div className="text-xs text-iris-text-dim">{profile.note}</div>}
+                <div className="flex items-center gap-2">
+                  <div>
+                    <div className="font-medium text-iris-text">{profile.name}</div>
+                    {profile.note && <div className="text-xs text-iris-text-dim">{profile.note}</div>}
+                  </div>
+                  {getRunningStatusBadge(profile.id)}
                 </div>
               ),
               tags: (
@@ -238,27 +313,48 @@ export function Profiles() {
               ),
               actions: (
                 <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => window.iris.profiles.updateLastLaunched(profile.id)}
-                    className="p-1 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover rounded transition-colors"
-                    title="Launch"
-                  >
-                    <Play className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => handleEdit(profile)}
-                    className="p-1 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover rounded transition-colors"
-                    title="Edit"
-                  >
-                    <Edit className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => handleDelete(profile.id)}
-                    className="p-1 text-iris-text-dim hover:text-iris-danger hover:bg-iris-bg-hover rounded transition-colors"
-                    title="Delete"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {runningInstances.has(profile.id) ? (
+                    <>
+                      <button
+                        onClick={() => setDetailProfileId(profile.id)}
+                        className="p-1 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover rounded transition-colors"
+                        title="Session Details"
+                      >
+                        <Terminal className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleStop(profile.id)}
+                        className="p-1 text-iris-text-dim hover:text-iris-danger hover:bg-iris-bg-hover rounded transition-colors"
+                        title="Stop"
+                      >
+                        <Square className="w-4 h-4" />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => handleLaunch(profile.id)}
+                        className="p-1 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover rounded transition-colors"
+                        title="Launch"
+                      >
+                        <Play className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleEdit(profile)}
+                        className="p-1 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover rounded transition-colors"
+                        title="Edit"
+                      >
+                        <Edit className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDelete(profile.id)}
+                        className="p-1 text-iris-text-dim hover:text-iris-danger hover:bg-iris-bg-hover rounded transition-colors"
+                        title="Delete"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
                 </div>
               )
             }))}
@@ -288,6 +384,55 @@ export function Profiles() {
           </div>
         )}
       </div>
+
+      {/* Session detail drawer */}
+      {detailProfileId && instance && (
+        <div className="fixed inset-y-0 right-0 z-50 w-80 bg-iris-bg-raised border-l border-iris-border shadow-xl">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-iris-border">
+            <h2 className="text-base font-medium text-iris-text">Session Details</h2>
+            <button
+              onClick={() => setDetailProfileId(null)}
+              className="p-1 text-iris-text-dim hover:text-iris-text transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold rounded"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="p-4 space-y-4">
+            <div>
+              <label className="text-xs text-iris-text-dim">Profile</label>
+              <div className="text-sm text-iris-text mt-1">{profile?.name}</div>
+            </div>
+            <div>
+              <label className="text-xs text-iris-text-dim">Status</label>
+              <div className="mt-1">{getRunningStatusBadge(detailProfileId)}</div>
+            </div>
+            <div>
+              <label className="text-xs text-iris-text-dim">PID</label>
+              <div className="text-sm text-iris-text mt-1">{instance.pid}</div>
+            </div>
+            <div>
+              <label className="text-xs text-iris-text-dim">Debug Port</label>
+              <div className="text-sm text-iris-text mt-1">{instance.port}</div>
+            </div>
+            <div>
+              <label className="text-xs text-iris-text-dim">Uptime</label>
+              <div className="text-sm text-iris-text mt-1 flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5" />
+                {getUptime(instance.startedAt)}
+              </div>
+            </div>
+            <div className="pt-4 border-t border-iris-border space-y-2">
+              <Button variant="secondary" size="sm" className="w-full" onClick={() => setDetailProfileId(null)}>
+                Close
+              </Button>
+              <Button variant="primary" size="sm" className="w-full" onClick={() => handleStop(detailProfileId)}>
+                <Square className="w-4 h-4 mr-2" />
+                Stop Session
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ProfilePanel
         isOpen={panelOpen}

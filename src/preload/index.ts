@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { IpcApi } from "@shared/ipc";
+import type { IpcApi, InstanceStatusEvent } from "@shared/ipc";
 
 const api: IpcApi = {
   getVersion: () => ipcRenderer.invoke("get-version"),
@@ -51,6 +51,22 @@ const api: IpcApi = {
     add: (profileId: string | null, action: string, detail?: string) => ipcRenderer.invoke("log:add", profileId, action, detail),
     clear: () => ipcRenderer.invoke("log:clear"),
     clearBefore: (before: number) => ipcRenderer.invoke("log:clearBefore", before)
+  },
+  browser: {
+    launch: (profileId: string, startUrl?: string) => ipcRenderer.invoke("browser:launch", profileId, startUrl),
+    stop: (profileId: string) => ipcRenderer.invoke("browser:stop", profileId),
+    getInstance: (profileId: string) => ipcRenderer.invoke("browser:getInstance", profileId),
+    getAllInstances: () => ipcRenderer.invoke("browser:getAllInstances"),
+    stopAll: () => ipcRenderer.invoke("browser:stopAll"),
+    onStatus: (callback: (event: InstanceStatusEvent) => void) => {
+      const listener = (_event: any, data: InstanceStatusEvent) => callback(data);
+      ipcRenderer.send("browser:subscribeStatus");
+      ipcRenderer.on("browser:status", listener);
+      return () => {
+        ipcRenderer.removeListener("browser:status", listener);
+        ipcRenderer.send("browser:unsubscribeStatus");
+      };
+    }
   }
 };
 

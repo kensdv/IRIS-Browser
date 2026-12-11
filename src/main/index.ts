@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain } from "electron";
 import path from "path";
 import { closeDatabase } from "./db";
-import { registerIpcHandlers } from "./ipc-handlers";
+import { registerIpcHandlers, stopAllBrowsers } from "./ipc-handlers";
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -42,9 +42,14 @@ app.whenReady().then(() => {
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
+    stopAllBrowsers();
     closeDatabase();
     app.quit();
   }
+});
+
+app.on("before-quit", () => {
+  stopAllBrowsers();
 });
 
 // IPC handlers
