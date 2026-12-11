@@ -29,7 +29,6 @@ export function Profiles() {
   const [verifyingProfileId, setVerifyingProfileId] = useState<string | null>(null);
   const [verifierReport, setVerifierReport] = useState<VerifierReport | null>(null);
   const [consistencyIssues, setConsistencyIssues] = useState<ConsistencyIssue[]>([]);
-  
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportingProfileId, setExportingProfileId] = useState<string | null>(null);
   const [exportOptions, setExportOptions] = useState<BundleExportOptions>({
@@ -41,6 +40,7 @@ export function Profiles() {
   const [importResult, setImportResult] = useState<BundleImportResult | null>(null);
   const [importPassphrase, setImportPassphrase] = useState("");
   const [importing, setImporting] = useState(false);
+  const [draggedProfileId, setDraggedProfileId] = useState<string | null>(null);
 
   const searchTimeoutRef = useRef<NodeJS.Timeout>();
 
@@ -345,6 +345,25 @@ export function Profiles() {
     }
   };
 
+  const handleDragStart = (e: React.DragEvent, profileId: string) => {
+    setDraggedProfileId(profileId);
+    e.dataTransfer.effectAllowed = "move";
+  };
+
+  const handleDragEnd = () => {
+    setDraggedProfileId(null);
+  };
+
+  const handleFolderDrop = async (e: React.DragEvent, folderId: string | null) => {
+    e.preventDefault();
+    if (draggedProfileId) {
+      await window.iris.profiles.moveToFolder(draggedProfileId, folderId);
+      await window.iris.log.add(draggedProfileId, "profile_moved", `Dragged to folder: ${folderId || "Ungrouped"}`);
+      setDraggedProfileId(null);
+      loadData();
+    }
+  };
+
   const handleExport = async (profileId: string) => {
     setExportingProfileId(profileId);
     setExportModalOpen(true);
@@ -495,6 +514,8 @@ export function Profiles() {
               <button
                 key={folder.id}
                 onClick={() => setSelectedFolderId(folder.id)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => handleFolderDrop(e, folder.id)}
                 className={`px-3 py-1 text-sm rounded-md transition-colors flex items-center gap-1.5 whitespace-nowrap ${
                   selectedFolderId === folder.id
                     ? "bg-iris-accent text-iris-text"
@@ -507,6 +528,8 @@ export function Profiles() {
             ))}
             <button
               onClick={() => setSelectedFolderId("ungrouped")}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => handleFolderDrop(e, null)}
               className={`px-3 py-1 text-sm rounded-md transition-colors whitespace-nowrap ${
                 selectedFolderId === "ungrouped"
                   ? "bg-iris-accent text-iris-text"
@@ -595,7 +618,12 @@ export function Profiles() {
                 />
               ),
               name: (
-                <div className="flex items-center gap-2">
+                <div 
+                  draggable
+                  onDragStart={(e) => handleDragStart(e, profile.id)}
+                  onDragEnd={handleDragEnd}
+                  className="flex items-center gap-2 cursor-move"
+                >
                   <div>
                     <div className="font-medium text-iris-text">{profile.name}</div>
                     {profile.note && <div className="text-xs text-iris-text-dim">{profile.note}</div>}
