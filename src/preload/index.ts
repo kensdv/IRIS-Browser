@@ -132,6 +132,10 @@ const api: IpcApi = {
     isOnboardingCompleted: () => ipcRenderer.invoke("settings:isOnboardingCompleted"),
     setOnboardingCompleted: (completed: boolean) => ipcRenderer.invoke("settings:setOnboardingCompleted", completed),
     getHealthCheck: () => ipcRenderer.invoke("settings:getHealthCheck")
+  },
+  discovery: {
+    scan: () => ipcRenderer.invoke("discovery:scan"),
+    importProfile: (profilePath: string, profileName: string, folderId: string | null) => ipcRenderer.invoke("discovery:importProfile", profilePath, profileName, folderId)
   }
 };
 

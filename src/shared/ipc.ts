@@ -20,6 +20,17 @@ import type { IrisportImportResult } from "./irisport";
 
 export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, BundleManifest, BundleExportOptions, BundleImportResult, IrisportImportResult };
 
+export interface DiscoveredProfile {
+  browser: string;
+  browserPath: string;
+  profilePath: string;
+  displayName: string;
+  cookieCount: number;
+  lastModified: number;
+  isLocked: boolean;
+  estimatedLogins: number;
+}
+
 export interface ProfilesIPC {
   list: (archived?: boolean) => Promise<Profile[]>;
   search: (query: string, archived?: boolean) => Promise<Profile[]>;
@@ -150,6 +161,11 @@ export interface SettingsIPC {
   getHealthCheck: () => Promise<{ passed: boolean; message: string; capabilities: any }>;
 }
 
+export interface DiscoveryIPC {
+  scan: () => Promise<DiscoveredProfile[]>;
+  importProfile: (profilePath: string, profileName: string, folderId: string | null) => Promise<Profile>;
+}
+
 export interface IpcApi {
   getVersion: () => Promise<string>;
   window: {
@@ -172,4 +188,5 @@ export interface IpcApi {
   browser: BrowserIPC;
   api: ApiIPC;
   settings: SettingsIPC;
+  discovery: DiscoveryIPC;
 }

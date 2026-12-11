@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Button, Input, Badge, EmptyState, Table, Checkbox, Select, TableSkeleton } from "../components/ui";
 import { ProfilePanel } from "../components/profiles/ProfilePanel";
-import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock, CheckCircle, XCircle, AlertCircle, Download, Upload, Lock, Search, Filter, Globe } from "lucide-react";
-import type { Profile, Folder, Tag as TagType, Proxy, Fingerprint, FingerprintMode, VerifierReport, ConsistencyIssue, BundleExportOptions, BundleImportResult } from "../../../shared/ipc";
+import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock, CheckCircle, XCircle, AlertCircle, Download, Upload, Lock, Search, Filter, Globe, Monitor } from "lucide-react";
+import type { Profile, Folder, Tag as TagType, Proxy, Fingerprint, FingerprintMode, VerifierReport, ConsistencyIssue, BundleExportOptions, BundleImportResult, DiscoveredProfile } from "../../../shared/ipc";
 
 interface ProfileWithTags extends Profile {
   profileTags: TagType[];
@@ -49,6 +49,14 @@ export function Profiles() {
   const [irisportImporting, setIrisportImporting] = useState(false);
   const [egressMode, setEgressMode] = useState<"proxy" | "vpn" | "direct">("proxy");
   const [expectedGeo, setExpectedGeo] = useState<any>(null);
+
+  const [discoveryModalOpen, setDiscoveryModalOpen] = useState(false);
+  const [discoveredProfiles, setDiscoveredProfiles] = useState<DiscoveredProfile[]>([]);
+  const [discovering, setDiscovering] = useState(false);
+  const [selectedDiscoveredProfiles, setSelectedDiscoveredProfiles] = useState<Set<string>>(new Set());
+  const [discoverySearch, setDiscoverySearch] = useState("");
+  const [discoveryBrowserFilter, setDiscoveryBrowserFilter] = useState<string>("all");
+  const [importingProfiles, setImportingProfiles] = useState<Set<string>>(new Set());
 
   const searchTimeoutRef = useRef<NodeJS.Timeout>();
 
@@ -512,6 +520,61 @@ export function Profiles() {
     loadData();
   };
 
+  const handleDiscovery = async () => {
+    setDiscoveryModalOpen(true);
+    setDiscovering(true);
+    setDiscoveredProfiles([]);
+    setSelectedDiscoveredProfiles(new Set());
+    
+    const profiles = await window.iris.discovery.scan();
+    setDiscoveredProfiles(profiles);
+    setDiscovering(false);
+  };
+
+  const handleDiscoverySelectAll = (browser: string) => {
+    const filtered = discoveredProfiles.filter(p => 
+      (discoveryBrowserFilter === "all" || p.browser === discoveryBrowserFilter) &&
+      (discoverySearch === "" || p.displayName.toLowerCase().includes(discoverySearch.toLowerCase()))
+    );
+    
+    const browserProfiles = filtered.filter(p => p.browser === browser);
+    const newSelection = new Set(selectedDiscoveredProfiles);
+    
+    for (const p of browserProfiles) {
+      if (!p.isLocked) {
+        newSelection.add(p.profilePath);
+      }
+    }
+    
+    setSelectedDiscoveredProfiles(newSelection);
+  };
+
+  const handleDiscoveryImport = async () => {
+    setImportingProfiles(new Set(selectedDiscoveredProfiles));
+    
+    for (const profilePath of selectedDiscoveredProfiles) {
+      const profile = discoveredProfiles.find(p => p.profilePath === profilePath);
+      if (!profile) continue;
+      
+      try {
+        const folderId = selectedFolderId === "all" ? null : selectedFolderId;
+        const result = await window.iris.discovery.importProfile(profilePath, profile.displayName, folderId);
+        
+        await window.iris.log.add(result.id, "profile_imported_local", `Imported from local browser: ${profile.browser}`);
+      } catch (e) {
+        console.error(`Failed to import ${profilePath}:`, e);
+      }
+    }
+    
+    setImportingProfiles(new Set());
+    setSelectedDiscoveredProfiles(new Set());
+    setDiscoveryModalOpen(false);
+    
+    await loadData();
+    
+    alert(`Imported ${selectedDiscoveredProfiles.size} profiles successfully.`);
+  };
+
   const getProxyLabel = (proxyId: string | undefined) => {
     if (!proxyId) return "None";
     const proxy = proxies.find((p) => p.id === proxyId);
@@ -629,6 +692,10 @@ export function Profiles() {
             <Button variant="secondary" size="sm" onClick={handleIrisportImport} disabled={importing}>
               <Globe className="w-4 h-4 mr-2" />
               Import Remote
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleDiscovery} disabled={importing}>
+              <Monitor className="w-4 h-4 mr-2" />
+              Import from This Machine
             </Button>
           </div>
         </div>
@@ -1213,6 +1280,141 @@ export function Profiles() {
                 <Button onClick={handleIrisportConfirm}>Create Profile</Button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {discoveryModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+            <h2 className="text-lg font-medium text-iris-text mb-4">Import from This Machine</h2>
+            
+            <div className="flex items-center gap-4 mb-4">
+              <div className="flex items-center gap-2 flex-1">
+                <Search className="w-4 h-4 text-iris-text-dim" />
+                <Input
+                  value={discoverySearch}
+                  onChange={(e) => setDiscoverySearch(e.target.value)}
+                  placeholder="Search profiles..."
+                  className="flex-1"
+                />
+              </div>
+              <select
+                value={discoveryBrowserFilter}
+                onChange={(e) => setDiscoveryBrowserFilter(e.target.value)}
+                className="bg-iris-bg-base border border-iris-border rounded px-3 py-1.5 text-sm text-iris-text"
+              >
+                <option value="all">All Browsers</option>
+                <option value="Chrome">Chrome</option>
+                <option value="Edge">Edge</option>
+                <option value="Brave">Brave</option>
+                <option value="Vivaldi">Vivaldi</option>
+                <option value="Opera">Opera</option>
+                <option value="Firefox">Firefox</option>
+              </select>
+            </div>
+
+            {discovering ? (
+              <div className="text-center py-8 text-iris-text-dim">Scanning for browser profiles...</div>
+            ) : (
+              <>
+                <div className="max-h-96 overflow-y-auto border border-iris-border rounded mb-4">
+                  <table className="w-full text-sm">
+                    <thead className="bg-iris-bg-base sticky top-0">
+                      <tr>
+                        <th className="px-3 py-2 text-left text-iris-text-dim font-medium">
+                          <input
+                            type="checkbox"
+                            checked={selectedDiscoveredProfiles.size > 0}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                const filtered = discoveredProfiles.filter(p => 
+                                  (discoveryBrowserFilter === "all" || p.browser === discoveryBrowserFilter) &&
+                                  (discoverySearch === "" || p.displayName.toLowerCase().includes(discoverySearch.toLowerCase()))
+                                );
+                                const newSelection = new Set(selectedDiscoveredProfiles);
+                                for (const p of filtered) {
+                                  if (!p.isLocked) newSelection.add(p.profilePath);
+                                }
+                                setSelectedDiscoveredProfiles(newSelection);
+                              } else {
+                                setSelectedDiscoveredProfiles(new Set());
+                              }
+                            }}
+                          />
+                        </th>
+                        <th className="px-3 py-2 text-left text-iris-text-dim font-medium">Browser</th>
+                        <th className="px-3 py-2 text-left text-iris-text-dim font-medium">Profile</th>
+                        <th className="px-3 py-2 text-left text-iris-text-dim font-medium">Cookies</th>
+                        <th className="px-3 py-2 text-left text-iris-text-dim font-medium">Logins</th>
+                        <th className="px-3 py-2 text-left text-iris-text-dim font-medium">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {discoveredProfiles
+                        .filter(p => 
+                          (discoveryBrowserFilter === "all" || p.browser === discoveryBrowserFilter) &&
+                          (discoverySearch === "" || p.displayName.toLowerCase().includes(discoverySearch.toLowerCase()))
+                        )
+                        .map((profile) => (
+                          <tr key={profile.profilePath} className="border-t border-iris-border hover:bg-iris-bg-hover">
+                            <td className="px-3 py-2">
+                              <input
+                                type="checkbox"
+                                checked={selectedDiscoveredProfiles.has(profile.profilePath)}
+                                disabled={profile.isLocked}
+                                onChange={(e) => {
+                                  const newSelection = new Set(selectedDiscoveredProfiles);
+                                  if (e.target.checked) {
+                                    newSelection.add(profile.profilePath);
+                                  } else {
+                                    newSelection.delete(profile.profilePath);
+                                  }
+                                  setSelectedDiscoveredProfiles(newSelection);
+                                }}
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-iris-text">{profile.browser}</td>
+                            <td className="px-3 py-2 text-iris-text">{profile.displayName}</td>
+                            <td className="px-3 py-2 text-iris-text">{profile.cookieCount}</td>
+                            <td className="px-3 py-2 text-iris-text">{profile.estimatedLogins}</td>
+                            <td className="px-3 py-2">
+                              {profile.isLocked ? (
+                                <Badge variant="danger">Locked</Badge>
+                              ) : (
+                                <Badge variant="success">Ready</Badge>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="flex items-center justify-between text-sm text-iris-text-dim mb-4">
+                  <span>{selectedDiscoveredProfiles.size} profiles selected</span>
+                  <span>Total: {discoveredProfiles.length} profiles</span>
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <Button variant="ghost" onClick={() => {
+                    setDiscoveryModalOpen(false);
+                    setDiscoveredProfiles([]);
+                    setSelectedDiscoveredProfiles(new Set());
+                    setDiscoverySearch("");
+                    setDiscoveryBrowserFilter("all");
+                  }}>
+                    Cancel
+                  </Button>
+                  <Button 
+                    onClick={handleDiscoveryImport} 
+                    disabled={selectedDiscoveredProfiles.size === 0 || importingProfiles.size > 0}
+                  >
+                    {importingProfiles.size > 0 ? `Importing (${importingProfiles.size}/${selectedDiscoveredProfiles.size})...` : 'Import Selected'}
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

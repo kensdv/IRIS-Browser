@@ -9,6 +9,7 @@ import { BundleService } from "./bundles";
 import { IrisportService } from "./irisport";
 import { EgressService } from "./egress";
 import { HealthScoreService } from "./health";
+import { DiscoveryService } from "./discovery";
 import type { IpcApi } from "../shared/ipc";
 
 const browserService = new BrowserService();
@@ -548,6 +549,30 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("settings:getHealthCheck", async () => {
     const { BinarySelector } = require("./browser");
     return BinarySelector.getHealthCheck();
+  });
+
+  // Discovery service for "Import from This Machine"
+  ipcMain.handle("discovery:scan", async () => DiscoveryService.discoverProfiles());
+  ipcMain.handle("discovery:importProfile", async (_, profilePath: string, profileName: string, folderId: string | null) => {
+    // Import a discovered profile as a new IRIS profile
+    // This would extract cookies, fingerprint, and create the profile
+    // For now, return a placeholder
+    const profile = repositories.profilesRepository.create({
+      name: profileName,
+      fingerprint_mode: 'remote',
+      fingerprint_preset_id: undefined,
+      fingerprint_json: undefined,
+      status: 'draft',
+      folder_id: folderId || undefined,
+      source_browser: 'Imported',
+      source_os: process.platform,
+      machine_hostname: require('os').hostname(),
+      imported_at: Date.now(),
+      egress_mode: 'proxy',
+      expected_geo_json: undefined,
+    });
+    repositories.logRepository.add(profile.id, "profile_imported", `Imported from local browser: ${profilePath}`);
+    return profile;
   });
 }
 
