@@ -1,0 +1,71 @@
+{
+  "name": "iris-browser",
+  "version": "0.0.1",
+  "description": "Anti-detect browser",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "dev": "npm run build:renderer && npm run build:main && npm run build:preload && node scripts/dev.js",
+    "build": "npm run build:renderer && npm run build:main && npm run build:preload",
+    "build:renderer": "vite build",
+    "build:main": "tsc -p tsconfig.main.json",
+    "build:preload": "tsc -p tsconfig.preload.json",
+    "build:icons": "node build/generate-icons.js",
+    "package": "npm run build && electron-builder",
+    "lint": "eslint src --ext .ts,.tsx",
+    "format": "prettier --write \"src/**/*.{ts,tsx}\""
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/parser": "^8.75.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "autoprefixer": "^10.7.1",
+    "cross-env": "^7.0.3",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-prettier": "^5.5.7",
+    "postcss": "^8.5.34",
+    "prettier": "^3.10.2",
+    "sharp": "^0.35.6",
+    "svg2img": "^1.0.0-beta.2",
+    "tailwindcss": "^4.3.5",
+    "ts-node": "^10.9.2",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2",
+    "vite-plugin-electron": "^0.31.1",
+    "vite-plugin-electron-renderer": "^0.15.7"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.0"
+  },
+  "build": {
+    "appId": "com.iris.browser",
+    "productName": "IRIS Browser",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "assets/**/*"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/branding/icons/icon-512x512.png"
+    },
+    "nsis": {
+      "oneClick": false
+    }
+  }
+}

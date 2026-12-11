@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Outer ring - deep burgundy base -->
+  <circle cx="32" cy="32" r="28" fill="#4A0E1A"/>
+  <!-- Mid ring - burgundy -->
+  <circle cx="32" cy="32" r="22" fill="#8B2E3E"/>
+  <!-- Outer accent segment - gold -->
+  <path d="M 32 4 A 28 28 0 0 1 56.25 46 L 51 43 A 22 22 0 0 0 32 10 Z" fill="#D4AF37"/>
+  <!-- Inner ring -->
+  <circle cx="32" cy="32" r="16" fill="#4A0E1A"/>
+  <!-- Pupil -->
+  <circle cx="32" cy="32" r="10" fill="#2A0A10"/>
+  <!-- Pupil highlight - off-white -->
+  <circle cx="29" cy="29" r="3" fill="#F5F5F5"/>
+  <!-- Subtle radial highlight in pupil -->
+  <circle cx="34" cy="34" r="2" fill="#3A1520" opacity="0.5"/>
+</svg>
