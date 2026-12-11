@@ -10,6 +10,8 @@ export interface Profile {
   updated_at: number;
   last_launched_at?: number;
   fingerprint_json?: string;
+  fingerprint_mode?: "preset" | "random" | "manual";
+  fingerprint_preset_id?: string;
   proxy_id?: string;
   start_url?: string;
   archived: 0 | 1;
@@ -75,6 +77,8 @@ export interface CreateProfile {
   name: string;
   note?: string;
   folder_id?: string;
+  fingerprint_mode?: "preset" | "random" | "manual";
+  fingerprint_preset_id?: string;
   fingerprint_json?: string;
   proxy_id?: string;
   start_url?: string;
@@ -84,6 +88,8 @@ export interface UpdateProfile {
   name?: string;
   note?: string;
   folder_id?: string;
+  fingerprint_mode?: "preset" | "random" | "manual";
+  fingerprint_preset_id?: string;
   fingerprint_json?: string;
   proxy_id?: string;
   start_url?: string;

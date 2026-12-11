@@ -3,6 +3,7 @@ import { spawn, ChildProcess } from "child_process";
 import { app } from "electron";
 import path from "path";
 import fs from "fs";
+import { FingerprintInjector } from "../fingerprint";
 
 export interface RunningInstance {
   profileId: string;
@@ -24,9 +25,11 @@ export class ProcessManager extends EventEmitter {
   private instances: Map<string, RunningInstance> = new Map();
   private portPool: Set<number> = new Set();
   private basePort = 9222;
+  private fingerprintInjector: FingerprintInjector;
 
   constructor() {
     super();
+    this.fingerprintInjector = new FingerprintInjector();
   }
 
   private getNextPort(): number {
@@ -57,7 +60,8 @@ export class ProcessManager extends EventEmitter {
   launch(
     profileId: string,
     binaryPath: string,
-    startUrl?: string
+    startUrl?: string,
+    injectionScript?: string
   ): RunningInstance {
     if (this.instances.has(profileId)) {
       throw new Error(`Profile ${profileId} is already running`);
@@ -117,8 +121,18 @@ export class ProcessManager extends EventEmitter {
     this.instances.set(profileId, instance);
 
     // Monitor process
-    childProcess.on("spawn", () => {
+    childProcess.on("spawn", async () => {
       instance.status = "running";
+      
+      // Inject fingerprint if provided
+      if (injectionScript) {
+        try {
+          await this.fingerprintInjector.inject("127.0.0.1", port, injectionScript);
+        } catch (error) {
+          console.error(`[IRIS] Failed to inject fingerprint for ${profileId}:`, error);
+        }
+      }
+      
       this.emit("status", {
         profileId,
         status: "running",

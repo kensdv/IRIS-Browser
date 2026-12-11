@@ -23,6 +23,10 @@ const api: IpcApi = {
     removeTag: (profileId: string, tagId: string) => ipcRenderer.invoke("profiles:removeTag", profileId, tagId),
     getTags: (profileId: string) => ipcRenderer.invoke("profiles:getTags", profileId)
   },
+  fingerprint: {
+    getPresets: () => ipcRenderer.invoke("fingerprint:getPresets"),
+    generate: (mode, presetId, manualFingerprint) => ipcRenderer.invoke("fingerprint:generate", mode, presetId, manualFingerprint)
+  },
   folders: {
     list: () => ipcRenderer.invoke("folders:list"),
     getById: (id: string) => ipcRenderer.invoke("folders:getById", id),
@@ -53,7 +57,7 @@ const api: IpcApi = {
     clearBefore: (before: number) => ipcRenderer.invoke("log:clearBefore", before)
   },
   browser: {
-    launch: (profileId: string, startUrl?: string) => ipcRenderer.invoke("browser:launch", profileId, startUrl),
+    launch: (profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl) => ipcRenderer.invoke("browser:launch", profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl),
     stop: (profileId: string) => ipcRenderer.invoke("browser:stop", profileId),
     getInstance: (profileId: string) => ipcRenderer.invoke("browser:getInstance", profileId),
     getAllInstances: () => ipcRenderer.invoke("browser:getAllInstances"),

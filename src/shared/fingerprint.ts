@@ -1,0 +1,39 @@
+export interface Fingerprint {
+  userAgent: string;
+  platform: string;
+  appVersion: string;
+  vendor: string;
+  language: string;
+  languages: string[];
+  timezone: string;
+  locale: string;
+  screen: {
+    width: number;
+    height: number;
+    availWidth: number;
+    availHeight: number;
+    colorDepth: number;
+    pixelRatio: number;
+  };
+  hardware: {
+    hardwareConcurrency: number;
+    deviceMemory: number;
+  };
+  webgl: {
+    vendor: string;
+    renderer: string;
+  };
+  canvasNoiseSeed: number;
+  audioNoiseSeed: number;
+  fonts: string[];
+  webrtcMode: "proxy" | "disabled" | "real";
+}
+
+export interface FingerprintPreset {
+  id: string;
+  name: string;
+  description: string;
+  fingerprint: Fingerprint;
+}
+
+export type FingerprintMode = "preset" | "random" | "manual";

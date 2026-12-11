@@ -22,8 +22,8 @@ export const profilesRepository = {
     const id = crypto.randomUUID();
 
     const stmt = db.prepare(`
-      INSERT INTO profiles (id, name, note, folder_id, status, created_at, updated_at, fingerprint_json, proxy_id, start_url, archived)
-      VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, 0)
+      INSERT INTO profiles (id, name, note, folder_id, status, created_at, updated_at, fingerprint_json, fingerprint_mode, fingerprint_preset_id, proxy_id, start_url, archived)
+      VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, 0)
     `);
 
     stmt.run(
@@ -34,6 +34,8 @@ export const profilesRepository = {
       now,
       now,
       data.fingerprint_json || null,
+      data.fingerprint_mode || "preset",
+      data.fingerprint_preset_id || null,
       data.proxy_id || null,
       data.start_url || null
     );
@@ -63,6 +65,14 @@ export const profilesRepository = {
     if (data.fingerprint_json !== undefined) {
       updates.push("fingerprint_json = ?");
       values.push(data.fingerprint_json);
+    }
+    if (data.fingerprint_mode !== undefined) {
+      updates.push("fingerprint_mode = ?");
+      values.push(data.fingerprint_mode);
+    }
+    if (data.fingerprint_preset_id !== undefined) {
+      updates.push("fingerprint_preset_id = ?");
+      values.push(data.fingerprint_preset_id);
     }
     if (data.proxy_id !== undefined) {
       updates.push("proxy_id = ?");

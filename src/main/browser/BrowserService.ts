@@ -1,15 +1,19 @@
 import { EventEmitter } from "events";
 import { ProcessManager, RunningInstance, InstanceStatusEvent } from "./ProcessManager";
 import { BinarySelector } from "./BinarySelector";
+import { FingerprintGenerator } from "../fingerprint";
+import type { Fingerprint, FingerprintMode } from "@shared/fingerprint";
 
 export class BrowserService extends EventEmitter {
   private processManager: ProcessManager;
   private binarySelector: BinarySelector;
+  private fingerprintGenerator: FingerprintGenerator;
 
   constructor() {
     super();
     this.processManager = new ProcessManager();
     this.binarySelector = new BinarySelector();
+    this.fingerprintGenerator = new FingerprintGenerator();
 
     // Forward process manager events
     this.processManager.on("status", (event: InstanceStatusEvent) => {
@@ -17,9 +21,26 @@ export class BrowserService extends EventEmitter {
     });
   }
 
-  launch(profileId: string, startUrl?: string): RunningInstance {
+  launch(
+    profileId: string,
+    fingerprintMode: FingerprintMode = "preset",
+    fingerprintPresetId?: string,
+    manualFingerprint?: Fingerprint,
+    startUrl?: string
+  ): RunningInstance {
     const binaryPath = this.binarySelector.resolve();
-    return this.processManager.launch(profileId, binaryPath, startUrl);
+    
+    // Generate fingerprint
+    const fingerprint = this.fingerprintGenerator.generate(
+      fingerprintMode,
+      fingerprintPresetId,
+      manualFingerprint
+    );
+    
+    // Generate injection script
+    const injectionScript = this.fingerprintGenerator.generateInjectionScript(fingerprint);
+
+    return this.processManager.launch(profileId, binaryPath, startUrl, injectionScript);
   }
 
   stop(profileId: string): boolean {
@@ -47,5 +68,9 @@ export class BrowserService extends EventEmitter {
       name: this.binarySelector.getName(),
       path: this.binarySelector.resolve()
     };
+  }
+
+  getFingerprintPresets() {
+    return this.fingerprintGenerator.getPresets();
   }
 }

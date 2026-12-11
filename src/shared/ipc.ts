@@ -14,9 +14,10 @@ import type {
   ActionLog
 } from "./database";
 import type { RunningInstance, InstanceStatusEvent } from "./browser";
+import type { Fingerprint, FingerprintPreset, FingerprintMode } from "./fingerprint";
 
 // Re-export types for preload use
-export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent };
+export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode };
 
 // Profiles
 export interface ProfilesIPC {
@@ -32,6 +33,12 @@ export interface ProfilesIPC {
   addTag: (profileId: string, tagId: string) => Promise<void>;
   removeTag: (profileId: string, tagId: string) => Promise<void>;
   getTags: (profileId: string) => Promise<Tag[]>;
+}
+
+// Fingerprint
+export interface FingerprintIPC {
+  getPresets: () => Promise<FingerprintPreset[]>;
+  generate: (mode: FingerprintMode, presetId?: string, manualFingerprint?: Fingerprint) => Promise<Fingerprint>;
 }
 
 // Folders
@@ -73,7 +80,7 @@ export interface LogIPC {
 
 // Browser
 export interface BrowserIPC {
-  launch: (profileId: string, startUrl?: string) => Promise<RunningInstance>;
+  launch: (profileId: string, fingerprintMode?: FingerprintMode, fingerprintPresetId?: string, manualFingerprint?: Fingerprint, startUrl?: string) => Promise<RunningInstance>;
   stop: (profileId: string) => Promise<boolean>;
   getInstance: (profileId: string) => Promise<RunningInstance | undefined>;
   getAllInstances: () => Promise<RunningInstance[]>;
@@ -91,6 +98,7 @@ export interface IpcApi {
     isMaximized: () => Promise<boolean>;
   };
   profiles: ProfilesIPC;
+  fingerprint: FingerprintIPC;
   folders: FoldersIPC;
   tags: TagsIPC;
   proxies: ProxiesIPC;

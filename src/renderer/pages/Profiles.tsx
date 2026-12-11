@@ -2,8 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Button, Input, Badge, EmptyState, Table, Checkbox } from "../components/ui";
 import { ProfilePanel } from "../components/profiles/ProfilePanel";
 import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock } from "lucide-react";
-import type { Profile, Folder, Tag as TagType, Proxy } from "../../../shared/database";
-import type { RunningInstance } from "../../../shared/browser";
+import type { Profile, Folder, Tag as TagType, Proxy, Fingerprint, FingerprintMode } from "../../../shared/ipc";
 
 interface ProfileWithTags extends Profile {
   profileTags: TagType[];
@@ -14,7 +13,7 @@ export function Profiles() {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [tags, setTags] = useState<TagType[]>([]);
   const [proxies, setProxies] = useState<Proxy[]>([]);
-  const [runningInstances, setRunningInstances] = useState<Map<string, RunningInstance>>(new Map());
+  const [runningInstances, setRunningInstances] = useState<Map<string, any>>(new Map());
   const [selectedProfileIds, setSelectedProfileIds] = useState<Set<string>>(new Set());
   const [selectedFolderId, setSelectedFolderId] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -94,6 +93,9 @@ export function Profiles() {
     tag_ids: string[];
     proxy_id?: string;
     start_url?: string;
+    fingerprint_mode: FingerprintMode;
+    fingerprint_preset_id?: string;
+    fingerprint_json?: string;
   }) => {
     if (editingProfile) {
       await window.iris.profiles.update(editingProfile.id, data);
@@ -131,7 +133,17 @@ export function Profiles() {
   const handleLaunch = async (profileId: string) => {
     const profile = profiles.find((p) => p.id === profileId);
     if (profile) {
-      await window.iris.browser.launch(profileId, profile.start_url);
+      const fingerprintMode = (profile.fingerprint_mode as FingerprintMode) || "preset";
+      const fingerprintPresetId = profile.fingerprint_preset_id || undefined;
+      const manualFingerprint = profile.fingerprint_json ? JSON.parse(profile.fingerprint_json) as Fingerprint : undefined;
+      
+      await window.iris.browser.launch(
+        profileId,
+        fingerprintMode,
+        fingerprintPresetId,
+        manualFingerprint,
+        profile.start_url
+      );
       await window.iris.profiles.updateLastLaunched(profileId);
     }
   };
@@ -185,7 +197,7 @@ export function Profiles() {
     const instance = runningInstances.get(profileId);
     if (!instance) return null;
 
-    const variants: Record<RunningInstance["status"], "success" | "warn" | "danger"> = {
+    const variants: Record<string, "success" | "warn" | "danger"> = {
       starting: "warn",
       running: "success",
       stopped: "default",

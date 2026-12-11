@@ -1,9 +1,11 @@
 import { ipcMain, BrowserWindow } from "electron";
 import * as repositories from "./db/repositories";
 import { BrowserService } from "./browser";
+import { FingerprintGenerator } from "./fingerprint";
 import type { IpcApi } from "../shared/ipc";
 
 const browserService = new BrowserService();
+const fingerprintGenerator = new FingerprintGenerator();
 
 export function registerIpcHandlers(): void {
   // Profiles
@@ -19,6 +21,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("profiles:addTag", async (_, profileId: string, tagId: string) => repositories.profilesRepository.addTag(profileId, tagId));
   ipcMain.handle("profiles:removeTag", async (_, profileId: string, tagId: string) => repositories.profilesRepository.removeTag(profileId, tagId));
   ipcMain.handle("profiles:getTags", async (_, profileId: string) => repositories.profilesRepository.getTags(profileId));
+
+  // Fingerprint
+  ipcMain.handle("fingerprint:getPresets", async () => fingerprintGenerator.getPresets());
+  ipcMain.handle("fingerprint:generate", async (_, mode, presetId, manualFingerprint) => {
+    return fingerprintGenerator.generate(mode, presetId, manualFingerprint);
+  });
 
   // Folders
   ipcMain.handle("folders:list", async () => repositories.foldersRepository.list());
@@ -50,8 +58,8 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("log:clearBefore", async (_, before: number) => repositories.logRepository.clearBefore(before));
 
   // Browser
-  ipcMain.handle("browser:launch", async (_, profileId: string, startUrl?: string) => {
-    return browserService.launch(profileId, startUrl);
+  ipcMain.handle("browser:launch", async (_, profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl) => {
+    return browserService.launch(profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl);
   });
 
   ipcMain.handle("browser:stop", async (_, profileId: string) => {

@@ -11,3 +11,4 @@ export { Tabs } from "./Tabs";
 export { Toast } from "./Toast";
 export { Spinner } from "./Spinner";
 export { EmptyState } from "./EmptyState";
+export { Textarea } from "./Textarea";

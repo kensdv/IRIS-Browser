@@ -1,62 +1,37 @@
 import Database from "better-sqlite3";
-import path from "path";
-import fs from "fs";
-import { app } from "electron";
+import { getDatabase } from "../index";
+import { migration001 } from "./001_initial";
+import { migration002 } from "./002_fingerprint_mode";
 
-const MIGRATIONS_DIR = path.join(__dirname, "migrations");
-const MIGRATIONS_TABLE = "_migrations";
-
-export interface Migration {
-  version: number;
-  name: string;
-  up: string;
-}
-
-export function getMigrations(): Migration[] {
-  const migrations: Migration[] = [];
-  const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".ts"));
-
-  for (const file of files.sort()) {
-    const match = file.match(/^(\d+)_(.+)\.ts$/);
-    if (match) {
-      const version = parseInt(match[1], 10);
-      const name = match[2];
-      const module = require(path.join(MIGRATIONS_DIR, file));
-      migrations.push({ version, name, up: module.migration001 || module[`migration${version}`] });
-    }
-  }
-
-  return migrations;
-}
+const migrations = [
+  { version: 1, sql: migration001 },
+  { version: 2, sql: migration002 }
+];
 
 export function runMigrations(db: Database.Database): void {
-  // Create migrations table if it doesn't exist
+  // Create migrations tracking table
   db.exec(`
-    CREATE TABLE IF NOT EXISTS ${MIGRATIONS_TABLE} (
+    CREATE TABLE IF NOT EXISTS _migrations (
       version INTEGER PRIMARY KEY,
-      name TEXT NOT NULL,
       applied_at INTEGER NOT NULL
     )
   `);
 
-  const migrations = getMigrations();
-  const appliedVersions = db
+  // Get applied migrations
+  const applied = db
     .prepare("SELECT version FROM _migrations ORDER BY version")
     .all() as { version: number }[];
-  const appliedSet = new Set(appliedVersions.map((v) => v.version));
+  const appliedVersions = new Set(applied.map((m) => m.version));
 
+  // Run pending migrations
   for (const migration of migrations) {
-    if (!appliedSet.has(migration.version)) {
-      console.log(`Applying migration ${migration.version}: ${migration.name}`);
-      db.exec(migration.up);
-      db.prepare(
-        "INSERT INTO _migrations (version, name, applied_at) VALUES (?, ?, ?)"
-      ).run(migration.version, migration.name, Date.now());
+    if (!appliedVersions.has(migration.version)) {
+      console.log(`[IRIS] Running migration ${migration.version}`);
+      db.exec(migration.sql);
+      db.prepare("INSERT INTO _migrations (version, applied_at) VALUES (?, ?)").run(
+        migration.version,
+        Date.now()
+      );
     }
   }
-}
-
-export function getDatabasePath(): string {
-  const userDataPath = app.getPath("userData");
-  return path.join(userDataPath, "iris.db");
 }
