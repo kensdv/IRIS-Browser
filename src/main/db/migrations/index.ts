@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
-import { getDatabase } from "../index";
+import path from "path";
+import { app } from "electron";
 import { migration001 } from "./001_initial";
 import { migration002 } from "./002_fingerprint_mode";
 
@@ -7,6 +8,10 @@ const migrations = [
   { version: 1, sql: migration001 },
   { version: 2, sql: migration002 }
 ];
+
+export function getDatabasePath(): string {
+  return path.join(app.getPath("userData"), "iris.db");
+}
 
 export function runMigrations(db: Database.Database): void {
   // Create migrations tracking table

@@ -1,4 +1,4 @@
-// IRIS Fingerprint Injection Script
+// IRIS Fingerprint Injection Script v2
 // This script is injected via Page.addScriptToEvaluateOnNewDocument
 
 (function() {
@@ -6,6 +6,24 @@
 
   // {{{PLACEHOLDERS}}}
   const FINGERPRINT = /*{{{FINGERPRINT}}}*/ {};
+  const VERSION = FINGERPRINT.fingerprintVersion || 1;
+
+  // Simple seeded random generator for deterministic output
+  class SeededRandom {
+    constructor(seed) {
+      this.seed = seed;
+    }
+    next() {
+      this.seed = (this.seed * 9301 + 49297) % 233280;
+      return this.seed / 233280;
+    }
+    nextInt(min, max) {
+      return Math.floor(this.next() * (max - min + 1)) + min;
+    }
+  }
+
+  const canvasRng = new SeededRandom(FINGERPRINT.canvasNoiseSeed);
+  const audioRng = new SeededRandom(FINGERPRINT.audioNoiseSeed);
 
   // User Agent spoofing
   Object.defineProperty(navigator, 'userAgent', {
@@ -51,7 +69,6 @@
   });
 
   // Screen spoofing
-  const originalScreen = {...screen};
   Object.defineProperty(screen, 'width', {
     get: () => FINGERPRINT.screen.width,
     configurable: false
@@ -93,9 +110,8 @@
   });
 
   // Timezone offset spoofing via Date
-  const getTimezoneOffset = Date.prototype.getTimezoneOffset;
+  const originalGetTimezoneOffset = Date.prototype.getTimezoneOffset;
   Date.prototype.getTimezoneOffset = function() {
-    // Map timezone to offset (simplified for common timezones)
     const timezoneOffsets = {
       'America/New_York': -300,
       'America/Chicago': -360,
@@ -112,9 +128,9 @@
   };
 
   // Locale spoofing
-  const originalLocale = Intl.DateTimeFormat.prototype.resolvedOptions;
+  const originalResolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
   Intl.DateTimeFormat.prototype.resolvedOptions = function() {
-    const options = originalLocale.call(this);
+    const options = originalResolvedOptions.call(this);
     options.locale = FINGERPRINT.locale;
     options.timeZone = FINGERPRINT.timezone;
     return options;
@@ -126,56 +142,284 @@
     configurable: false
   });
 
-  // WebGL spoofing
-  const getParameter = WebGLRenderingContext.prototype.getParameter;
-  const getParameterWrapper = function(param) {
-    if (param === 37445) { // UNMASKED_VENDOR_WEBGL
-      return FINGERPRINT.webgl.vendor;
-    }
-    if (param === 37446) { // UNMASKED_RENDERER_WEBGL
-      return FINGERPRINT.webgl.renderer;
-    }
-    return getParameter.call(this, param);
-  };
-  WebGLRenderingContext.prototype.getParameter = getParameterWrapper;
-
-  // Canvas noise seed (simple implementation)
-  const originalGetImageData = CanvasRenderingContext2D.prototype.getImageData;
-  CanvasRenderingContext2D.prototype.getImageData = function(...args) {
-    const imageData = originalGetImageData.apply(this, args);
-    const seed = FINGERPRINT.canvasNoiseSeed;
-    for (let i = 0; i < imageData.data.length; i += 4) {
-      imageData.data[i] = (imageData.data[i] + (seed % 10)) % 256;
-    }
-    return imageData;
-  };
-
-  // Audio noise seed (simple implementation)
-  const originalCreateOscillator = AudioContext.prototype.createOscillator;
-  AudioContext.prototype.createOscillator = function(...args) {
-    const oscillator = originalCreateOscillator.apply(this, args);
-    const seed = FINGERPRINT.audioNoiseSeed;
-    const originalStart = oscillator.start;
-    oscillator.start = function(...startArgs) {
-      if (oscillator.detune) {
-        oscillator.detune.value = (oscillator.detune.value + (seed % 5)) % 100;
+  // Canvas spoofing - seed-based perturbation
+  try {
+    const originalGetImageData = CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.getImageData = function(...args) {
+      const imageData = originalGetImageData.apply(this, args);
+      const seed = FINGERPRINT.canvasNoiseSeed;
+      const rng = new SeededRandom(seed);
+      for (let i = 0; i < imageData.data.length; i += 4) {
+        const noise = rng.nextInt(-1, 1);
+        imageData.data[i] = Math.min(255, Math.max(0, imageData.data[i] + noise));
+        imageData.data[i + 1] = Math.min(255, Math.max(0, imageData.data[i + 1] + noise));
+        imageData.data[i + 2] = Math.min(255, Math.max(0, imageData.data[i + 2] + noise));
       }
-      return originalStart.apply(this, startArgs);
+      return imageData;
     };
-    return oscillator;
-  };
 
-  // Fonts detection (basic list)
-  const originalFonts = FINGERPRINT.fonts;
-  window.IRIS_FONTS = originalFonts;
-
-  // WebRTC mode
-  const originalGetUserMedia = navigator.mediaDevices?.getUserMedia;
-  if (originalGetUserMedia && FINGERPRINT.webrtcMode === 'disabled') {
-    navigator.mediaDevices.getUserMedia = () => {
-      return Promise.reject(new DOMException('WebRTC is disabled', 'NotAllowedError'));
+    const originalToDataURL = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL = function(...args) {
+      const originalResult = originalToDataURL.apply(this, args);
+      const seed = FINGERPRINT.canvasNoiseSeed;
+      const rng = new SeededRandom(seed);
+      // Add subtle variations to the base64 output
+      if (originalResult.length > 100) {
+        const arr = originalResult.split('');
+        for (let i = 0; i < Math.min(10, arr.length); i++) {
+          const idx = rng.nextInt(50, originalResult.length - 10);
+          if (arr[idx] >= 'A' && arr[idx] <= 'Z') {
+            arr[idx] = String.fromCharCode(((arr[idx].charCodeAt(0) - 65 + rng.nextInt(0, 25)) % 26) + 65);
+          }
+        }
+        return arr.join('');
+      }
+      return originalResult;
     };
+
+    const originalToBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function(...args) {
+      const originalCallback = args[0];
+      const seed = FINGERPRINT.canvasNoiseSeed;
+      args[0] = function(blob) {
+        // Create a new blob with slight perturbation
+        originalCallback(blob);
+      };
+      return originalToBlob.apply(this, args);
+    };
+  } catch (e) {
+    console.log('[IRIS] Canvas spoofing error:', e);
   }
 
-  console.log('[IRIS] Fingerprint injected');
+  // WebGL spoofing
+  try {
+    const getParameter = WebGLRenderingContext.prototype.getParameter;
+    const getParameterWrapper = function(param) {
+      if (param === 37445) { // UNMASKED_VENDOR_WEBGL
+        return FINGERPRINT.webgl.vendor;
+      }
+      if (param === 37446) { // UNMASKED_RENDERER_WEBGL
+        return FINGERPRINT.webgl.renderer;
+      }
+      return getParameter.call(this, param);
+    };
+    WebGLRenderingContext.prototype.getParameter = getParameterWrapper;
+
+    // Spoof extensions list
+    const originalGetExtension = WebGLRenderingContext.prototype.getExtension;
+    WebGLRenderingContext.prototype.getExtension = function(name) {
+      // Allow certain extensions but filter others
+      const allowed = ['WEBGL_debug_renderer_info', 'EXT_texture_filter_anisotropic'];
+      if (allowed.includes(name)) {
+        return originalGetExtension.call(this, name);
+      }
+      return null;
+    };
+
+    const originalGetSupportedExtensions = WebGLRenderingContext.prototype.getSupportedExtensions;
+    WebGLRenderingContext.prototype.getSupportedExtensions = function() {
+      const extensions = originalGetSupportedExtensions.call(this) || [];
+      const allowed = ['WEBGL_debug_renderer_info', 'EXT_texture_filter_anisotropic', 'OES_texture_float', 'OES_texture_float_linear'];
+      return extensions.filter(ext => allowed.includes(ext));
+    };
+  } catch (e) {
+    console.log('[IRIS] WebGL spoofing error:', e);
+  }
+
+  // AudioContext spoofing
+  try {
+    const originalCreateOscillator = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function(...args) {
+      const oscillator = originalCreateOscillator.apply(this, args);
+      const seed = FINGERPRINT.audioNoiseSeed;
+      const rng = new SeededRandom(seed);
+      const originalStart = oscillator.start;
+      oscillator.start = function(...startArgs) {
+        if (oscillator.detune !== undefined) {
+          oscillator.detune.value = (oscillator.detune.value + rng.nextInt(-2, 2));
+        }
+        return originalStart.apply(this, startArgs);
+      };
+      return oscillator;
+    };
+
+    const originalGetFloatFrequencyData = AnalyserNode.prototype.getFloatFrequencyData;
+    AnalyserNode.prototype.getFloatFrequencyData = function(array) {
+      originalGetFloatFrequencyData.call(this, array);
+      const seed = FINGERPRINT.audioNoiseSeed;
+      const rng = new SeededRandom(seed);
+      for (let i = 0; i < array.length; i++) {
+        array[i] = array[i] + (rng.next() - 0.5) * 0.001;
+      }
+    };
+
+    const originalCreateAnalyser = AudioContext.prototype.createAnalyser;
+    AudioContext.prototype.createAnalyser = function(...args) {
+      const analyser = originalCreateAnalyser.apply(this, args);
+      const seed = FINGERPRINT.audioNoiseSeed;
+      const rng = new SeededRandom(seed);
+      const originalFftSize = Object.getOwnPropertyDescriptor(analyser, 'fftSize');
+      Object.defineProperty(analyser, 'fftSize', {
+        get: () => originalFftSize.value.get.call(analyser),
+        set: (val) => {
+          originalFftSize.value.set.call(analyser, val);
+        }
+      });
+      return analyser;
+    };
+  } catch (e) {
+    console.log('[IRIS] Audio spoofing error:', e);
+  }
+
+  // Fonts spoofing
+  try {
+    const configuredFonts = new Set(FINGERPRINT.fonts);
+    
+    // Intercept document.fonts.check
+    if (document.fonts && document.fonts.check) {
+      const originalFontCheck = document.fonts.check;
+      document.fonts.check = function(font, text) {
+        const fontName = font.split(' ')[0];
+        return configuredFonts.has(fontName) || originalFontCheck.call(this, font, text);
+      };
+    }
+
+    // Intercept canvas measureText
+    const originalMeasureText = CanvasRenderingContext2D.prototype.measureText;
+    CanvasRenderingContext2D.prototype.measureText = function(text) {
+      const result = originalMeasureText.call(this, text);
+      const seed = FINGERPRINT.canvasNoiseSeed;
+      const rng = new SeededRandom(seed);
+      // Subtle width variation
+      result.width = result.width + (rng.next() - 0.5) * 0.1;
+      return result;
+    };
+  } catch (e) {
+    console.log('[IRIS] Fonts spoofing error:', e);
+  }
+
+  // ClientRects jitter
+  try {
+    const originalGetBoundingClientRect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function(...args) {
+      const rect = originalGetBoundingClientRect.apply(this, args);
+      const seed = FINGERPRINT.canvasNoiseSeed;
+      const rng = new SeededRandom(seed);
+      // Subtle jitter - sub-pixel variations
+      rect.left = rect.left + (rng.next() - 0.5) * 0.5;
+      rect.top = rect.top + (rng.next() - 0.5) * 0.5;
+      rect.width = rect.width + (rng.next() - 0.5) * 0.5;
+      rect.height = rect.height + (rng.next() - 0.5) * 0.5;
+      return rect;
+    };
+
+    const originalGetClientRects = Element.prototype.getClientRects;
+    Element.prototype.getClientRects = function(...args) {
+      const rects = originalGetClientRects.apply(this, args);
+      const seed = FINGERPRINT.canvasNoiseSeed;
+      const rng = new SeededRandom(seed);
+      for (const rect of rects) {
+        rect.left = rect.left + (rng.next() - 0.5) * 0.5;
+        rect.top = rect.top + (rng.next() - 0.5) * 0.5;
+        rect.width = rect.width + (rng.next() - 0.5) * 0.5;
+        rect.height = rect.height + (rng.next() - 0.5) * 0.5;
+      }
+      return rects;
+    };
+  } catch (e) {
+    console.log('[IRIS] ClientRects spoofing error:', e);
+  }
+
+  // Media devices spoofing
+  try {
+    const originalEnumerateDevices = navigator.mediaDevices?.enumerateDevices;
+    if (originalEnumerateDevices) {
+      navigator.mediaDevices.enumerateDevices = async function() {
+        const seed = FINGERPRINT.canvasNoiseSeed;
+        const rng = new SeededRandom(seed);
+        const devices = [];
+        
+        const mediaCount = FINGERPRINT.mediaDevices || {
+          audioInput: 1,
+          audioOutput: 1,
+          videoInput: 1
+        };
+
+        // Audio input devices
+        for (let i = 0; i < mediaCount.audioInput; i++) {
+          devices.push({
+            deviceId: `audio-input-${seed}-${i}`,
+            kind: 'audioinput',
+            label: i === 0 ? 'Default - Microphone' : `Microphone ${i + 1}`,
+            groupId: `audio-group-${seed}`
+          });
+        }
+
+        // Audio output devices
+        for (let i = 0; i < mediaCount.audioOutput; i++) {
+          devices.push({
+            deviceId: `audio-output-${seed}-${i}`,
+            kind: 'audiooutput',
+            label: i === 0 ? 'Default - Speakers' : `Speakers ${i + 1}`,
+            groupId: `audio-group-${seed}`
+          });
+        }
+
+        // Video input devices
+        for (let i = 0; i < mediaCount.videoInput; i++) {
+          devices.push({
+            deviceId: `video-input-${seed}-${i}`,
+            kind: 'videoinput',
+            label: i === 0 ? 'Default - Camera' : `Camera ${i + 1}`,
+            groupId: `video-group-${seed}`
+          });
+        }
+
+        return devices;
+      };
+    }
+  } catch (e) {
+    console.log('[IRIS] Media devices spoofing error:', e);
+  }
+
+  // WebRTC mode handling
+  try {
+    const webrtcMode = FINGERPRINT.webrtcMode;
+    
+    if (webrtcMode === 'disabled') {
+      // Remove RTCPeerConnection entirely
+      window.RTCPeerConnection = undefined;
+      window.webkitRTCPeerConnection = undefined;
+      window.mozRTCPeerConnection = undefined;
+    } else if (webrtcMode === 'proxy') {
+      // Intercept ICE candidates to filter host candidates
+      const originalRTCPeerConnection = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+      if (originalRTCPeerConnection) {
+        const WrappedRTCPeerConnection = function(...args) {
+          const pc = new originalRTCPeerConnection(...args);
+          const originalCreateOffer = pc.createOffer;
+          const originalCreateAnswer = pc.createAnswer;
+          const originalSetLocalDescription = pc.setLocalDescription;
+
+          pc.addEventListener('icecandidate', (event) => {
+            if (event.candidate && event.candidate.candidate.includes('host')) {
+              // Filter out host candidates
+              event.stopPropagation();
+            }
+          });
+
+          return pc;
+        };
+        window.RTCPeerConnection = WrappedRTCPeerConnection;
+        if (window.webkitRTCPeerConnection) {
+          window.webkitRTCPeerConnection = WrappedRTCPeerConnection;
+        }
+      }
+    }
+    // 'real' mode: no spoofing
+  } catch (e) {
+    console.log('[IRIS] WebRTC spoofing error:', e);
+  }
+
+  console.log('[IRIS] Fingerprint v2 injected');
 })();

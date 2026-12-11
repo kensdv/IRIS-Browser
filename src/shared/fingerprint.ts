@@ -1,4 +1,5 @@
 export interface Fingerprint {
+  fingerprintVersion: number;
   userAgent: string;
   platform: string;
   appVersion: string;
@@ -27,6 +28,11 @@ export interface Fingerprint {
   audioNoiseSeed: number;
   fonts: string[];
   webrtcMode: "proxy" | "disabled" | "real";
+  mediaDevices: {
+    audioInput: number;
+    audioOutput: number;
+    videoInput: number;
+  };
 }
 
 export interface FingerprintPreset {

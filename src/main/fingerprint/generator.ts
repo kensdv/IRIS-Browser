@@ -46,7 +46,11 @@ export class FingerprintGenerator {
     const height = [1080, 1440, 900, 768][Math.floor(Math.random() * 4)];
     const pixelRatio = platform === "MacIntel" ? 2 : 1;
 
+    const canvasSeed = Math.floor(Math.random() * 100000);
+    const audioSeed = Math.floor(Math.random() * 100000);
+
     return {
+      fingerprintVersion: 2,
       userAgent: this.generateUserAgent(platform),
       platform,
       appVersion: "5.0 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -71,10 +75,19 @@ export class FingerprintGenerator {
         vendor: platform === "MacIntel" ? "Apple Inc." : "Google Inc.",
         renderer: platform === "MacIntel" ? "Apple GPU" : "ANGLE"
       },
-      canvasNoiseSeed: Math.floor(Math.random() * 100000),
-      audioNoiseSeed: Math.floor(Math.random() * 100000),
-      fonts: ["Arial", "Times New Roman", "Calibri", "Verdana"],
-      webrtcMode: "proxy"
+      canvasNoiseSeed: canvasSeed,
+      audioNoiseSeed: audioSeed,
+      fonts: platform === "MacIntel" 
+        ? ["Arial", "Helvetica", "San Francisco", "Geneva"]
+        : platform === "Linux x86_64"
+        ? ["Ubuntu", "Arial", "DejaVu Sans", "Liberation Sans"]
+        : ["Arial", "Times New Roman", "Calibri", "Verdana"],
+      webrtcMode: "proxy",
+      mediaDevices: {
+        audioInput: Math.floor(Math.random() * 2) + 1,
+        audioOutput: Math.floor(Math.random() * 2) + 1,
+        videoInput: Math.floor(Math.random() * 2) + 1
+      }
     };
   }
 

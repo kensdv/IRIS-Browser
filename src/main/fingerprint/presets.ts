@@ -6,6 +6,7 @@ export const fingerprintPresets: FingerprintPreset[] = [
     name: "Windows 11 + Chrome 131",
     description: "Latest Windows with current Chrome",
     fingerprint: {
+      fingerprintVersion: 2,
       userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       platform: "Win32",
       appVersion: "5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -42,7 +43,12 @@ export const fingerprintPresets: FingerprintPreset[] = [
         "Trebuchet MS",
         "Georgia"
       ],
-      webrtcMode: "proxy"
+      webrtcMode: "proxy",
+      mediaDevices: {
+        audioInput: 2,
+        audioOutput: 2,
+        videoInput: 1
+      }
     }
   },
   {
@@ -50,6 +56,7 @@ export const fingerprintPresets: FingerprintPreset[] = [
     name: "Windows 10 + Chrome 129",
     description: "Windows 10 with Chrome 129",
     fingerprint: {
+      fingerprintVersion: 2,
       userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
       platform: "Win32",
       appVersion: "5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
@@ -84,7 +91,12 @@ export const fingerprintPresets: FingerprintPreset[] = [
         "Segoe UI",
         "Tahoma"
       ],
-      webrtcMode: "proxy"
+      webrtcMode: "proxy",
+      mediaDevices: {
+        audioInput: 1,
+        audioOutput: 1,
+        videoInput: 1
+      }
     }
   },
   {
@@ -92,6 +104,7 @@ export const fingerprintPresets: FingerprintPreset[] = [
     name: "macOS Sonoma + Chrome 131",
     description: "Latest macOS with current Chrome",
     fingerprint: {
+      fingerprintVersion: 2,
       userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       platform: "MacIntel",
       appVersion: "5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -126,7 +139,12 @@ export const fingerprintPresets: FingerprintPreset[] = [
         "Verdana",
         "Courier New"
       ],
-      webrtcMode: "proxy"
+      webrtcMode: "proxy",
+      mediaDevices: {
+        audioInput: 2,
+        audioOutput: 2,
+        videoInput: 1
+      }
     }
   },
   {
@@ -134,6 +152,7 @@ export const fingerprintPresets: FingerprintPreset[] = [
     name: "macOS Ventura + Chrome 128",
     description: "macOS Ventura with Chrome 128",
     fingerprint: {
+      fingerprintVersion: 2,
       userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
       platform: "MacIntel",
       appVersion: "5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
@@ -166,7 +185,12 @@ export const fingerprintPresets: FingerprintPreset[] = [
         "San Francisco",
         "Geneva"
       ],
-      webrtcMode: "proxy"
+      webrtcMode: "proxy",
+      mediaDevices: {
+        audioInput: 1,
+        audioOutput: 1,
+        videoInput: 1
+      }
     }
   },
   {
@@ -174,6 +198,7 @@ export const fingerprintPresets: FingerprintPreset[] = [
     name: "Ubuntu 22.04 + Chrome 130",
     description: "Ubuntu Linux with Chrome 130",
     fingerprint: {
+      fingerprintVersion: 2,
       userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
       platform: "Linux x86_64",
       appVersion: "5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
@@ -207,7 +232,12 @@ export const fingerprintPresets: FingerprintPreset[] = [
         "Liberation Sans",
         "FreeSans"
       ],
-      webrtcMode: "proxy"
+      webrtcMode: "proxy",
+      mediaDevices: {
+        audioInput: 1,
+        audioOutput: 1,
+        videoInput: 1
+      }
     }
   },
   {
@@ -215,6 +245,7 @@ export const fingerprintPresets: FingerprintPreset[] = [
     name: "Android 14 + Chrome 131 (Mobile)",
     description: "Android 14 mobile user agent",
     fingerprint: {
+      fingerprintVersion: 2,
       userAgent: "Mozilla/5.0 (Linux; Android 14; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
       platform: "Linux armv8l",
       appVersion: "5.0 (Linux; Android 14; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
@@ -247,7 +278,12 @@ export const fingerprintPresets: FingerprintPreset[] = [
         "Noto Sans",
         "Droid Sans"
       ],
-      webrtcMode: "proxy"
+      webrtcMode: "proxy",
+      mediaDevices: {
+        audioInput: 1,
+        audioOutput: 1,
+        videoInput: 2
+      }
     }
   }
 ];
