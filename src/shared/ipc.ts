@@ -109,6 +109,10 @@ export interface EgressIPC {
   startPoll: () => Promise<void>;
 }
 
+export interface HealthIPC {
+  calculate: (profileId: string) => Promise<any>;
+}
+
 export interface LogIPC {
   list: (limit?: number) => Promise<ActionLog[]>;
   listByProfile: (profileId: string, limit?: number) => Promise<ActionLog[]>;
@@ -163,6 +167,7 @@ export interface IpcApi {
   bundles: BundlesIPC;
   irisport: IrisportIPC;
   egress: EgressIPC;
+  health: HealthIPC;
   log: LogIPC;
   browser: BrowserIPC;
   api: ApiIPC;

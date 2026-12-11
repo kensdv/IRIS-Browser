@@ -8,6 +8,7 @@ import { CookieParser } from "./cookies";
 import { BundleService } from "./bundles";
 import { IrisportService } from "./irisport";
 import { EgressService } from "./egress";
+import { HealthScoreService } from "./health";
 import type { IpcApi } from "../shared/ipc";
 
 const browserService = new BrowserService();
@@ -19,6 +20,7 @@ const cookieParser = new CookieParser();
 const bundleService = new BundleService();
 const irisportService = IrisportService;
 const egressService = EgressService;
+const healthScoreService = HealthScoreService;
 
 export function runStartupTasks(): void {
   const purged = repositories.profilesRepository.autoPurgeOld(30);
@@ -392,6 +394,41 @@ export function registerIpcHandlers(): void {
       // This would require a sender reference in a real implementation
       console.log("[IRIS] Egress changed:", egress);
     });
+  });
+
+  // Health Score
+  ipcMain.handle("health:calculate", async (_, profileId: string) => {
+    const profile = repositories.profilesRepository.getById(profileId);
+    if (!profile) {
+      throw new Error("Profile not found");
+    }
+
+    let proxy = undefined;
+    if (profile.proxy_id) {
+      proxy = repositories.proxiesRepository.getById(profile.proxy_id);
+    }
+
+    const actualEgress = await egressService.getCurrentEgress(
+      profile.egress_mode === "proxy" ? proxy : undefined
+    );
+    const expectedEgress = profile.expected_geo_json ? JSON.parse(profile.expected_geo_json) : null;
+    const fingerprint = profile.fingerprint_json ? JSON.parse(profile.fingerprint_json) : null;
+    const cookies = repositories.cookiesRepository.list(profileId);
+
+    // For now, assume WebRTC is leak-free - in a real implementation, this would be checked
+    const webRTCLeakFree = true;
+
+    const result = healthScoreService.calculate(
+      profileId,
+      profile.egress_mode || "proxy",
+      actualEgress,
+      expectedEgress,
+      fingerprint,
+      cookies.length,
+      webRTCLeakFree
+    );
+
+    return result;
   });
 
   // Log

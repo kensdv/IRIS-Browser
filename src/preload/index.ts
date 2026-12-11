@@ -89,6 +89,9 @@ const api: IpcApi = {
     checkProfile: (profileId: string) => ipcRenderer.invoke("egress:checkProfile", profileId),
     startPoll: () => ipcRenderer.invoke("egress:startPoll")
   },
+  health: {
+    calculate: (profileId: string) => ipcRenderer.invoke("health:calculate", profileId)
+  },
   log: {
     list: (limit?: number) => ipcRenderer.invoke("log:list", limit),
     listByProfile: (profileId: string, limit?: number) => ipcRenderer.invoke("log:listByProfile", profileId, limit),
