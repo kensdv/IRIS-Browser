@@ -120,6 +120,17 @@ export interface ApiIPC {
   getPort: () => Promise<number>;
   setPort: (port: number) => Promise<void>;
   regenerateToken: () => Promise<string>;
+  isEnabled: () => Promise<boolean>;
+  setEnabled: (enabled: boolean) => Promise<void>;
+}
+
+export interface SettingsIPC {
+  get: () => Promise<any>;
+  set: (settings: any) => Promise<void>;
+  getDataDirectory: () => Promise<string>;
+  clearChromeData: () => Promise<void>;
+  isOnboardingCompleted: () => Promise<boolean>;
+  setOnboardingCompleted: (completed: boolean) => Promise<void>;
 }
 
 export interface IpcApi {
@@ -140,4 +151,5 @@ export interface IpcApi {
   log: LogIPC;
   browser: BrowserIPC;
   api: ApiIPC;
+  settings: SettingsIPC;
 }

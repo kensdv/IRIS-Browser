@@ -308,6 +308,16 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("api:getPort", async () => repositories.settingsRepository.getApiPort());
   ipcMain.handle("api:setPort", async (_, port: number) => repositories.settingsRepository.setApiPort(port));
   ipcMain.handle("api:regenerateToken", async () => repositories.settingsRepository.regenerateApiToken());
+  ipcMain.handle("api:isEnabled", async () => repositories.settingsRepository.isApiEnabled());
+  ipcMain.handle("api:setEnabled", async (_, enabled: boolean) => repositories.settingsRepository.setApiEnabled(enabled));
+
+  // General Settings
+  ipcMain.handle("settings:get", async () => repositories.settingsRepository.get());
+  ipcMain.handle("settings:set", async (_, settings: any) => repositories.settingsRepository.set(settings));
+  ipcMain.handle("settings:getDataDirectory", async () => repositories.settingsRepository.getDataDirectory());
+  ipcMain.handle("settings:clearChromeData", async () => repositories.settingsRepository.clearChromeDataCaches());
+  ipcMain.handle("settings:isOnboardingCompleted", async () => repositories.settingsRepository.isOnboardingCompleted());
+  ipcMain.handle("settings:setOnboardingCompleted", async (_, completed: boolean) => repositories.settingsRepository.setOnboardingCompleted(completed));
 }
 
 export function stopAllBrowsers(): void {

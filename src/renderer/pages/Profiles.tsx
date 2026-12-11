@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { Button, Input, Badge, EmptyState, Table, Checkbox, Select } from "../components/ui";
+import { Button, Input, Badge, EmptyState, Table, Checkbox, Select, TableSkeleton } from "../components/ui";
 import { ProfilePanel } from "../components/profiles/ProfilePanel";
 import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock, CheckCircle, XCircle, AlertCircle, Download, Upload, Lock, Search, Filter } from "lucide-react";
 import type { Profile, Folder, Tag as TagType, Proxy, Fingerprint, FingerprintMode, VerifierReport, ConsistencyIssue, BundleExportOptions, BundleImportResult } from "../../../shared/ipc";
@@ -41,6 +41,7 @@ export function Profiles() {
   const [importPassphrase, setImportPassphrase] = useState("");
   const [importing, setImporting] = useState(false);
   const [draggedProfileId, setDraggedProfileId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
   const searchTimeoutRef = useRef<NodeJS.Timeout>();
 
@@ -49,7 +50,34 @@ export function Profiles() {
     subscribeToStatus();
     loadRunningInstances();
     loadSettings();
-  }, []);
+
+    const handleCreateProfile = () => {
+      setEditingProfile(undefined);
+      setPanelOpen(true);
+    };
+
+    const handleLaunchSelected = () => {
+      if (selectedProfileIds.size === 1) {
+        const profileId = Array.from(selectedProfileIds)[0];
+        handleLaunch(profileId);
+      }
+    };
+
+    const handleCloseDrawer = () => {
+      setDetailProfileId(null);
+      setPanelOpen(false);
+    };
+
+    window.addEventListener("iris:create-profile", handleCreateProfile);
+    window.addEventListener("iris:launch-selected", handleLaunchSelected);
+    window.addEventListener("iris:close-drawer", handleCloseDrawer);
+
+    return () => {
+      window.removeEventListener("iris:create-profile", handleCreateProfile);
+      window.removeEventListener("iris:launch-selected", handleLaunchSelected);
+      window.removeEventListener("iris:close-drawer", handleCloseDrawer);
+    };
+  }, [selectedProfileIds]);
 
   const loadSettings = () => {
     const savedSortBy = localStorage.getItem("profiles_sortBy") as SortBy;
@@ -64,6 +92,7 @@ export function Profiles() {
   };
 
   const loadData = async () => {
+    setIsLoading(true);
     const [profilesData, foldersData, tagsData, proxiesData] = await Promise.all([
       window.iris.profiles.list(),
       window.iris.folders.list(),
@@ -82,6 +111,7 @@ export function Profiles() {
     setFolders(foldersData);
     setTags(tagsData);
     setProxies(proxiesData);
+    setIsLoading(false);
   };
 
   const loadRunningInstances = async () => {
@@ -600,7 +630,10 @@ export function Profiles() {
         </div>
 
         <div className="flex-1 overflow-auto">
-          <Table
+          {isLoading ? (
+            <TableSkeleton rows={5} />
+          ) : (
+            <Table
             columns={[
               { key: "select", label: "" },
               { key: "name", label: "Name" },
@@ -716,6 +749,7 @@ export function Profiles() {
               )
             }))}
           />
+          )}
         </div>
 
         {selectedProfileIds.size > 0 && (

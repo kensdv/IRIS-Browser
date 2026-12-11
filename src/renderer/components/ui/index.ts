@@ -12,3 +12,4 @@ export { Toast } from "./Toast";
 export { Spinner } from "./Spinner";
 export { EmptyState } from "./EmptyState";
 export { Textarea } from "./Textarea";
+export { Skeleton, TableSkeleton } from "./Skeleton";

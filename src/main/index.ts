@@ -9,11 +9,15 @@ let mainWindow: BrowserWindow | null = null;
 let apiServer: ApiServer | null = null;
 
 function createWindow(): void {
+  const settings = settingsRepository.get();
+  const startMinimized = settings.startMinimized === true;
+
   mainWindow = new BrowserWindow({
     width: 1100,
     height: 720,
     frame: false,
     titleBarStyle: "hidden",
+    show: !startMinimized,
     webPreferences: {
       preload: path.join(__dirname, "../preload/index.js"),
       contextIsolation: true,
@@ -29,16 +33,22 @@ function createWindow(): void {
   } else {
     mainWindow.loadFile(path.join(__dirname, "../renderer/index.html"));
   }
+
+  if (startMinimized) {
+    mainWindow.minimize();
+  }
 }
 
 app.whenReady().then(() => {
   runStartupTasks();
   registerIpcHandlers();
   
-  const apiToken = settingsRepository.getOrCreateApiToken();
-  const apiPort = settingsRepository.getApiPort();
-  apiServer = new ApiServer(apiPort, apiToken);
-  apiServer.start();
+  if (settingsRepository.isApiEnabled()) {
+    const apiToken = settingsRepository.getOrCreateApiToken();
+    const apiPort = settingsRepository.getApiPort();
+    apiServer = new ApiServer(apiPort, apiToken);
+    apiServer.start();
+  }
   
   createWindow();
 

@@ -108,7 +108,17 @@ const api: IpcApi = {
     getToken: () => ipcRenderer.invoke("api:getToken"),
     getPort: () => ipcRenderer.invoke("api:getPort"),
     setPort: (port: number) => ipcRenderer.invoke("api:setPort", port),
-    regenerateToken: () => ipcRenderer.invoke("api:regenerateToken")
+    regenerateToken: () => ipcRenderer.invoke("api:regenerateToken"),
+    isEnabled: () => ipcRenderer.invoke("api:isEnabled"),
+    setEnabled: (enabled: boolean) => ipcRenderer.invoke("api:setEnabled", enabled)
+  },
+  settings: {
+    get: () => ipcRenderer.invoke("settings:get"),
+    set: (settings: any) => ipcRenderer.invoke("settings:set", settings),
+    getDataDirectory: () => ipcRenderer.invoke("settings:getDataDirectory"),
+    clearChromeData: () => ipcRenderer.invoke("settings:clearChromeData"),
+    isOnboardingCompleted: () => ipcRenderer.invoke("settings:isOnboardingCompleted"),
+    setOnboardingCompleted: (completed: boolean) => ipcRenderer.invoke("settings:setOnboardingCompleted", completed)
   }
 };
 
