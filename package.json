@@ -85,8 +85,7 @@
           "target": "nsis",
           "arch": ["x64"]
         }
-      ],
-      "icon": "assets/branding/icons/icon-256x256.ico"
+      ]
     },
     "nsis": {
       "oneClick": false,

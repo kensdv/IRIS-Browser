@@ -18,7 +18,6 @@ function createWindow(): void {
     frame: false,
     titleBarStyle: "hidden",
     show: !startMinimized,
-    icon: path.join(__dirname, "../../../assets/branding/icons/icon-256x256.ico"),
     webPreferences: {
       preload: path.join(__dirname, "../../preload/index.js"),
       contextIsolation: true,

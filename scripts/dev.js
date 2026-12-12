@@ -6,11 +6,8 @@ const appPath = path.resolve(__dirname, "..");
 
 const env = { ...process.env, NODE_ENV: "development" };
 
-// Use PowerShell to handle paths with spaces correctly
-const child = spawn("powershell.exe", [
-  "-Command",
-  `& '${electronPath}' '${appPath}'`
-], {
+// Spawn electron with app directory (Electron will read package.json main)
+const child = spawn(electronPath, [appPath], {
   env,
   stdio: "inherit",
   windowsHide: false
