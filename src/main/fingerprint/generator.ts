@@ -23,8 +23,15 @@ export class FingerprintGenerator {
       return this.generateRandom();
     }
 
-    if (mode === "manual" && manualFingerprint) {
+    // Imported profiles (.irisport) use "remote" with the fingerprint stored
+    // in the profile row. Treat it like a manual fingerprint so the imported
+    // machine identity is preserved instead of failing to launch.
+    if ((mode === "manual" || mode === "remote") && manualFingerprint) {
       return JSON.parse(JSON.stringify(manualFingerprint));
+    }
+
+    if (mode === "remote") {
+      return this.generateRandom();
     }
 
     throw new Error("Invalid fingerprint mode");

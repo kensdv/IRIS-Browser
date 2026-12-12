@@ -141,9 +141,9 @@
     return options;
   };
 
-  // Navigator.webdriver removal
+  // Navigator.webdriver: real Chrome reports false when it is not automated.
   Object.defineProperty(navigator, 'webdriver', {
-    get: () => undefined,
+    get: () => false,
     configurable: false
   });
 

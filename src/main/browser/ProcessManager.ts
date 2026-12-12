@@ -136,7 +136,12 @@ export class ProcessManager extends EventEmitter {
       "--mute-audio",
       "--no-first-run",
       "--safebrowsing-disable-auto-update",
-      "--enable-automation"
+      // Do not pass --enable-automation: it shows the "Chrome is being
+      // controlled by automated test software" infobar and sets
+      // navigator.webdriver = true. CDP works without it. Do not add
+      // --disable-blink-features either; Chrome shows an "unsupported
+      // command-line flag" infobar for it.
+      "--disable-infobars"
     ];
 
     if (proxy) {

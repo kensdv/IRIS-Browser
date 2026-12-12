@@ -37,19 +37,37 @@ export class CookieParser {
   }
 
   private parseNetscape(content: string): ImportResult {
-    const lines = content.split("\n").filter(line => line.trim() && !line.startsWith("#"));
+    // Windows exports use CRLF. Splitting on "\n" alone left a trailing \r in
+    // the value, and Chrome rejected every cookie with "Sanitizing cookie
+    // failed". #HttpOnly_ is the Netscape marker for an HttpOnly cookie, not
+    // a comment.
+    const lines = content.split(/\r?\n/);
     const cookies: ParsedCookie[] = [];
     let skipped = 0;
 
-    for (const line of lines) {
+    for (const rawLine of lines) {
+      let line = rawLine;
+      if (!line.trim()) continue;
+
+      let httpOnly = false;
+      if (line.startsWith("#HttpOnly_")) {
+        httpOnly = true;
+        line = line.slice("#HttpOnly_".length);
+      } else if (line.startsWith("#")) {
+        continue;
+      }
+
       const parts = line.split("\t");
       if (parts.length < 7) {
         skipped++;
         continue;
       }
 
-      const [domain, flag, path, secure, expires, name, value] = parts;
-      
+      // Trim only the fixed metadata columns; keep the value byte-for-byte
+      // (minus a stray CR) so signed tokens are not altered.
+      const [domain, , path, secure, expires, name, ...valueParts] = parts;
+      const value = valueParts.join("\t").replace(/\r$/, "");
+
       cookies.push({
         // Keep the leading dot: it marks a domain cookie that must be sent to
         // every subdomain. Stripping it turned logins into host-only cookies.
@@ -58,8 +76,8 @@ export class CookieParser {
         value,
         path: path || "/",
         expires: expires && expires !== "0" ? toMillis(expires) : undefined,
-        httpOnly: flag === "TRUE",
-        secure: secure === "TRUE",
+        httpOnly,
+        secure: secure.toUpperCase() === "TRUE",
         sameSite: "lax"
       });
     }
@@ -148,7 +166,8 @@ export class CookieParser {
     if (!value) return "lax";
     const normalized = String(value).toLowerCase();
     if (normalized === "strict") return "strict";
-    if (normalized === "none") return "none";
+    // EditThisCookie exports SameSite=None as "no_restriction".
+    if (normalized === "none" || normalized === "no_restriction") return "none";
     return "lax";
   }
 

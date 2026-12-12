@@ -42,7 +42,7 @@ export interface FingerprintPreset {
   fingerprint: Fingerprint;
 }
 
-export type FingerprintMode = "preset" | "random" | "manual";
+export type FingerprintMode = "preset" | "random" | "manual" | "remote";
 
 export interface ConsistencyIssue {
   field: string;

@@ -244,6 +244,17 @@ if ($window -ne 0) {
       await client.Runtime.enable();
       await client.Network.enable();
 
+      const commandLine = await client.Browser.getBrowserCommandLine().catch(() => null);
+      const browserArgs = (commandLine && commandLine.arguments) || [];
+      const automationFlag = browserArgs.find(
+        (arg) => arg === "--enable-automation" || arg.startsWith("--disable-blink-features")
+      );
+      if (automationFlag) {
+        fail("no automation banner flags", automationFlag);
+      } else {
+        pass("no automation banner flags", "no --enable-automation / --disable-blink-features");
+      }
+
       if (landingTarget) {
         const landing = await client.Runtime.evaluate({
           expression: `({
@@ -282,6 +293,7 @@ if ($window -ne 0) {
           title: document.title,
           marker: document.documentElement.getAttribute("data-iris-extension"),
           cookie: document.cookie,
+          webdriver: navigator.webdriver,
           href: location.href
         })`,
         returnByValue: true
@@ -296,6 +308,11 @@ if ($window -ne 0) {
         pass("cookie visible to page", page.cookie);
       } else {
         fail("cookie visible to page", page.cookie || "(empty)");
+      }
+      if (page.webdriver === false) {
+        pass("navigator.webdriver hidden", "false");
+      } else {
+        fail("navigator.webdriver hidden", String(page.webdriver));
       }
 
       const allCookies = await client.Network.getAllCookies();

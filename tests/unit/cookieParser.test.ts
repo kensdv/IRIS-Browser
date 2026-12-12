@@ -16,9 +16,27 @@ describe('CookieParser', () => {
     expect(result.cookies[0].name).toBe('session_id');
     expect(result.cookies[0].value).toBe('abc123');
     expect(result.cookies[0].path).toBe('/');
-    expect(result.cookies[0].httpOnly).toBe(true);
+    expect(result.cookies[0].httpOnly).toBe(false);
     expect(result.cookies[0].secure).toBe(true);
     expect(result.format).toBe('Netscape');
+  });
+
+  it('should handle CRLF and #HttpOnly_ Netscape files', async () => {
+    const input = [
+      '# Netscape HTTP Cookie File',
+      '#HttpOnly_.google.com\tTRUE\t/\tTRUE\t1810960807\tSID\tvalue-with-no-cr',
+      '.google.com\tTRUE\t/\tFALSE\t1810960807\tNID\tplain-value'
+    ].join('\r\n');
+
+    const result = await parser.parse(input);
+
+    expect(result.cookies).toHaveLength(2);
+    expect(result.cookies[0].domain).toBe('.google.com');
+    expect(result.cookies[0].name).toBe('SID');
+    expect(result.cookies[0].value).toBe('value-with-no-cr');
+    expect(result.cookies[0].httpOnly).toBe(true);
+    expect(result.cookies[1].value).toBe('plain-value');
+    expect(result.cookies[1].httpOnly).toBe(false);
   });
 
   it('should parse EditThisCookie JSON format', async () => {
@@ -43,6 +61,7 @@ describe('CookieParser', () => {
     expect(result.cookies[0].name).toBe('session_id');
     expect(result.cookies[0].httpOnly).toBe(true);
     expect(result.cookies[0].expires).toBeGreaterThan(Date.now());
+    expect(result.cookies[0].sameSite).toBe('none');
     expect(result.format).toBe('EditThisCookie');
   });
 
