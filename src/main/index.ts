@@ -1,100 +1,34 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow } from "electron";
 import path from "path";
-import { closeDatabase, setUserDataPath } from "./db";
-import { registerIpcHandlers, stopAllBrowsers, runStartupTasks } from "./ipc-handlers";
-import { ApiServer } from "./api/apiServer";
-import { settingsRepository } from "./db/repositories/settings";
+
+console.log("[IRIS] Main process starting...");
 
 let mainWindow: BrowserWindow | null = null;
-let apiServer: ApiServer | null = null;
 
 function createWindow(): void {
-  const settings = settingsRepository.get();
-  const startMinimized = settings.startMinimized === true;
-
+  console.log("[IRIS] Creating window...");
   mainWindow = new BrowserWindow({
     width: 1100,
     height: 720,
-    frame: false,
-    titleBarStyle: "hidden",
-    show: !startMinimized,
+    show: true,
     webPreferences: {
-      preload: path.join(__dirname, "../../preload/index.js"),
+      preload: path.join(__dirname, "../preload/index.js"),
       contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false
-    },
-    backgroundColor: "#1A0820"
+      nodeIntegration: false
+    }
   });
 
-  if (process.env.NODE_ENV === "development") {
-    mainWindow.loadFile(path.join(__dirname, "../../../dist/renderer/index.html"));
-    mainWindow.webContents.openDevTools();
-  } else {
-    mainWindow.loadFile(path.join(__dirname, "../../../dist/renderer/index.html"));
-  }
-
-  if (startMinimized) {
-    mainWindow.minimize();
-  }
+  mainWindow.loadURL("data:text/html,<h1>IRIS Browser - Test</h1>");
+  console.log("[IRIS] Window created");
 }
 
 app.whenReady().then(() => {
-  setUserDataPath(app.getPath("userData"));
-  runStartupTasks();
-  registerIpcHandlers();
-
-  if (settingsRepository.isApiEnabled()) {
-    const apiToken = settingsRepository.getOrCreateApiToken();
-    const apiPort = settingsRepository.getApiPort();
-    apiServer = new ApiServer(apiPort, apiToken);
-    apiServer.start();
-  }
-
+  console.log("[IRIS] App is ready");
   createWindow();
-
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
-  });
 });
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
-    stopAllBrowsers();
-    closeDatabase();
     app.quit();
   }
-});
-
-app.on("before-quit", () => {
-  stopAllBrowsers();
-  if (apiServer) {
-    apiServer.stop();
-  }
-});
-
-ipcMain.handle("get-version", () => app.getVersion());
-
-ipcMain.on("window-minimize", () => {
-  if (mainWindow) mainWindow.minimize();
-});
-
-ipcMain.on("window-maximize", () => {
-  if (mainWindow) {
-    if (mainWindow.isMaximized()) {
-      mainWindow.unmaximize();
-    } else {
-      mainWindow.maximize();
-    }
-  }
-});
-
-ipcMain.on("window-close", () => {
-  if (mainWindow) mainWindow.close();
-});
-
-ipcMain.handle("window-is-maximized", () => {
-  return mainWindow?.isMaximized() ?? false;
 });
