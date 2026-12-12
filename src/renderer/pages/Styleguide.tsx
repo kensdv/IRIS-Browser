@@ -47,9 +47,12 @@ export function Styleguide() {
       <div className="max-w-4xl mx-auto">
         <div className="flex items-center justify-between mb-8">
           <h1 className="text-2xl font-medium text-iris-text">IRIS Design System</h1>
-          <span className="rounded-md border border-iris-border bg-iris-bg-raised px-3 py-1.5 text-xs text-iris-text-dim">
-            Dark workspace
-          </span>
+          <Button
+            variant="secondary"
+            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+          >
+            Switch to {theme === "light" ? "dark" : "light"} theme
+          </Button>
         </div>
 
         {/* Buttons */}

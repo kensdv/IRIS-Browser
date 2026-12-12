@@ -12,6 +12,8 @@ import {
   Info,
   KeyRound,
   Keyboard,
+  LayoutGrid,
+  Moon,
   Palette,
   Pencil,
   Pin,
@@ -20,6 +22,7 @@ import {
   RotateCcw,
   Settings2,
   Shield,
+  Sun,
   Tag as TagIcon,
   Trash2,
   User
@@ -31,10 +34,12 @@ import {
   Input,
   Modal,
   PageHeader,
+  SegmentedControl,
   Select,
   Toggle
 } from "../components/ui";
 import { Logo } from "../components/brand";
+import { useTheme, type Theme } from "../components/ThemeProvider";
 import { cn } from "../lib/utils";
 import { ApiTokensSection } from "../components/settings/ApiTokensSection";
 import {
@@ -115,8 +120,24 @@ function writeLocalSetting(key: string, value: unknown) {
   }
 }
 
-function applyTheme() {
-  document.documentElement.dataset.theme = "dark";
+const THEME_OPTIONS: { value: Theme; label: string; icon: React.ReactNode }[] = [
+  { value: "light", label: "Light", icon: <Sun className="h-3.5 w-3.5" /> },
+  { value: "dark", label: "Dark", icon: <Moon className="h-3.5 w-3.5" /> },
+  { value: "system", label: "System", icon: <LayoutGrid className="h-3.5 w-3.5" /> }
+];
+
+function resolveTheme(mode: Theme): "light" | "dark" {
+  if (mode !== "system") return mode;
+  const prefersDark =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches;
+  return prefersDark ? "dark" : "light";
+}
+
+function applyTheme(mode: Theme) {
+  const resolved = resolveTheme(mode);
+  document.documentElement.dataset.theme = resolved;
+  document.documentElement.style.colorScheme = resolved;
 }
 
 function formatBytes(bytes: number | null): string {
@@ -197,6 +218,7 @@ interface ListModalState {
 }
 
 export function Settings() {
+  const { theme, setTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<SettingsTab>("account");
   const [settings, setSettings] = useState<Record<string, any>>(() => readLocalSettings());
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -238,6 +260,9 @@ export function Settings() {
 
     const merged = { ...readLocalSettings(), ...(settingsData || {}) };
     setSettings(merged);
+    if (merged.theme === "light" || merged.theme === "dark" || merged.theme === "system") {
+      setTheme(merged.theme);
+    }
     setWorkspaceEmail(String(merged.workspaceEmail ?? ""));
     setWorkspaceLabel(String(merged.workspaceLabel ?? ""));
     setDataDirectory(dataDir);
@@ -269,10 +294,6 @@ export function Settings() {
 
   useEffect(() => {
     loadData();
-  }, []);
-
-  useEffect(() => {
-    applyTheme();
   }, []);
 
   useEffect(() => {
@@ -561,7 +582,22 @@ export function Settings() {
             {/* ---------------------------- Appearance ---------------------------- */}
             {activeTab === "appearance" && (
               <>
-                <SettingsSection title="Workspace" description="The IRIS dark palette is used everywhere.">
+                <SettingsSection title="Theme" description="Light, dark or follow the system. Light is easier on bright rooms and low vision.">
+                  <SettingsRow title="Appearance" description="Applies across the whole workspace immediately.">
+                    <SegmentedControl
+                      value={theme}
+                      options={THEME_OPTIONS}
+                      onChange={(value) => {
+                        const next = value as Theme;
+                        setTheme(next);
+                        updateSetting("theme", next);
+                      }}
+                      ariaLabel="Theme"
+                    />
+                  </SettingsRow>
+                </SettingsSection>
+
+                <SettingsSection title="Workspace" description="Preview of the current palette.">
                   <div className="grid grid-cols-3 gap-2">
                     {[
                       { label: "Surface", className: "bg-iris-bg-base border-iris-border" },
@@ -1120,11 +1156,15 @@ export function Settings() {
   );
 }
 
-// Apply the persisted density before the first paint. The theme is always dark.
+// Apply the persisted theme and density before the first paint.
 if (typeof window !== "undefined") {
   window.setTimeout(() => {
     const local = readLocalSettings();
-    applyTheme();
+    const stored =
+      local.theme === "light" || local.theme === "dark" || local.theme === "system"
+        ? (local.theme as Theme)
+        : "dark";
+    applyTheme(stored);
     document.documentElement.dataset.density = local.compactDensity
       ? "compact"
       : "comfortable";

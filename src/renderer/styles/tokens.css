@@ -71,3 +71,53 @@
   --iris-radius-lg: 10px;
   --iris-radius-pill: 999px;
 }
+
+/* Light / white workspace. Every token is overridden so no surface keeps a
+   dark value; text colours are darkened for high contrast and readability. */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --iris-bg-deep: #F3F6FB;
+  --iris-bg-base: #FFFFFF;
+  --iris-bg-raised: #F8FAFC;
+  --iris-bg-hover: #EEF2F7;
+  --iris-bg-inset: #F1F5F9;
+  --iris-bg-subtle: #F6F8FB;
+
+  --iris-gradient-1: linear-gradient(180deg, #FFFFFF 0%, #F5F8FC 100%);
+  --iris-gradient-2: linear-gradient(135deg, #FFFFFF 0%, #EEF3FA 100%);
+  --iris-gradient-subtle: radial-gradient(ellipse at top right, rgba(37, 99, 235, 0.10) 0%, transparent 55%);
+  --iris-gradient-accent: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%);
+
+  --iris-border: #D8E0EA;
+  --iris-border-light: #E4EAF1;
+  --iris-border-strong: #B9C4D2;
+
+  --iris-accent: #2563EB;
+  --iris-accent-hi: #1D4ED8;
+  --iris-accent-soft: rgba(37, 99, 235, 0.10);
+  --iris-accent-glow: rgba(37, 99, 235, 0.18);
+
+  --iris-gold: #A16207;
+  --iris-gold-soft: rgba(161, 98, 7, 0.10);
+  --iris-gold-glow: rgba(161, 98, 7, 0.15);
+
+  --iris-text: #101828;
+  --iris-text-dim: #475467;
+  --iris-text-muted: #667085;
+
+  --iris-success: #067647;
+  --iris-success-soft: rgba(6, 118, 71, 0.10);
+  --iris-warn: #B54708;
+  --iris-warn-soft: rgba(181, 71, 8, 0.10);
+  --iris-danger: #B42318;
+  --iris-danger-soft: rgba(180, 35, 24, 0.10);
+  --iris-info: #175CD3;
+  --iris-info-soft: rgba(23, 92, 211, 0.10);
+
+  --iris-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
+  --iris-shadow-card: 0 1px 3px rgba(16, 24, 40, 0.08);
+  --iris-shadow-card-hover: 0 4px 12px rgba(16, 24, 40, 0.10);
+  --iris-shadow-pop: 0 16px 40px rgba(16, 24, 40, 0.14);
+  --iris-shadow-glow: 0 0 0 1px rgba(6, 118, 71, 0.30), 0 0 18px rgba(6, 118, 71, 0.12);
+}
