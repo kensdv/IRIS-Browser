@@ -37,7 +37,7 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        "flex flex-col bg-iris-bg-base border-r border-iris-border transition-all duration-300 ease-in-out",
+        "flex flex-col glass border-r border-iris-border-light transition-all duration-300 ease-in-out",
         collapsed ? "w-16" : "w-60"
       )}
     >
@@ -51,13 +51,13 @@ export function Sidebar() {
               cn(
                 "flex items-center gap-3 px-3 py-2 mx-2 my-1 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold",
                 isActive
-                  ? "bg-iris-accent text-iris-text relative"
-                  : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
+                  ? "bg-iris-accent/50 text-iris-text relative glow-accent"
+                  : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover/50"
               )
             }
           >
             {isActive && (
-              <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-6 bg-iris-gold rounded-r" />
+              <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-6 bg-iris-gold rounded-r glow-gold" />
             )}
             <div className="flex-shrink-0">{item.icon}</div>
             {!collapsed && <span className="text-sm font-medium">{item.label}</span>}
@@ -66,7 +66,7 @@ export function Sidebar() {
       </nav>
 
       {/* Footer */}
-      <div className="p-3 border-t border-iris-border">
+      <div className="p-3 border-t border-iris-border-light">
         {!collapsed && (
           <div className="mb-3">
             <div className="flex items-center justify-between mb-2">
@@ -77,7 +77,7 @@ export function Sidebar() {
         )}
         <button
           onClick={toggleCollapse}
-          className="w-full flex items-center justify-center p-2 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold"
+          className="w-full flex items-center justify-center p-2 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover/50 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold"
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
           {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}

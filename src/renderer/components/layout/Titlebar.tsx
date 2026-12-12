@@ -13,15 +13,15 @@ export function Titlebar() {
   const handleClose = () => window.iris.window.close();
 
   return (
-    <div className="h-8 flex items-center justify-between px-2 bg-iris-bg-raised border-b border-iris-gold select-none">
+    <div className="h-8 flex items-center justify-between px-2 bg-iris-bg-raised/80 backdrop-blur border-b border-iris-border-light select-none">
       {/* Draggable region */}
       <div className="flex-1 flex items-center gap-2 h-full app-region-drag">
         <img
-          src="/assets/branding/iris-logo-icon.svg"
+          src="/assets/branding/iris-logo-mono.svg"
           alt="IRIS"
           className="w-5 h-5"
         />
-        <span className="text-xs font-light tracking-widest text-iris-text">IRIS</span>
+        <span className="text-xs font-semibold tracking-widest text-iris-text">IRIS</span>
       </div>
 
       {/* Window controls */}

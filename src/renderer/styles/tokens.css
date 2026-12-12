@@ -1,29 +1,38 @@
-/* IRIS Design Tokens - Burgundy Theme */
+/* IRIS Design Tokens - Dark Purple/Burgundy Theme */
 :root {
-  /* Backgrounds */
-  --iris-bg-deep: #2A0A12;
-  --iris-bg-base: #3A1019;
-  --iris-bg-raised: #4A0E1A;
-  --iris-bg-hover: #5C1524;
+  /* Backgrounds - Dark purple/burgundy gradient palette */
+  --iris-bg-deep: #1A0820;
+  --iris-bg-base: #241030;
+  --iris-bg-raised: #2E1840;
+  --iris-bg-hover: #382050;
+
+  /* Gradients */
+  --iris-gradient-1: linear-gradient(135deg, #1A0820 0%, #3D1440 50%, #4A0E1A 100%);
+  --iris-gradient-2: linear-gradient(45deg, #2E1840 0%, #4A0E1A 100%);
+  --iris-gradient-subtle: radial-gradient(ellipse at top right, #3D1440 0%, transparent 50%);
 
   /* Borders */
-  --iris-border: #6B1F2A;
+  --iris-border: #4A2A50;
+  --iris-border-light: #5A3A60;
 
-  /* Accents */
-  --iris-accent: #8B2E3E;
-  --iris-accent-hi: #A83A4C;
+  /* Accents - Purple/burgundy */
+  --iris-accent: #7B3A8B;
+  --iris-accent-hi: #9B4AAB;
+  --iris-accent-glow: rgba(123, 58, 139, 0.3);
 
-  /* Gold */
+  /* Gold - Kept for contrast */
   --iris-gold: #D4AF37;
+  --iris-gold-glow: rgba(212, 175, 55, 0.2);
 
   /* Text */
-  --iris-text: #F5F5F5;
-  --iris-text-dim: #B9A8AD;
+  --iris-text: #F0E8F5;
+  --iris-text-dim: #A890B0;
+  --iris-text-muted: #7A6080;
 
   /* Semantic */
-  --iris-success: #3FA97A;
-  --iris-warn: #E0A030;
-  --iris-danger: #C0392B;
+  --iris-success: #4FA97A;
+  --iris-warn: #E0B030;
+  --iris-danger: #D0393B;
 
   /* Typography scale */
   --iris-text-xs: 12px;
@@ -42,13 +51,13 @@
 
 /* Light theme stub */
 [data-theme="light"] {
-  --iris-bg-deep: #F8F6F5;
-  --iris-bg-base: #FFFFFF;
-  --iris-bg-raised: #F0EDEC;
-  --iris-bg-hover: #E8E2DE;
-  --iris-border: #D0C8C2;
-  --iris-accent: #8B2E3E;
-  --iris-accent-hi: #A83A4C;
+  --iris-bg-deep: #F0E8F5;
+  --iris-bg-base: #FAF5FF;
+  --iris-bg-raised: #F0E0F5;
+  --iris-bg-hover: #E8D0F0;
+  --iris-border: #C0B0D0;
+  --iris-accent: #7B3A8B;
+  --iris-accent-hi: #9B4AAB;
   --iris-gold: #B8941F;
   --iris-text: #1A1412;
   --iris-text-dim: #6B615E;

@@ -5,11 +5,12 @@
   "main": "dist/main/main/index.js",
   "scripts": {
     "dev": "npm run build:renderer && npm run build:main && npm run build:preload && node scripts/dev.js",
-    "build": "npm run build:renderer && node build/copy-assets.js && npm run build:main && npm run build:preload",
+    "build": "npm run build:icons && npm run build:installer-assets && npm run build:renderer && node build/copy-assets.js && npm run build:main && npm run build:preload",
     "build:renderer": "vite build",
     "build:main": "tsc -p tsconfig.main.json",
     "build:preload": "tsc -p tsconfig.preload.json",
     "build:icons": "node build/generate-icons.js",
+    "build:installer-assets": "node build/generate-installer-assets.js && node build/generate-ico.js",
     "package": "npm run build && electron-builder",
     "lint": "eslint src --ext .ts,.tsx",
     "format": "prettier --write \"src/**/*.{ts,tsx}\"",
@@ -79,13 +80,27 @@
       "assets/**/*"
     ],
     "win": {
-      "target": "nsis"
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/branding/icons/icon-256x256.ico"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": true,
-      "allowToChangeInstallationDirectory": false,
-      "deleteAppDataOnUninstall": false
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "IRIS Browser",
+      "installerHeader": "assets/installer/installer-header.bmp",
+      "installerSidebar": "assets/installer/installer-sidebar.bmp",
+      "installerIcon": "assets/branding/icons/icon-256x256.ico",
+      "uninstallerIcon": "assets/branding/icons/icon-256x256.ico",
+      "runAfterFinish": true
     }
   }
 }

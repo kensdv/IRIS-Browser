@@ -22,7 +22,7 @@ export function Layout({
   className
 }: LayoutProps) {
   return (
-    <div className="h-screen w-screen flex flex-col bg-iris-bg-deep text-iris-text overflow-hidden">
+    <div className="h-screen w-screen flex flex-col text-iris-text overflow-hidden">
       <Titlebar />
       <div className="flex-1 flex overflow-hidden">
         <Sidebar />
