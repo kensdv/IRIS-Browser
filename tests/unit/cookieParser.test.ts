@@ -12,7 +12,7 @@ describe('CookieParser', () => {
     const result = await parser.parse(input);
     
     expect(result.cookies).toHaveLength(2);
-    expect(result.cookies[0].domain).toBe('example.com');
+    expect(result.cookies[0].domain).toBe('.example.com');
     expect(result.cookies[0].name).toBe('session_id');
     expect(result.cookies[0].value).toBe('abc123');
     expect(result.cookies[0].path).toBe('/');
@@ -39,9 +39,10 @@ describe('CookieParser', () => {
     const result = await parser.parse(input);
     
     expect(result.cookies).toHaveLength(1);
-    expect(result.cookies[0].domain).toBe('example.com');
+    expect(result.cookies[0].domain).toBe('.example.com');
     expect(result.cookies[0].name).toBe('session_id');
     expect(result.cookies[0].httpOnly).toBe(true);
+    expect(result.cookies[0].expires).toBeGreaterThan(Date.now());
     expect(result.format).toBe('EditThisCookie');
   });
 
@@ -65,8 +66,9 @@ describe('CookieParser', () => {
     const result = await parser.parse(input);
     
     expect(result.cookies).toHaveLength(1);
-    expect(result.cookies[0].domain).toBe('example.com');
+    expect(result.cookies[0].domain).toBe('.example.com');
     expect(result.cookies[0].name).toBe('session_id');
+    expect(result.cookies[0].expires).toBeGreaterThan(Date.now());
     expect(result.format).toBe('Playwright');
   });
 

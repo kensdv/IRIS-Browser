@@ -7,7 +7,10 @@ import fs from "fs";
 import { FingerprintInjector } from "../fingerprint";
 import { ProxyService } from "../proxy";
 import { CookieService } from "../cookies";
-import { cookiesRepository } from "../db/repositories";
+import { cookiesRepository, extensionsRepository, profilesRepository } from "../db/repositories";
+import { prepareExtensions } from "../extensions";
+import { getLandingPageUrl } from "./LandingPage";
+import { setProfileWindowIcon } from "./WindowIcon";
 import type { Proxy } from "@shared/proxy";
 
 export interface RunningInstance {
@@ -94,7 +97,8 @@ export class ProcessManager extends EventEmitter {
     binaryPath: string,
     startUrl?: string,
     injectionScript?: string,
-    proxy?: Proxy
+    proxy?: Proxy,
+    iconPath?: string
   ): RunningInstance {
     if (this.instances.has(profileId)) {
       throw new Error(`Profile ${profileId} is already running`);
@@ -103,6 +107,12 @@ export class ProcessManager extends EventEmitter {
     this.ensureUserDataDir(profileId);
     const userDataDir = this.getUserDataDir(profileId);
     const port = this.getNextPort();
+
+    // Start on a blank page, apply cookies/extensions/fingerprint, then
+    // navigate. Starting at the real URL raced all of that setup.
+    const requestedUrl = startUrl && startUrl !== "about:blank" && startUrl !== "chrome://newtab/"
+      ? startUrl
+      : undefined;
 
     const args = [
       `--user-data-dir=${userDataDir}`,
@@ -116,8 +126,8 @@ export class ProcessManager extends EventEmitter {
       "--disable-breakpad",
       "--disable-component-extensions-with-background-pages",
       "--disable-dev-shm-usage",
-      "--disable-extensions",
       "--disable-features=site-per-process",
+      "--enable-unsafe-extension-debugging",
       "--disable-gpu",
       "--disable-sync",
       "--disable-translate",
@@ -134,11 +144,7 @@ export class ProcessManager extends EventEmitter {
       args.push(`--proxy-server=${proxyFlag}`);
     }
 
-    if (startUrl) {
-      args.push(startUrl);
-    } else {
-      args.push("about:blank");
-    }
+    args.push("about:blank");
 
     const childProcess = spawn(binaryPath, args, {
       detached: true,
@@ -159,12 +165,31 @@ export class ProcessManager extends EventEmitter {
 
     this.instances.set(profileId, instance);
 
+    if (iconPath) {
+      setProfileWindowIcon(userDataDir, iconPath);
+    }
+
     childProcess.on("spawn", async () => {
       // Wait until the CDP endpoint is actually accepting connections before
       // injecting. Injecting on 'spawn' is too early and silently fails.
       const cdpReady = await this.waitForCdp(port, 10000);
       if (!cdpReady) {
         console.warn(`[IRIS] CDP endpoint for ${profileId} not ready after 10s; continuing`);
+      }
+
+      const profile = profilesRepository.getById(profileId);
+      let targetUrl = requestedUrl;
+      if (!targetUrl && profile) {
+        try {
+          targetUrl = await getLandingPageUrl({
+            id: profile.id,
+            name: profile.name,
+            icon: profile.icon,
+            source_os: profile.source_os
+          });
+        } catch (error) {
+          console.warn(`[IRIS] Could not build the landing page for ${profileId}:`, (error as Error).message);
+        }
       }
 
       try {
@@ -186,20 +211,54 @@ export class ProcessManager extends EventEmitter {
           }
         }
 
-        // Apply cookies via CDP
+        // Apply cookies before the first navigation so the start page sees
+        // them. Imported cookies used to be set after the page had loaded.
         try {
           const cookies = cookiesRepository.list(profileId);
           if (cookies.length > 0) {
-            const result = await this.cookieService.applyCookiesViaCDP(port, cookies, 50);
-            console.log(`[IRIS] Applied ${result.success} cookies for ${profileId}, ${result.failed} failed`);
+            const result = await this.cookieService.applyCookiesViaCDP(
+              port,
+              cookies,
+              50,
+              targetUrl
+            );
+            console.log(
+              `[IRIS] Applied ${result.success} cookies for ${profileId}, ${result.failed} failed`
+            );
+            if (result.failed > 0) {
+              console.warn(
+                `[IRIS] Cookies rejected by Chrome for ${profileId}:`,
+                result.failedCookies.slice(0, 10)
+              );
+            }
           }
         } catch (error) {
           console.error(`[IRIS] Cookie injection failed for ${profileId}:`, error);
         }
 
+        // Load the profile's assigned extensions before the first page load.
+        try {
+          const assignments = extensionsRepository
+            .assignmentsForProfile(profileId)
+            .filter((assignment) => assignment.enabled === 1);
+          const extensions = assignments
+            .map((assignment) => extensionsRepository.getById(assignment.extension_id))
+            .filter((extension): extension is NonNullable<typeof extension> => Boolean(extension));
+          if (extensions.length > 0) {
+            const paths = await prepareExtensions(extensions);
+            if (paths.length > 0) {
+              const loaded = await this.loadExtensionsViaCdp(port, paths);
+              console.log(
+                `[IRIS] Loaded ${loaded} of ${paths.length} extensions for ${profileId}`
+              );
+            }
+          }
+        } catch (error) {
+          console.error(`[IRIS] Extension loading failed for ${profileId}:`, error);
+        }
+
         // Apply localStorage if present (from remote import)
         try {
-          const profile = (await import("../db/repositories")).profilesRepository.getById(profileId);
           if (profile && profile.note) {
             const localStorageMatch = profile.note.match(/LocalStorage: (\[.*\])/s);
             if (localStorageMatch) {
@@ -214,6 +273,11 @@ export class ProcessManager extends EventEmitter {
           }
         } catch (error) {
           console.error(`[IRIS] localStorage setup failed for ${profileId}:`, error);
+        }
+
+        if (targetUrl) {
+          await this.navigateViaCdp(port, targetUrl);
+          console.log(`[IRIS] Navigated ${profileId} to ${targetUrl}`);
         }
       } catch (error) {
         console.error(`[IRIS] Error during launch setup for ${profileId}:`, error);
@@ -293,6 +357,82 @@ export class ProcessManager extends EventEmitter {
 
       attempt();
     });
+  }
+
+  private getJson(port: number, requestPath: string): Promise<any> {
+    return new Promise((resolve, reject) => {
+      const request = http.get(
+        { host: "127.0.0.1", port, path: requestPath, timeout: 3000 },
+        (response) => {
+          let body = "";
+          response.on("data", (chunk) => (body += chunk));
+          response.on("end", () => {
+            try {
+              resolve(JSON.parse(body));
+            } catch (error) {
+              reject(error);
+            }
+          });
+        }
+      );
+      request.on("error", reject);
+      request.on("timeout", () => request.destroy(new Error("CDP request timed out")));
+    });
+  }
+
+  /**
+   * Chrome 137+ ignores --load-extension in branded builds. The DevTools
+   * Extensions domain loads an unpacked extension reliably when the browser
+   * runs with --enable-unsafe-extension-debugging.
+   */
+  private async loadExtensionsViaCdp(port: number, paths: string[]): Promise<number> {
+    const CDP = require("chrome-remote-interface");
+    const version = await this.getJson(port, "/json/version");
+    if (!version.webSocketDebuggerUrl) {
+      throw new Error("Browser CDP endpoint is not available");
+    }
+    const browser = await CDP({ target: version.webSocketDebuggerUrl });
+    let loaded = 0;
+    try {
+      if (!browser.Extensions || typeof browser.Extensions.loadUnpacked !== "function") {
+        throw new Error("The Extensions DevTools domain is not available");
+      }
+      for (const extensionPath of paths) {
+        try {
+          const result = await browser.Extensions.loadUnpacked({ path: extensionPath });
+          if (result && result.id) {
+            loaded++;
+            console.log(`[IRIS] Extension loaded: ${result.id} (${extensionPath})`);
+          }
+        } catch (error) {
+          console.error(
+            `[IRIS] Could not load extension at ${extensionPath}:`,
+            (error as Error).message
+          );
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+    return loaded;
+  }
+
+  private async navigateViaCdp(port: number, url: string): Promise<void> {
+    const CDP = require("chrome-remote-interface");
+    const targets = await this.getJson(port, "/json/list");
+    const page =
+      targets.find((target: any) => target.type === "page" && target.url === "about:blank") ||
+      targets.find((target: any) => target.type === "page");
+    if (!page) {
+      throw new Error("No page target available for navigation");
+    }
+    const client = await CDP({ port, target: page.id });
+    try {
+      await client.Page.enable();
+      await client.Page.navigate({ url });
+    } finally {
+      await client.close();
+    }
   }
 
   private async setupProxyAuth(port: number, proxy: Proxy): Promise<void> {

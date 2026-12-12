@@ -1,7 +1,7 @@
 import { EventEmitter } from "events";
 import { ProcessManager, RunningInstance, InstanceStatusEvent } from "./ProcessManager";
 import { BinarySelector } from "./BinarySelector";
-import { getBrandedBrowserBinary } from "./ProfileBranding";
+import { getBrandedBrowserBinary, getProfileIconPath } from "./ProfileBranding";
 import { FingerprintGenerator } from "../fingerprint";
 import { profilesRepository } from "../db/repositories";
 import type { Fingerprint, FingerprintMode } from "@shared/fingerprint";
@@ -33,13 +33,19 @@ export class BrowserService extends EventEmitter {
     proxy?: Proxy
   ): Promise<RunningInstance> {
     let binaryPath = this.binarySelector.resolve();
+    const profile = profilesRepository.getById(profileId);
 
     // Give the launched window IRIS branding with a per-profile tag instead of
     // the stock Chrome icon. Falls back to the original binary on any error.
+    let iconPath: string | undefined;
     try {
-      const profile = profilesRepository.getById(profileId);
       if (profile) {
         binaryPath = await getBrandedBrowserBinary(binaryPath, {
+          id: profile.id,
+          name: profile.name,
+          icon: profile.icon
+        });
+        iconPath = await getProfileIconPath({
           id: profile.id,
           name: profile.name,
           icon: profile.icon
@@ -59,7 +65,14 @@ export class BrowserService extends EventEmitter {
     // Generate injection script
     const injectionScript = this.fingerprintGenerator.generateInjectionScript(fingerprint);
 
-    return this.processManager.launch(profileId, binaryPath, startUrl, injectionScript, proxy);
+    return this.processManager.launch(
+      profileId,
+      binaryPath,
+      startUrl,
+      injectionScript,
+      proxy,
+      iconPath
+    );
   }
 
   stop(profileId: string): boolean {

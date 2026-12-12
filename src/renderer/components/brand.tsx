@@ -2,7 +2,7 @@ import React from "react";
 import { cn } from "../lib/utils";
 
 /** Vite serves the `assets` folder as publicDir, so branding lives at /branding. */
-export const LOGO_SRC = "branding/iris-logo-mono.svg";
+export const LOGO_SRC = "branding/iris-logo-icon.svg";
 
 interface LogoProps {
   size?: number;

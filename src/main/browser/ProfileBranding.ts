@@ -75,7 +75,7 @@ function escapeXml(value: string): string {
 }
 
 /** Build the SVG for one profile tag (emoji, or the profile initial). */
-function buildIconSvg(profile: BrandingProfile): string {
+export function buildIconSvg(profile: BrandingProfile): string {
   const logo = readLogoInner();
   const color = badgeColor(profile);
   const raw = (profile.icon || "").trim();
@@ -115,9 +115,9 @@ function packIco(images: { width: number; height: number; data: Buffer }[]): Buf
   return Buffer.concat([header, entries, ...images.map((image) => image.data)]);
 }
 
-async function buildIco(profile: BrandingProfile, target: string): Promise<void> {
+async function buildIcoFromSvg(svgText: string, target: string): Promise<void> {
   const sharp = require("sharp");
-  const svg = Buffer.from(buildIconSvg(profile));
+  const svg = Buffer.from(svgText);
   const images: { width: number; height: number; data: Buffer }[] = [];
   for (const size of ICON_SIZES) {
     images.push({
@@ -127,6 +127,101 @@ async function buildIco(profile: BrandingProfile, target: string): Promise<void>
     });
   }
   fs.writeFileSync(target, packIco(images));
+}
+
+async function buildIco(profile: BrandingProfile, target: string): Promise<void> {
+  await buildIcoFromSvg(buildIconSvg(profile), target);
+}
+
+/** The plain IRIS mark, without a profile badge. */
+function buildGenericIconSvg(): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+    <g transform="scale(4)">${readLogoInner()}</g>
+  </svg>`;
+}
+
+function findChromeDll(sourceDir: string): string | undefined {
+  const candidates = [path.join(sourceDir, "chrome.dll")];
+  try {
+    for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+      if (entry.isDirectory() && /^\d+\.\d+/.test(entry.name)) {
+        candidates.push(path.join(sourceDir, entry.name, "chrome.dll"));
+      }
+    }
+  } catch {
+    // Fall through to the candidates already collected.
+  }
+  return candidates.find((candidate) => fs.existsSync(candidate));
+}
+
+function patchDllResources(dllPath: string, icoPath: string): void {
+  const ResEdit = require("resedit");
+  const original = fs.readFileSync(dllPath);
+  const executable = ResEdit.NtExecutable.from(original, { ignoreCert: true });
+  const resources = ResEdit.NtExecutableResource.from(executable);
+
+  const iconFile = ResEdit.Data.IconFile.from(fs.readFileSync(icoPath));
+  const iconData = iconFile.icons.map((icon: { data: Buffer }) => icon.data);
+  for (const group of resources.entries.filter((entry: { type: number }) => entry.type === 14)) {
+    ResEdit.Resource.IconGroupEntry.replaceIconsForResource(
+      resources.entries,
+      group.id,
+      group.lang,
+      iconData
+    );
+  }
+
+  try {
+    const versionInfos = ResEdit.Resource.VersionInfo.fromEntries(resources.entries);
+    if (versionInfos.length > 0) {
+      const info = versionInfos[0];
+      info.setStringValues(
+        { lang: 1033, codepage: 1200 },
+        {
+          ProductName: "IRIS Browser",
+          FileDescription: "IRIS Browser",
+          CompanyName: "IRIS",
+          CompanyShortName: "IRIS",
+          ProductShortName: "IRIS Browser"
+        }
+      );
+      info.outputToResourceEntries(resources.entries);
+    }
+  } catch {
+    // Version info is cosmetic; the icon still changes the window class icon.
+  }
+
+  resources.outputResource(executable);
+  const temp = `${dllPath}.iris-tmp`;
+  fs.writeFileSync(temp, Buffer.from(executable.generate()));
+  fs.rmSync(dllPath, { force: true });
+  fs.renameSync(temp, dllPath);
+}
+
+/**
+ * Chrome loads its window-class icon from chrome.dll, not from chrome.exe.
+ * Replace that icon once per engine mirror so the title bar and taskbar stop
+ * showing the Chrome logo even before the per-profile icon helper runs.
+ */
+async function ensureEngineDllBranding(engineDir: string, sourceDir: string): Promise<void> {
+  const marker = path.join(engineDir, ".iris-dll-branding.json");
+  if (fs.existsSync(marker)) return;
+
+  const dllPath = findChromeDll(engineDir);
+  if (!dllPath) return;
+
+  const iconRoot = path.join(app.getPath("userData"), "engines", "profile-icons");
+  fs.mkdirSync(iconRoot, { recursive: true });
+  const genericIco = path.join(iconRoot, "iris-generic.ico");
+  if (!fs.existsSync(genericIco)) {
+    await buildIcoFromSvg(buildGenericIconSvg(), genericIco);
+  }
+
+  patchDllResources(dllPath, genericIco);
+  fs.writeFileSync(
+    marker,
+    JSON.stringify({ sourceDir, dll: path.basename(dllPath), patchedAt: Date.now() }, null, 2)
+  );
 }
 
 function mirrorDirectory(source: string, target: string): void {
@@ -147,7 +242,7 @@ function mirrorDirectory(source: string, target: string): void {
   }
 }
 
-function ensureEngineMirror(sourceExe: string): string {
+async function ensureEngineMirror(sourceExe: string): Promise<string> {
   const sourceDir = path.dirname(sourceExe);
   const version = path.basename(sourceDir).match(/^\d+\.\d+/) ? path.basename(sourceDir) : shortHash(sourceDir);
   const engineRoot = path.join(app.getPath("userData"), "engines");
@@ -160,6 +255,12 @@ function ensureEngineMirror(sourceExe: string): string {
       marker,
       JSON.stringify({ source: sourceExe, mirroredAt: Date.now(), version }, null, 2)
     );
+  }
+
+  try {
+    await ensureEngineDllBranding(engineDir, sourceDir);
+  } catch (error) {
+    console.warn("[IRIS] Could not brand the engine window icon:", (error as Error).message);
   }
 
   // Remove other engine versions to bound disk usage (hard links keep the
@@ -223,6 +324,18 @@ function patchExecutable(exePath: string, icoPath: string, profile: BrandingProf
   return Buffer.from(exe.generate());
 }
 
+/** Build (or reuse) the per-profile icon and return its path. */
+export async function getProfileIconPath(profile: BrandingProfile): Promise<string> {
+  const tag = shortHash(`${profile.icon || ""}|${profile.name || ""}`);
+  const iconRoot = path.join(app.getPath("userData"), "engines", "profile-icons");
+  fs.mkdirSync(iconRoot, { recursive: true });
+  const icoPath = path.join(iconRoot, `${tag}.ico`);
+  if (!fs.existsSync(icoPath)) {
+    await buildIco(profile, icoPath);
+  }
+  return icoPath;
+}
+
 /**
  * Return an executable for the profile: an IRIS-branded copy of the browser
  * binary when branding succeeds, otherwise the original binary.
@@ -235,7 +348,7 @@ export async function getBrandedBrowserBinary(
     if (process.platform !== "win32") return sourceExe;
     if (!fs.existsSync(sourceExe)) return sourceExe;
 
-    const engineDir = path.dirname(ensureEngineMirror(sourceExe));
+    const engineDir = path.dirname(await ensureEngineMirror(sourceExe));
     const tag = shortHash(`${profile.icon || ""}|${profile.name || ""}`);
     const fileName = `iris-${safeName(profile.id).slice(0, 12)}-${tag}.exe`;
     const brandedExe = path.join(engineDir, fileName);

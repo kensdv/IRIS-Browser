@@ -1,6 +1,15 @@
 import type { Cookie } from "@shared/database";
 import type { ParsedCookie, ImportResult } from "@shared/cookies";
 
+function toMillis(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  const numeric = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(numeric) || numeric <= 0) return undefined;
+  // Chrome extensions and Playwright storage state express expiry in seconds;
+  // the database and CDP code use milliseconds.
+  return numeric < 1_000_000_000_000 ? Math.round(numeric * 1000) : Math.round(numeric);
+}
+
 export class CookieParser {
   async parse(content: string, filename?: string): Promise<ImportResult> {
     const trimmed = content.trim();
@@ -42,11 +51,13 @@ export class CookieParser {
       const [domain, flag, path, secure, expires, name, value] = parts;
       
       cookies.push({
-        domain: domain.startsWith(".") ? domain.slice(1) : domain,
+        // Keep the leading dot: it marks a domain cookie that must be sent to
+        // every subdomain. Stripping it turned logins into host-only cookies.
+        domain,
         name,
         value,
         path: path || "/",
-        expires: expires && expires !== "0" ? parseInt(expires, 10) * 1000 : undefined,
+        expires: expires && expires !== "0" ? toMillis(expires) : undefined,
         httpOnly: flag === "TRUE",
         secure: secure === "TRUE",
         sameSite: "lax"
@@ -69,11 +80,11 @@ export class CookieParser {
       }
 
       cookies.push({
-        domain: cookie.domain.startsWith(".") ? cookie.domain.slice(1) : cookie.domain,
+        domain: cookie.domain,
         name: cookie.name,
         value: cookie.value || "",
         path: cookie.path || "/",
-        expires: cookie.expirationDate || cookie.expires,
+        expires: toMillis(cookie.expirationDate ?? cookie.expires),
         httpOnly: cookie.httpOnly || false,
         secure: cookie.secure || false,
         sameSite: this.normalizeSameSite(cookie.sameSite)
@@ -96,11 +107,11 @@ export class CookieParser {
       }
 
       cookies.push({
-        domain: cookie.domain.startsWith(".") ? cookie.domain.slice(1) : cookie.domain,
+        domain: cookie.domain,
         name: cookie.name,
         value: cookie.value || "",
         path: cookie.path || "/",
-        expires: cookie.expires,
+        expires: toMillis(cookie.expires),
         httpOnly: cookie.httpOnly || false,
         secure: cookie.secure || false,
         sameSite: this.normalizeSameSite(cookie.sameSite)
@@ -173,7 +184,7 @@ export class CookieParser {
       name: cookie.name,
       value: cookie.value,
       path: cookie.path,
-      expirationDate: cookie.expires,
+      expirationDate: cookie.expires ? Math.floor(cookie.expires / 1000) : undefined,
       httpOnly: cookie.http_only === 1,
       secure: cookie.secure === 1,
       sameSite: cookie.same_site
@@ -188,7 +199,7 @@ export class CookieParser {
       value: cookie.value,
       domain: cookie.domain,
       path: cookie.path,
-      expires: cookie.expires,
+      expires: cookie.expires ? Math.floor(cookie.expires / 1000) : -1,
       httpOnly: cookie.http_only === 1,
       secure: cookie.secure === 1,
       sameSite: cookie.same_site
