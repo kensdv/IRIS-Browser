@@ -92,6 +92,44 @@ export class ProcessManager extends EventEmitter {
     }
   }
 
+  /**
+   * Chrome holds a singleton lock on its user-data-dir. If a previous IRIS
+   * session left Chrome running (or crashed), a fresh launch is forwarded to
+   * that hidden instance and exits immediately, so IRIS thinks the launch
+   * failed while an untracked window stays open. Kill any process still bound
+   * to this profile directory before starting a new one.
+   */
+  private killOrphanedBrowsers(userDataDir: string): void {
+    try {
+      if (process.platform === "win32") {
+        const escaped = userDataDir.replace(/'/g, "''");
+        const script =
+          `$dir = '${escaped}'; ` +
+          `Get-CimInstance Win32_Process | ` +
+          `Where-Object { $_.Name -like 'iris-*.exe' -and $_.CommandLine -like ('*' + $dir + '*') } | ` +
+          `ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+        execSync(
+          `powershell -NoProfile -NonInteractive -Command "${script.replace(/"/g, '\\"')}"`,
+          { stdio: "ignore", windowsHide: true, timeout: 15000 }
+        );
+      } else {
+        execSync(`pkill -f ${JSON.stringify(userDataDir)}`, { stdio: "ignore", timeout: 10000 });
+      }
+    } catch {
+      // Best effort: if the cleanup fails, Chrome's own singleton handling applies.
+    }
+
+    // A lock file left by a killed process would make the next launch defer to
+    // a browser that no longer exists.
+    for (const lock of ["lockfile", "SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+      try {
+        fs.rmSync(path.join(userDataDir, lock), { force: true });
+      } catch {
+        // Ignore.
+      }
+    }
+  }
+
   launch(
     profileId: string,
     binaryPath: string,
@@ -106,6 +144,7 @@ export class ProcessManager extends EventEmitter {
 
     this.ensureUserDataDir(profileId);
     const userDataDir = this.getUserDataDir(profileId);
+    this.killOrphanedBrowsers(userDataDir);
     const port = this.getNextPort();
 
     // Start on a blank page, apply cookies/extensions/fingerprint, then
@@ -510,6 +549,44 @@ export class ProcessManager extends EventEmitter {
     }
   }
 
+  private forceKill(instance: RunningInstance): void {
+    try {
+      if (process.platform === "win32") {
+        spawn("taskkill", ["/PID", String(instance.pid), "/T", "/F"], { stdio: "ignore" });
+      } else {
+        process.kill(instance.pid, "SIGKILL");
+      }
+    } catch {
+      // Already dead.
+    }
+  }
+
+  /** Ask Chrome to close itself so cookies and the tab session flush to disk. */
+  private closeViaCdp(port: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value: boolean) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish(false), 3000);
+      void (async () => {
+        try {
+          const CDP = require("chrome-remote-interface");
+          const client = await CDP({ port });
+          await client.Browser.close().catch(() => {});
+          await client.close().catch(() => {});
+          clearTimeout(timer);
+          finish(true);
+        } catch {
+          clearTimeout(timer);
+          finish(false);
+        }
+      })();
+    });
+  }
+
   stop(profileId: string): boolean {
     const instance = this.instances.get(profileId);
     if (!instance) {
@@ -517,25 +594,23 @@ export class ProcessManager extends EventEmitter {
     }
 
     try {
-      if (process.platform === "win32") {
-        spawn("taskkill", ["/PID", String(instance.pid), "/T", "/F"], { stdio: "ignore" });
-      } else {
-        process.kill(instance.pid, "SIGTERM");
-      }
+      void this.closeViaCdp(instance.port).then((closed) => {
+        if (!closed && this.instances.has(profileId)) {
+          this.forceKill(instance);
+        }
+      });
 
+      // Hard fallback if Chrome ignores the close request.
       setTimeout(() => {
         if (this.instances.has(profileId)) {
-          try {
-            process.kill(instance.pid, "SIGKILL");
-          } catch {
-            // Already dead
-          }
+          this.forceKill(instance);
         }
-      }, 5000);
+      }, 4500);
 
       return true;
     } catch (error) {
       console.error(`Failed to stop profile ${profileId}:`, error);
+      this.forceKill(instance);
       return false;
     }
   }

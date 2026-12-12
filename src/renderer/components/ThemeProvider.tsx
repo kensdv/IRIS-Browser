@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 
-type Theme = "dark" | "light";
+// IRIS ships a single dark workspace. No light/white theme is exposed.
+type Theme = "dark";
 
 interface ThemeContextType {
   theme: Theme;
@@ -13,8 +14,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>("dark");
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute("data-theme", theme);
+    document.documentElement.setAttribute("data-theme", "dark");
   }, [theme]);
 
   return (

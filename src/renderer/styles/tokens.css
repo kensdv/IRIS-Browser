@@ -1,57 +1,61 @@
-/* IRIS Design Tokens — Octo-style light workspace.
-   Variable names are kept stable so existing components pick up the new look. */
+/* IRIS Design Tokens — dark workspace.
+   One theme only: every surface, border and text colour is tuned for the
+   dark shell so nothing falls back to a white/light palette. */
 :root {
+  /* Native controls (select menus, scrollbars) must render dark too. */
+  color-scheme: dark;
+
   /* Backgrounds */
-  --iris-bg-deep: #F4F5F7;
-  --iris-bg-base: #FFFFFF;
-  --iris-bg-raised: #FFFFFF;
-  --iris-bg-hover: #F2F4F7;
-  --iris-bg-inset: #F7F8FA;
-  --iris-bg-subtle: #FAFBFC;
+  --iris-bg-deep: #0E1116;
+  --iris-bg-base: #151A21;
+  --iris-bg-raised: #1A2029;
+  --iris-bg-hover: #212936;
+  --iris-bg-inset: #11161C;
+  --iris-bg-subtle: #121820;
 
   /* Gradients */
-  --iris-gradient-1: linear-gradient(180deg, #FFFFFF 0%, #F7F8FA 100%);
-  --iris-gradient-2: linear-gradient(135deg, #FFFFFF 0%, #F2F4F7 100%);
-  --iris-gradient-subtle: radial-gradient(ellipse at top right, #EEF2FF 0%, transparent 55%);
+  --iris-gradient-1: linear-gradient(180deg, #1A2029 0%, #151A21 100%);
+  --iris-gradient-2: linear-gradient(135deg, #1A2029 0%, #11161C 100%);
+  --iris-gradient-subtle: radial-gradient(ellipse at top right, rgba(91, 141, 239, 0.12) 0%, transparent 55%);
   --iris-gradient-accent: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%);
 
   /* Borders */
-  --iris-border: #E4E7EC;
-  --iris-border-light: #D0D5DD;
-  --iris-border-strong: #B8C0CC;
+  --iris-border: #2A3442;
+  --iris-border-light: #364152;
+  --iris-border-strong: #475467;
 
-  /* Accents — Octo blue */
-  --iris-accent: #2E6BE6;
-  --iris-accent-hi: #1D5AD6;
-  --iris-accent-soft: rgba(46, 107, 230, 0.09);
-  --iris-accent-glow: rgba(46, 107, 230, 0.25);
+  /* Accents — IRIS blue */
+  --iris-accent: #5B8DEF;
+  --iris-accent-hi: #7AA3F5;
+  --iris-accent-soft: rgba(91, 141, 239, 0.14);
+  --iris-accent-glow: rgba(91, 141, 239, 0.25);
 
   /* Gold kept as a secondary highlight */
-  --iris-gold: #C79A2E;
-  --iris-gold-soft: rgba(199, 154, 46, 0.12);
-  --iris-gold-glow: rgba(199, 154, 46, 0.18);
+  --iris-gold: #D9B44A;
+  --iris-gold-soft: rgba(217, 180, 74, 0.14);
+  --iris-gold-glow: rgba(217, 180, 74, 0.2);
 
   /* Text */
-  --iris-text: #101828;
-  --iris-text-dim: #475467;
-  --iris-text-muted: #98A2B3;
+  --iris-text: #F2F4F7;
+  --iris-text-dim: #B8C0CC;
+  --iris-text-muted: #7C8798;
 
   /* Semantic */
-  --iris-success: #12B76A;
-  --iris-success-soft: rgba(18, 183, 106, 0.12);
-  --iris-warn: #F79009;
-  --iris-warn-soft: rgba(247, 144, 9, 0.12);
-  --iris-danger: #F04438;
-  --iris-danger-soft: rgba(240, 68, 56, 0.1);
-  --iris-info: #2E90FA;
-  --iris-info-soft: rgba(46, 144, 250, 0.1);
+  --iris-success: #32D583;
+  --iris-success-soft: rgba(50, 213, 131, 0.14);
+  --iris-warn: #FDB022;
+  --iris-warn-soft: rgba(253, 176, 34, 0.14);
+  --iris-danger: #F97066;
+  --iris-danger-soft: rgba(249, 112, 102, 0.14);
+  --iris-info: #53B1FD;
+  --iris-info-soft: rgba(83, 177, 253, 0.14);
 
   /* Shadows */
-  --iris-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
-  --iris-shadow-card: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04);
-  --iris-shadow-card-hover: 0 4px 12px rgba(16, 24, 40, 0.08);
-  --iris-shadow-pop: 0 12px 32px rgba(16, 24, 40, 0.14);
-  --iris-shadow-glow: 0 0 0 1px rgba(18, 183, 106, 0.35), 0 0 18px rgba(18, 183, 106, 0.12);
+  --iris-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --iris-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --iris-shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.45);
+  --iris-shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.55);
+  --iris-shadow-glow: 0 0 0 1px rgba(50, 213, 131, 0.35), 0 0 18px rgba(50, 213, 131, 0.16);
 
   /* Typography scale */
   --iris-text-xs: 12px;
@@ -66,27 +70,4 @@
   --iris-radius-md: 8px;
   --iris-radius-lg: 10px;
   --iris-radius-pill: 999px;
-}
-
-[data-theme="dark"] {
-  --iris-bg-deep: #0E1116;
-  --iris-bg-base: #151A21;
-  --iris-bg-raised: #1A2029;
-  --iris-bg-hover: #212936;
-  --iris-bg-inset: #11161C;
-  --iris-border: #2A3442;
-  --iris-border-light: #364152;
-  --iris-border-strong: #475467;
-  --iris-accent: #5B8DEF;
-  --iris-accent-hi: #7AA3F5;
-  --iris-accent-soft: rgba(91, 141, 239, 0.14);
-  --iris-text: #F2F4F7;
-  --iris-text-dim: #B8C0CC;
-  --iris-text-muted: #7C8798;
-  --iris-gold: #D9B44A;
-  --iris-success: #32D583;
-  --iris-warn: #FDB022;
-  --iris-danger: #F97066;
-  --iris-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.4);
-  --iris-shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.55);
 }

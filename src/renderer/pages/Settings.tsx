@@ -12,8 +12,6 @@ import {
   Info,
   KeyRound,
   Keyboard,
-  LayoutGrid,
-  Moon,
   Palette,
   Pencil,
   Pin,
@@ -22,7 +20,6 @@ import {
   RotateCcw,
   Settings2,
   Shield,
-  Sun,
   Tag as TagIcon,
   Trash2,
   User
@@ -34,7 +31,6 @@ import {
   Input,
   Modal,
   PageHeader,
-  SegmentedControl,
   Select,
   Toggle
 } from "../components/ui";
@@ -71,7 +67,7 @@ const TABS: {
   hint: string;
 }[] = [
   { id: "account", label: "Account", icon: <User className="h-4 w-4" />, hint: "Workspace identity" },
-  { id: "appearance", label: "Appearance", icon: <Palette className="h-4 w-4" />, hint: "Theme & density" },
+  { id: "appearance", label: "Appearance", icon: <Palette className="h-4 w-4" />, hint: "Palette & density" },
   { id: "tokens", label: "API Tokens", icon: <KeyRound className="h-4 w-4" />, hint: "Local automation" },
   { id: "additional", label: "Additional", icon: <Settings2 className="h-4 w-4" />, hint: "Storage & health" },
   { id: "folders", label: "Folders", icon: <FolderIcon className="h-4 w-4" />, hint: "Group profiles" },
@@ -87,12 +83,6 @@ const LANGUAGE_OPTIONS = [
   { value: "de", label: "Deutsch" },
   { value: "pt", label: "Português" },
   { value: "zh", label: "中文" }
-];
-
-const THEME_OPTIONS: { value: "light" | "dark" | "system"; label: string; icon: React.ReactNode }[] = [
-  { value: "light", label: "Light", icon: <Sun className="h-3.5 w-3.5" /> },
-  { value: "dark", label: "Dark", icon: <Moon className="h-3.5 w-3.5" /> },
-  { value: "system", label: "System", icon: <LayoutGrid className="h-3.5 w-3.5" /> }
 ];
 
 const LOCAL_PREFIX = "iris.setting.";
@@ -125,12 +115,8 @@ function writeLocalSetting(key: string, value: unknown) {
   }
 }
 
-function applyTheme(mode: string) {
-  const prefersDark =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const resolved = mode === "system" ? (prefersDark ? "dark" : "light") : mode;
-  document.documentElement.dataset.theme = resolved === "dark" ? "dark" : "light";
+function applyTheme() {
+  document.documentElement.dataset.theme = "dark";
 }
 
 function formatBytes(bytes: number | null): string {
@@ -236,7 +222,6 @@ export function Settings() {
   const [listBusy, setListBusy] = useState(false);
 
   const compact = !!settings.compactDensity;
-  const theme = (settings.theme as string) || "light";
 
   const loadData = async () => {
     const [settingsData, dataDir, health, version, folderList, tagList, activeProfiles, archivedProfiles] =
@@ -287,14 +272,13 @@ export function Settings() {
   }, []);
 
   useEffect(() => {
-    applyTheme(theme);
-    if (theme !== "system") return;
-    const query = window.matchMedia?.("(prefers-color-scheme: dark)");
-    if (!query?.addEventListener) return;
-    const listener = () => applyTheme("system");
-    query.addEventListener("change", listener);
-    return () => query.removeEventListener("change", listener);
-  }, [theme]);
+    applyTheme();
+  }, []);
+
+  useEffect(() => {
+    const language = String(settings.language || "en");
+    document.documentElement.lang = language;
+  }, [settings.language]);
 
   useEffect(() => {
     document.documentElement.dataset.density = compact ? "compact" : "comfortable";
@@ -552,21 +536,13 @@ export function Settings() {
                   </div>
                 </SettingsSection>
 
-                <SettingsSection title="Preferences" description="Language, theme and session behaviour.">
+                <SettingsSection title="Preferences" description="Language and session behaviour.">
                   <SettingsRow title="Interface language" description="Applies across the app.">
                     <Select
                       value={settings.language || "en"}
                       onChange={(event) => updateSetting("language", event.target.value)}
                       options={LANGUAGE_OPTIONS}
                       className="w-40"
-                    />
-                  </SettingsRow>
-                  <SettingsRow title="Theme" description="Light, dark or follow the system.">
-                    <SegmentedControl
-                      value={(theme as "light" | "dark" | "system") || "light"}
-                      options={THEME_OPTIONS}
-                      onChange={(value) => updateSetting("theme", value)}
-                      ariaLabel="Theme"
                     />
                   </SettingsRow>
                   <SettingsRow
@@ -585,19 +561,8 @@ export function Settings() {
             {/* ---------------------------- Appearance ---------------------------- */}
             {activeTab === "appearance" && (
               <>
-                <SettingsSection title="Theme" description="Choose how the workspace looks.">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="max-w-md text-xs leading-relaxed text-iris-text-dim">
-                      Light is the default Octo workspace. Dark and System are also available.
-                    </p>
-                    <SegmentedControl
-                      value={(theme as "light" | "dark" | "system") || "light"}
-                      options={THEME_OPTIONS}
-                      onChange={(value) => updateSetting("theme", value)}
-                      ariaLabel="Theme"
-                    />
-                  </div>
-                  <div className="mt-4 grid grid-cols-3 gap-2">
+                <SettingsSection title="Workspace" description="The IRIS dark palette is used everywhere.">
+                  <div className="grid grid-cols-3 gap-2">
                     {[
                       { label: "Surface", className: "bg-iris-bg-base border-iris-border" },
                       { label: "Raised", className: "bg-iris-bg-raised border-iris-border" },
@@ -621,17 +586,6 @@ export function Settings() {
                     <Toggle
                       checked={compact}
                       onChange={(event) => updateSetting("compactDensity", event.target.checked)}
-                    />
-                  </SettingsRow>
-                </SettingsSection>
-
-                <SettingsSection title="Interface language" description="Used by menus, labels and messages.">
-                  <SettingsRow title="Language" description="Takes effect immediately.">
-                    <Select
-                      value={settings.language || "en"}
-                      onChange={(event) => updateSetting("language", event.target.value)}
-                      options={LANGUAGE_OPTIONS}
-                      className="w-40"
                     />
                   </SettingsRow>
                 </SettingsSection>
@@ -1166,12 +1120,11 @@ export function Settings() {
   );
 }
 
-// Apply the persisted appearance before the first paint so a saved light or
-// dark choice survives an app restart even though Settings is not the start page.
+// Apply the persisted density before the first paint. The theme is always dark.
 if (typeof window !== "undefined") {
   window.setTimeout(() => {
     const local = readLocalSettings();
-    applyTheme(typeof local.theme === "string" ? local.theme : "light");
+    applyTheme();
     document.documentElement.dataset.density = local.compactDensity
       ? "compact"
       : "comfortable";

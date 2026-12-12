@@ -63,6 +63,7 @@ import type {
   Folder,
   ParsedCookie,
   Profile,
+  StagedBrowserData,
   ProfileTask,
   Proxy,
   RunningInstance,
@@ -407,8 +408,9 @@ export function Profiles() {
     fingerprint_preset_id?: string;
     fingerprint_json?: string;
     staged_cookies?: ParsedCookie[];
+    staged_browser_data?: StagedBrowserData;
   }) => {
-    const { staged_cookies: stagedCookies, ...profileData } = data;
+    const { staged_cookies: stagedCookies, staged_browser_data: stagedBrowserData, ...profileData } = data;
     const fingerprint = await window.iris.fingerprint.generate(
       data.fingerprint_mode,
       data.fingerprint_preset_id,
@@ -445,6 +447,29 @@ export function Profiles() {
     if (stagedCookies && stagedCookies.length > 0) {
       await window.iris.cookies.import(targetId, stagedCookies, "overwrite");
       await window.iris.log.add(targetId, "cookies_imported", `Imported ${stagedCookies.length} cookies on create`);
+    }
+
+    // A harvest zip picked during creation is applied before the first launch
+    // too, so history/bookmarks/extensions are there when the browser opens.
+    if (stagedBrowserData) {
+      try {
+        const result = await window.iris.browserData.import({
+          zipPath: stagedBrowserData.zipPath,
+          folder: stagedBrowserData.folder,
+          profileId: targetId
+        });
+        await window.iris.log.add(
+          targetId,
+          "browser_data_imported",
+          `Imported ${result.filesCopied} files, ${result.cookiesAdded} cookies, ${result.extensionsImported} extensions from ${stagedBrowserData.folder}`
+        );
+      } catch (error) {
+        await window.iris.log.add(
+          targetId,
+          "browser_data_import_failed",
+          `Browser data import failed: ${(error as Error).message}`
+        );
+      }
     }
 
     await window.iris.log.add(

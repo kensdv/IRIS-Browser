@@ -34,6 +34,7 @@ import { ExtensionsTab } from "./editor/ExtensionsTab";
 import { SecurityTab } from "./editor/SecurityTab";
 import { DEFAULT_STORAGE, type StorageSettings } from "./editor/StorageTab";
 import { ProfileHistory } from "./ProfileHistory";
+import type { StagedBrowserData } from "../../../shared/browserData";
 
 export interface ProfileSavePayload {
   name: string;
@@ -61,6 +62,8 @@ export interface ProfileSavePayload {
   extensions_json?: string;
   /** Cookies staged while creating a profile; imported right after it is saved. */
   staged_cookies?: ParsedCookie[];
+  /** Harvest zip profile staged while creating a profile. */
+  staged_browser_data?: StagedBrowserData;
 }
 
 export interface ProfilePanelProps {
@@ -184,6 +187,7 @@ export function ProfilePanel({
   const [extensions, setExtensions] = useState<Extension[]>([]);
   const [selectedExtensionIds, setSelectedExtensionIds] = useState<Set<string>>(new Set());
   const [stagedCookies, setStagedCookies] = useState<ParsedCookie[]>([]);
+  const [stagedBrowserData, setStagedBrowserData] = useState<StagedBrowserData | null>(null);
 
   const [nameError, setNameError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
@@ -218,6 +222,7 @@ export function ProfilePanel({
     setNameError(undefined);
     setFpIssues([]);
     setStagedCookies([]);
+    setStagedBrowserData(null);
 
     if (!profile) {
       setIcon("");
@@ -524,7 +529,8 @@ export function ProfilePanel({
         template_id: templateId || undefined,
         pinned_tag_id: pinnedTagId || undefined,
         extensions_json: JSON.stringify(Array.from(selectedExtensionIds)),
-        staged_cookies: !profile && stagedCookies.length ? stagedCookies : undefined
+        staged_cookies: !profile && stagedCookies.length ? stagedCookies : undefined,
+        staged_browser_data: !profile && stagedBrowserData ? stagedBrowserData : undefined
       };
 
       await Promise.resolve(onSave(payload));
@@ -703,6 +709,8 @@ export function ProfilePanel({
                 profileId={profile?.id}
                 stagedCookies={stagedCookies}
                 onStagedCookiesChange={setStagedCookies}
+                stagedBrowserData={stagedBrowserData}
+                onStagedBrowserDataChange={setStagedBrowserData}
               />
             )}
 

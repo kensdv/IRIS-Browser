@@ -4,12 +4,20 @@ import { Button, Select, Textarea } from "../../ui";
 import { CookieManager } from "../../cookies/CookieManager";
 import { cn } from "../../../lib/utils";
 import type { Cookie, ImportResult, ParsedCookie } from "../../../../shared/ipc";
+import type {
+  BrowserDataCatalog,
+  BrowserDataImportResult,
+  StagedBrowserData
+} from "../../../../shared/browserData";
 
 interface CookiesTabProps {
   profileId?: string;
   /** Cookies picked while creating a profile, before it has an id. */
   stagedCookies?: ParsedCookie[];
   onStagedCookiesChange?: (cookies: ParsedCookie[]) => void;
+  /** Harvest zip profile picked while creating a profile. */
+  stagedBrowserData?: StagedBrowserData | null;
+  onStagedBrowserDataChange?: (data: StagedBrowserData | null) => void;
 }
 
 type Policy = "skip" | "overwrite" | "keep_both";
@@ -21,7 +29,13 @@ function formatExpires(expires?: number, unit: "ms" | "s" = "ms") {
   return date.toLocaleDateString();
 }
 
-export function CookiesTab({ profileId, stagedCookies = [], onStagedCookiesChange }: CookiesTabProps) {
+export function CookiesTab({
+  profileId,
+  stagedCookies = [],
+  onStagedCookiesChange,
+  stagedBrowserData = null,
+  onStagedBrowserDataChange
+}: CookiesTabProps) {
   const [cookies, setCookies] = useState<Cookie[]>([]);
   const [loading, setLoading] = useState(false);
   const [importText, setImportText] = useState("");
@@ -34,6 +48,12 @@ export function CookiesTab({ profileId, stagedCookies = [], onStagedCookiesChang
   const [error, setError] = useState<string | null>(null);
   const [managerOpen, setManagerOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const [catalog, setCatalog] = useState<BrowserDataCatalog | null>(null);
+  const [selectedFolder, setSelectedFolder] = useState("");
+  const [browserBusy, setBrowserBusy] = useState(false);
+  const [browserMessage, setBrowserMessage] = useState<string | null>(null);
+  const [browserError, setBrowserError] = useState<string | null>(null);
 
   const load = async () => {
     if (!profileId) {
@@ -154,11 +174,167 @@ export function CookiesTab({ profileId, stagedCookies = [], onStagedCookiesChang
     URL.revokeObjectURL(url);
   };
 
+  const pickBrowserData = async () => {
+    setBrowserBusy(true);
+    setBrowserError(null);
+    setBrowserMessage(null);
+    try {
+      const result = await window.iris.browserData.pick();
+      if (!result) return;
+      setCatalog(result);
+      setSelectedFolder(result.profiles[0]?.folder || "");
+      if (result.profiles.length === 0) {
+        setBrowserError("That zip has no browser profiles IRIS can read.");
+      }
+    } catch (err) {
+      setCatalog(null);
+      setBrowserError((err as Error).message || "Could not read that zip.");
+    } finally {
+      setBrowserBusy(false);
+    }
+  };
+
+  const selectedProfile = catalog?.profiles.find((item) => item.folder === selectedFolder);
+
+  const applyBrowserData = async () => {
+    if (!catalog || !selectedProfile) return;
+    if (!profileId) {
+      onStagedBrowserDataChange?.({
+        zipPath: catalog.zipPath,
+        folder: selectedProfile.folder,
+        browser: selectedProfile.browser,
+        profile: selectedProfile.profile,
+        cookies: selectedProfile.cookies,
+        history: selectedProfile.history,
+        bookmarks: selectedProfile.bookmarks,
+        extensions: selectedProfile.extensions
+      });
+      setBrowserMessage(
+        `${selectedProfile.folder} ready. History, bookmarks, extensions and cookies are imported when you save the profile.`
+      );
+      setCatalog(null);
+      setSelectedFolder("");
+      return;
+    }
+
+    setBrowserBusy(true);
+    setBrowserError(null);
+    try {
+      const result: BrowserDataImportResult = await window.iris.browserData.import({
+        zipPath: catalog.zipPath,
+        folder: selectedProfile.folder,
+        profileId
+      });
+      setBrowserMessage(
+        `Imported ${result.cookiesAdded} cookies, ${result.history} history rows, ` +
+          `${result.bookmarks} bookmarks, ${result.extensionsImported} extensions, ` +
+          `${result.filesCopied} files.`
+      );
+      setCatalog(null);
+      setSelectedFolder("");
+      await load();
+    } catch (err) {
+      setBrowserError((err as Error).message || "Browser data import failed.");
+    } finally {
+      setBrowserBusy(false);
+    }
+  };
+
   const creating = !profileId;
   const listCount = creating ? stagedCookies.length : cookies.length;
 
   return (
     <div className="space-y-4">
+      <section className="space-y-2 rounded-lg border border-iris-border bg-iris-bg-inset/30 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-iris-text-dim">
+            Import browser data
+          </h3>
+          <span className="text-[10px] text-iris-text-muted">
+            History, bookmarks, cards, extensions, localStorage
+          </span>
+        </div>
+        <p className="text-[11px] text-iris-text-dim">
+          Pick the zip made by <span className="font-mono">IRIS-CookieHarvest.ps1</span>, then choose the
+          browser/profile to copy. Cookies are imported as well, so the first launch is already logged in.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" size="sm" onClick={pickBrowserData} disabled={browserBusy}>
+            {browserBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+            Choose IRIS harvest zip
+          </Button>
+          {catalog && (
+            <>
+              <div className="w-56">
+                <Select
+                  value={selectedFolder}
+                  onChange={(e) => setSelectedFolder(e.target.value)}
+                  options={catalog.profiles.map((item) => ({
+                    value: item.folder,
+                    label: `${item.folder} · ${item.cookies} cookies`
+                  }))}
+                  aria-label="Browser profile in harvest"
+                />
+              </div>
+              <Button
+                size="sm"
+                onClick={applyBrowserData}
+                disabled={!selectedProfile || browserBusy}
+              >
+                {creating ? "Add browser data" : "Import into profile"}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setCatalog(null);
+                  setSelectedFolder("");
+                }}
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </>
+          )}
+        </div>
+
+        {selectedProfile && (
+          <div className="flex flex-wrap gap-2 text-[10px] text-iris-text-muted">
+            <span>{selectedProfile.cookies} cookies</span>
+            <span>· {selectedProfile.history} history</span>
+            <span>· {selectedProfile.bookmarks} bookmarks</span>
+            <span>· {selectedProfile.autofill} autofill</span>
+            <span>· {selectedProfile.cards} cards</span>
+            <span>· {selectedProfile.extensions} extensions</span>
+            <span>· {selectedProfile.passwords} passwords</span>
+            {!selectedProfile.hasData && <span className="text-iris-gold">· cookies only</span>}
+          </div>
+        )}
+
+        {stagedBrowserData && creating && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-iris-border bg-iris-bg-raised px-2 py-1.5">
+            <span className="text-[11px] text-iris-text">
+              {stagedBrowserData.folder} ready: {stagedBrowserData.cookies} cookies,{" "}
+              {stagedBrowserData.history} history, {stagedBrowserData.bookmarks} bookmarks,{" "}
+              {stagedBrowserData.extensions} extensions
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                onStagedBrowserDataChange?.(null);
+                setBrowserMessage(null);
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Remove
+            </Button>
+          </div>
+        )}
+
+        {browserError && <p className="text-xs text-iris-danger">{browserError}</p>}
+        {browserMessage && <p className="text-xs text-iris-success">{browserMessage}</p>}
+      </section>
+
       <section className="space-y-2">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-iris-text-dim">Import cookies</h3>

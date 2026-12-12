@@ -1,8 +1,12 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import path from "path";
 import fs from "fs";
 import { setUserDataPath } from "./db";
-import { settingsRepository } from "./db/repositories";
+import { settingsRepository, profilesRepository, proxiesRepository } from "./db/repositories";
+import {
+  getRememberedProfiles,
+  forgetRunningProfile
+} from "./sessionState";
 import {
   registerIpcHandlers,
   runStartupTasks,
@@ -20,6 +24,57 @@ let apiServer: ApiServer | null = null;
 let logFilePath: string | null = null;
 let smokeTimeout: NodeJS.Timeout | null = null;
 let smokeFinished = false;
+let isQuitting = false;
+let quitDelayDone = false;
+
+function parseStoredFingerprint(profile: { fingerprint_json?: string }): any {
+  if (!profile.fingerprint_json) return undefined;
+  try {
+    return JSON.parse(profile.fingerprint_json);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Relaunch the profiles that were open when IRIS last closed. Deleted or
+ * trashed profiles are dropped from the saved session instead of reopening.
+ */
+async function restoreLastSession(): Promise<void> {
+  if (IS_SMOKE_TEST) return;
+  const remembered = getRememberedProfiles();
+  if (remembered.length === 0) return;
+
+  // Give the window and database a moment to settle before spawning Chrome.
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+
+  for (const profileId of remembered) {
+    try {
+      const profile = profilesRepository.getById(profileId);
+      if (!profile || profile.deleted_at || (profile as any).archived) {
+        forgetRunningProfile(profileId);
+        continue;
+      }
+      if (getBrowserService().getInstance(profileId)) continue;
+
+      const proxy = profile.proxy_id
+        ? proxiesRepository.getById(profile.proxy_id)
+        : undefined;
+      await getBrowserService().launch(
+        profileId,
+        profile.fingerprint_mode || "preset",
+        profile.fingerprint_preset_id || undefined,
+        parseStoredFingerprint(profile),
+        profile.start_url || undefined,
+        proxy
+      );
+      writeLog("info", `[IRIS] Restored profile ${profileId}`);
+    } catch (error) {
+      writeLog("warn", `[IRIS] Could not restore profile ${profileId}:`, error);
+      forgetRunningProfile(profileId);
+    }
+  }
+}
 
 function formatArg(arg: unknown): string {
   if (arg instanceof Error) {
@@ -166,7 +221,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1040,
     minHeight: 680,
     frame: false,
-    backgroundColor: "#1A0820",
+    backgroundColor: "#0E1116",
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "../preload/index.js"),
@@ -188,11 +243,53 @@ function createWindow(): BrowserWindow {
     }
   });
 
+  // Warn before quitting while any browser window is still open. The running
+  // profile list is kept on disk, so the same workspace reopens next time.
+  win.on("close", (event) => {
+    if (IS_SMOKE_TEST || isQuitting) return;
+
+    let running: any[] = [];
+    try {
+      running = getBrowserService().getAllInstances();
+    } catch {
+      running = [];
+    }
+    if (running.length === 0) return;
+
+    event.preventDefault();
+    const count = running.length;
+    const choice = dialog.showMessageBoxSync(win, {
+      type: "warning",
+      buttons: ["Keep IRIS open", "Close all & quit"],
+      defaultId: 1,
+      cancelId: 0,
+      noLink: true,
+      title: "Browsers are still open",
+      message: `${count} browser window${count === 1 ? "" : "s"} still open`,
+      detail:
+        "Closing IRIS will close every open browser. The same profiles will reopen automatically the next time IRIS starts."
+    });
+
+    if (choice === 1) {
+      isQuitting = true;
+      try {
+        getBrowserService().stopAll();
+      } catch (error) {
+        writeLog("error", "[IRIS] Failed to close browsers before quit:", error);
+      }
+      win.close();
+    }
+  });
+
   if (IS_SMOKE_TEST) {
     attachSmokeTest(win);
   }
 
   win.loadFile(path.join(__dirname, "../renderer/index.html"));
+
+  win.webContents.once("did-finish-load", () => {
+    void restoreLastSession();
+  });
 
   if (IS_DEV) {
     win.webContents.openDevTools({ mode: "detach" });
@@ -285,7 +382,32 @@ if (!gotSingleInstanceLock) {
     }
   });
 
-  app.on("before-quit", () => {
+  app.on("before-quit", (event) => {
+    isQuitting = true;
+
+    // Let Chrome flush cookies and its tab session before the process exits.
+    if (!quitDelayDone) {
+      let running = 0;
+      try {
+        running = getBrowserService().getAllInstances().length;
+      } catch {
+        running = 0;
+      }
+      if (running > 0) {
+        event.preventDefault();
+        try {
+          getBrowserService().stopAll();
+        } catch (error) {
+          writeLog("error", "[IRIS] Failed to stop browsers:", error);
+        }
+        setTimeout(() => {
+          quitDelayDone = true;
+          app.quit();
+        }, 2500);
+        return;
+      }
+    }
+
     try {
       apiServer?.stop();
       apiServer = null;

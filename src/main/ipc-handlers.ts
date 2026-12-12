@@ -6,12 +6,14 @@ import { FingerprintGenerator, ConsistencyEngine, FingerprintVerifier } from "./
 import { ProxyService } from "./proxy";
 import { CookieParser } from "./cookies";
 import { BundleService } from "./bundles";
+import { BrowserDataService } from "./browserData/browserDataService";
 import { IrisportService } from "./irisport";
 import { EgressService } from "./egress";
 import { HealthScoreService } from "./health";
 import { DiscoveryService } from "./discovery";
 import { CookieRobot } from "./robot/cookieRobot";
 import { typeText } from "./human/humanPaste";
+import { rememberRunningProfile, forgetRunningProfile, clearRememberedProfiles } from "./sessionState";
 import type { IpcApi } from "../shared/ipc";
 
 let _browserService: BrowserService | null = null;
@@ -21,6 +23,7 @@ let _fingerprintVerifier: FingerprintVerifier | null = null;
 let _proxyService: ProxyService | null = null;
 let _cookieParser: CookieParser | null = null;
 let _bundleService: BundleService | null = null;
+let _browserDataService: BrowserDataService | null = null;
 let _cookieRobot: CookieRobot | null = null;
 
 export function getBrowserService(): BrowserService {
@@ -70,6 +73,11 @@ function getCookieParser(): CookieParser {
 function getBundleService(): BundleService {
   if (!_bundleService) _bundleService = new BundleService();
   return _bundleService;
+}
+
+function getBrowserDataService(): BrowserDataService {
+  if (!_browserDataService) _browserDataService = new BrowserDataService();
+  return _browserDataService;
 }
 
 function getCookieRobot(): CookieRobot {
@@ -298,6 +306,31 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("cookies:exportPlaywright", async (_, profileId: string) => {
     const cookies = repositories.cookiesRepository.list(profileId);
     return getCookieParser().exportToPlaywright(cookies);
+  });
+
+  // Browser data (IRIS harvest zip: cookies + history + bookmarks + ...)
+  ipcMain.handle("browserData:pick", async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      filters: [
+        { name: "IRIS Harvest", extensions: ["zip"] },
+        { name: "All Files", extensions: ["*"] }
+      ],
+      properties: ["openFile"]
+    });
+    if (canceled || !filePaths || filePaths.length === 0) return null;
+    return getBrowserDataService().inspectZip(filePaths[0]);
+  });
+
+  ipcMain.handle("browserData:inspect", async (_, zipPath: string) => {
+    return getBrowserDataService().inspectZip(zipPath);
+  });
+
+  ipcMain.handle("browserData:import", async (_, options: any) => {
+    const instance = getBrowserService().getInstance(options.profileId);
+    if (instance && instance.status === "running") {
+      throw new Error("Stop the profile before importing browser data");
+    }
+    return getBrowserDataService().importFromZip(options);
   });
 
   // Bundles
@@ -616,12 +649,14 @@ export function registerIpcHandlers(): void {
     }
 
     const instance = await getBrowserService().launch(profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, proxy);
+    rememberRunningProfile(profileId);
     repositories.logRepository.add(profileId, "profile_launched", `Profile launched with ${fingerprintMode} fingerprint`);
     return toSerializableInstance(instance);
   });
 
   ipcMain.handle("browser:stop", async (_, profileId: string) => {
     const result = getBrowserService().stop(profileId);
+    forgetRunningProfile(profileId);
     repositories.logRepository.add(profileId, "profile_stopped", "Profile stopped");
     return result;
   });
@@ -636,6 +671,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle("browser:stopAll", async () => {
     getBrowserService().stopAll();
+    clearRememberedProfiles();
   });
 
   const statusListeners = new Set<any>();

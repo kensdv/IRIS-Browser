@@ -27,8 +27,14 @@ import type { Proxy, CreateProxy, UpdateProxy, ProxyCheckResult } from "./proxy"
 import type { ParsedCookie, ImportResult } from "./cookies";
 import type { BundleManifest, BundleExportOptions, BundleImportResult } from "./bundles";
 import type { IrisportImportResult } from "./irisport";
+import type {
+  BrowserDataCatalog,
+  BrowserDataImportOptions,
+  BrowserDataImportResult,
+  StagedBrowserData
+} from "./browserData";
 
-export type { Profile, CreateProfile, Folder, CreateFolder, Tag, CreateTag, ActionLog, UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, BundleManifest, BundleExportOptions, BundleImportResult, IrisportImportResult, Template, CreateTemplate, ProfileTask, CreateTask, Extension, CreateExtension, ApiToken, CreateApiToken, TeamMember, Workspace };
+export type { Profile, CreateProfile, Folder, CreateFolder, Tag, CreateTag, ActionLog, UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, BundleManifest, BundleExportOptions, BundleImportResult, IrisportImportResult, Template, CreateTemplate, ProfileTask, CreateTask, Extension, CreateExtension, ApiToken, CreateApiToken, TeamMember, Workspace, BrowserDataCatalog, BrowserDataImportOptions, BrowserDataImportResult, StagedBrowserData };
 
 export interface DiscoveredProfile {
   browser: string;
@@ -150,6 +156,15 @@ export interface HumanTypeResult {
 
 export interface HumanIPC {
   type: (profileId: string, text: string) => Promise<HumanTypeResult>;
+}
+
+export interface BrowserDataIPC {
+  /** Open a file picker and inspect the chosen harvest zip. */
+  pick: () => Promise<BrowserDataCatalog | null>;
+  /** Inspect a zip by absolute path. */
+  inspect: (zipPath: string) => Promise<BrowserDataCatalog>;
+  /** Copy a profile from the zip into an IRIS profile. */
+  import: (options: BrowserDataImportOptions) => Promise<BrowserDataImportResult>;
 }
 
 export interface BundlesIPC {
@@ -275,6 +290,7 @@ export interface IpcApi {
   tags: TagsIPC;
   proxies: ProxiesIPC;
   cookies: CookiesIPC;
+  browserData: BrowserDataIPC;
   bundles: BundlesIPC;
   irisport: IrisportIPC;
   egress: EgressIPC;

@@ -15,10 +15,21 @@ export class CookieParser {
     const trimmed = content.trim();
     
     if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-      if (trimmed.includes("cookies")) {
-        return this.parsePlaywrightStorageState(trimmed);
+      // Detect the shape, not a substring. A bare EditThisCookie array used
+      // to be treated as Playwright whenever any cookie name contained
+      // "cookies", which silently produced zero cookies.
+      try {
+        const json = JSON.parse(trimmed);
+        if (Array.isArray(json)) {
+          return this.parseEditThisCookie(trimmed);
+        }
+        if (json && typeof json === "object" && Array.isArray(json.cookies)) {
+          return this.parsePlaywrightStorageState(trimmed);
+        }
+        return this.parseEditThisCookie(trimmed);
+      } catch {
+        return this.parseEditThisCookie(trimmed);
       }
-      return this.parseEditThisCookie(trimmed);
     }
     
     if (trimmed.includes("\t")) {
@@ -129,7 +140,7 @@ export class CookieParser {
         name: cookie.name,
         value: cookie.value || "",
         path: cookie.path || "/",
-        expires: toMillis(cookie.expires),
+        expires: toMillis(cookie.expires ?? cookie.expirationDate),
         httpOnly: cookie.httpOnly || false,
         secure: cookie.secure || false,
         sameSite: this.normalizeSameSite(cookie.sameSite)

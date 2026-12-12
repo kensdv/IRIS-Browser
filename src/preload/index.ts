@@ -81,6 +81,11 @@ const api: IpcApi = {
     exportRunning: (profileId: string) => ipcRenderer.invoke("cookies:exportRunning", profileId),
     importRunning: (profileId, cookies) => ipcRenderer.invoke("cookies:importRunning", profileId, cookies)
   },
+  browserData: {
+    pick: () => ipcRenderer.invoke("browserData:pick"),
+    inspect: (zipPath: string) => ipcRenderer.invoke("browserData:inspect", zipPath),
+    import: (options) => ipcRenderer.invoke("browserData:import", options)
+  },
   bundles: {
     export: (profileId, options) => ipcRenderer.invoke("bundles:export", profileId, options),
     import: () => ipcRenderer.invoke("bundles:import")
