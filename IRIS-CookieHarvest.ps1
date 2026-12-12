@@ -238,6 +238,8 @@ public static class IrisSqlite {
     [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
     public static extern int sqlite3_open_v2(byte[] filename, out IntPtr db, int flags, IntPtr vfs);
     [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
+    public static extern int sqlite3_busy_timeout(IntPtr db, int ms);
+    [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
     public static extern int sqlite3_prepare_v2(IntPtr db, byte[] sql, int n, out IntPtr stmt, IntPtr tail);
     [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
     public static extern int sqlite3_step(IntPtr stmt);
@@ -468,16 +470,34 @@ function ConvertFrom-UnixMicroTimeIso {
 
 # Copy a live database (plus its WAL/SHM sidecars) so Chrome/Firefox locks
 # cannot make a read fail. Returns the path of the copy.
+function Copy-FileShared {
+  param([string]$Source, [string]$Destination)
+  # Browsers keep SQLite open for writing; Copy-Item asks for read-only
+  # sharing and fails. Open with full sharing instead.
+  $in = [IO.File]::Open($Source, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+  try {
+    $out = [IO.File]::Create($Destination)
+    try { $in.CopyTo($out) } finally { $out.Dispose() }
+  } finally {
+    $in.Dispose()
+  }
+}
+
 function Copy-DbForRead {
   param([string]$DbPath)
   $dir = Join-Path $WorkDir ("db-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
   $dst = Join-Path $dir (Split-Path -Leaf $DbPath)
-  Copy-Item -LiteralPath $DbPath -Destination $dst -Force
+  try {
+    Copy-FileShared $DbPath $dst
+  } catch {
+    Copy-Item -LiteralPath $DbPath -Destination $dst -Force
+  }
   foreach ($suffix in @("-wal", "-shm", "-journal")) {
     $side = $DbPath + $suffix
     if (Test-Path -LiteralPath $side) {
-      Copy-Item -LiteralPath $side -Destination ($dst + $suffix) -Force
+      try { Copy-FileShared $side ($dst + $suffix) }
+      catch { Copy-Item -LiteralPath $side -Destination ($dst + $suffix) -Force -ErrorAction SilentlyContinue }
     }
   }
   return $dst
@@ -495,8 +515,13 @@ function Invoke-SqliteRows {
 
   $db = [IntPtr]::Zero
   $file = [Text.Encoding]::UTF8.GetBytes($DbPath + [char]0)
-  $rc = [IrisSqlite]::sqlite3_open_v2($file, [ref]$db, 1, [IntPtr]::Zero)
+  # READWRITE (2) rather than READONLY (1): a read-only connection cannot
+  # attach a WAL, which is where a running browser keeps its newest cookies.
+  $rc = [IrisSqlite]::sqlite3_open_v2($file, [ref]$db, 2, [IntPtr]::Zero)
   if ($rc -ne 0) { throw "sqlite3_open_v2 failed ($rc) for $DbPath" }
+  # A running browser may hold a write lock briefly; wait instead of returning
+  # an empty result set.
+  [IrisSqlite]::sqlite3_busy_timeout($db, 5000) | Out-Null
 
   try {
     $stmt = [IntPtr]::Zero
@@ -551,7 +576,12 @@ function Copy-FileIfExists {
   if (-not (Test-Path -LiteralPath $DestinationDir)) {
     New-Item -ItemType Directory -Force -Path $DestinationDir | Out-Null
   }
-  Copy-Item -LiteralPath $Source -Destination (Join-Path $DestinationDir (Split-Path -Leaf $Source)) -Force
+  $target = Join-Path $DestinationDir (Split-Path -Leaf $Source)
+  try {
+    Copy-FileShared $Source $target
+  } catch {
+    Copy-Item -LiteralPath $Source -Destination $target -Force
+  }
   return $true
 }
 
@@ -33157,11 +33187,27 @@ function Read-ChromiumCookies {
   if (-not (Test-Path -LiteralPath $dbSrc)) { $dbSrc = Join-Path $SrcProfile "Cookies" }
   if (-not (Test-Path -LiteralPath $dbSrc)) { return @() }
 
-  $db = Copy-DbForRead $dbSrc
-  try {
-    $rows = Invoke-SqliteRowsSafe -DbPath $db -Sql @"
-SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite FROM cookies
+  $sql = @"
+SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly FROM cookies
 "@
+  # Read the live database first; SQLite allows concurrent readers even while
+  # the browser holds the file. Fall back to a snapshot copy if that fails.
+  $db = $dbSrc
+  $cleanup = $false
+  $rows = @()
+  try {
+    $rows = @(Invoke-SqliteRows -DbPath $dbSrc -Sql $sql)
+  } catch {
+    $rows = @()
+  }
+  if ($rows.Count -eq 0) {
+    try {
+      $db = Copy-DbForRead $dbSrc
+      $cleanup = $true
+      $rows = @(Invoke-SqliteRowsSafe -DbPath $db -Sql $sql)
+    } catch { $rows = @() }
+  }
+  try {
     $key = if ($KeyHex) { Convert-HexToBytes $KeyHex } else { $null }
     $out = New-Object System.Collections.Generic.List[object]
     foreach ($r in $rows) {
@@ -33183,12 +33229,14 @@ SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_
         expires     = $r.expires_utc
         is_secure   = ([int64]$r.is_secure -ne 0)
         is_httponly = ([int64]$r.is_httponly -ne 0)
-        same_site   = $r.samesite
+        same_site   = $null
       }) | Out-Null
     }
     return $out
   } finally {
-    Remove-Item -LiteralPath (Split-Path -Parent $db) -Recurse -Force -ErrorAction SilentlyContinue
+    if ($cleanup) {
+      Remove-Item -LiteralPath (Split-Path -Parent $db) -Recurse -Force -ErrorAction SilentlyContinue
+    }
   }
 }
 
