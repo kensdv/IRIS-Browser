@@ -4,7 +4,7 @@
   "description": "Anti-detect browser",
   "main": "dist/main/main/index.js",
   "scripts": {
-    "dev": "npm run build:renderer && npm run build:main && npm run build:preload && node scripts/dev.js",
+    "dev": "electron-builder --dir",
     "build": "npm run build:icons && npm run build:installer-assets && npm run build:renderer && node build/copy-assets.js && npm run build:main && npm run build:preload",
     "build:renderer": "vite build",
     "build:main": "tsc -p tsconfig.main.json",
@@ -83,7 +83,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
