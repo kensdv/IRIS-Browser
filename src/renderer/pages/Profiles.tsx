@@ -61,6 +61,7 @@ import type {
   Fingerprint,
   FingerprintMode,
   Folder,
+  ParsedCookie,
   Profile,
   ProfileTask,
   Proxy,
@@ -405,7 +406,9 @@ export function Profiles() {
     fingerprint_mode: FingerprintMode;
     fingerprint_preset_id?: string;
     fingerprint_json?: string;
+    staged_cookies?: ParsedCookie[];
   }) => {
+    const { staged_cookies: stagedCookies, ...profileData } = data;
     const fingerprint = await window.iris.fingerprint.generate(
       data.fingerprint_mode,
       data.fingerprint_preset_id,
@@ -418,8 +421,10 @@ export function Profiles() {
       return;
     }
 
+    let targetId: string;
     if (editingProfile) {
-      await window.iris.profiles.update(editingProfile.id, data);
+      await window.iris.profiles.update(editingProfile.id, profileData);
+      targetId = editingProfile.id;
       const currentTags = await window.iris.profiles.getTags(editingProfile.id);
       const currentTagIds = new Set(currentTags.map((tag) => tag.id));
       const newTagIds = new Set(data.tag_ids);
@@ -430,8 +435,16 @@ export function Profiles() {
         if (!newTagIds.has(tagId)) await window.iris.profiles.removeTag(editingProfile.id, tagId);
       }
     } else {
-      const created = await window.iris.profiles.create(data);
+      const created = await window.iris.profiles.create(profileData);
+      targetId = created.id;
       for (const tagId of data.tag_ids) await window.iris.profiles.addTag(created.id, tagId);
+    }
+
+    // Cookies uploaded during profile creation are imported before the profile
+    // is ever launched, so the first browser start already has the session.
+    if (stagedCookies && stagedCookies.length > 0) {
+      await window.iris.cookies.import(targetId, stagedCookies, "overwrite");
+      await window.iris.log.add(targetId, "cookies_imported", `Imported ${stagedCookies.length} cookies on create`);
     }
 
     await window.iris.log.add(

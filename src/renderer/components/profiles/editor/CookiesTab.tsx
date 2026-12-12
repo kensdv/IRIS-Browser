@@ -3,10 +3,13 @@ import { Cookie as CookieIcon, Download, FileText, Loader2, Trash2, Upload, X } 
 import { Button, Select, Textarea } from "../../ui";
 import { CookieManager } from "../../cookies/CookieManager";
 import { cn } from "../../../lib/utils";
-import type { Cookie, ImportResult } from "../../../../shared/ipc";
+import type { Cookie, ImportResult, ParsedCookie } from "../../../../shared/ipc";
 
 interface CookiesTabProps {
   profileId?: string;
+  /** Cookies picked while creating a profile, before it has an id. */
+  stagedCookies?: ParsedCookie[];
+  onStagedCookiesChange?: (cookies: ParsedCookie[]) => void;
 }
 
 type Policy = "skip" | "overwrite" | "keep_both";
@@ -18,7 +21,7 @@ function formatExpires(expires?: number, unit: "ms" | "s" = "ms") {
   return date.toLocaleDateString();
 }
 
-export function CookiesTab({ profileId }: CookiesTabProps) {
+export function CookiesTab({ profileId, stagedCookies = [], onStagedCookiesChange }: CookiesTabProps) {
   const [cookies, setCookies] = useState<Cookie[]>([]);
   const [loading, setLoading] = useState(false);
   const [importText, setImportText] = useState("");
@@ -92,7 +95,19 @@ export function CookiesTab({ profileId }: CookiesTabProps) {
   };
 
   const handleImport = async () => {
-    if (!profileId || !preview) return;
+    if (!preview) return;
+    // No profile yet: stage the cookies in the panel. They are imported right
+    // after the profile is created, before its first launch.
+    if (!profileId) {
+      const key = (cookie: ParsedCookie) => `${cookie.domain}|${cookie.path}|${cookie.name}`;
+      const merged = new Map(stagedCookies.map((cookie) => [key(cookie), cookie]));
+      for (const cookie of preview.cookies) merged.set(key(cookie), cookie);
+      onStagedCookiesChange?.(Array.from(merged.values()));
+      setMessage(`${preview.cookies.length} cookies ready. They are imported when you save the profile.`);
+      setPreview(null);
+      setImportText("");
+      return;
+    }
     setImporting(true);
     setError(null);
     try {
@@ -120,6 +135,10 @@ export function CookiesTab({ profileId }: CookiesTabProps) {
     await load();
   };
 
+  const handleRemoveStaged = (index: number) => {
+    onStagedCookiesChange?.(stagedCookies.filter((_, i) => i !== index));
+  };
+
   const handleExport = async (format: "json" | "netscape") => {
     if (!profileId) return;
     const content =
@@ -135,15 +154,8 @@ export function CookiesTab({ profileId }: CookiesTabProps) {
     URL.revokeObjectURL(url);
   };
 
-  if (!profileId) {
-    return (
-      <div className="rounded-lg border border-dashed border-iris-border px-4 py-12 text-center">
-        <FileText className="mx-auto mb-2 h-9 w-9 text-iris-text-muted" />
-        <p className="text-sm text-iris-text">Save the profile first</p>
-        <p className="mt-1 text-xs text-iris-text-dim">Cookies can be imported once the profile exists.</p>
-      </div>
-    );
-  }
+  const creating = !profileId;
+  const listCount = creating ? stagedCookies.length : cookies.length;
 
   return (
     <div className="space-y-4">
@@ -237,7 +249,7 @@ export function CookiesTab({ profileId }: CookiesTabProps) {
                   />
                 </div>
                 <Button size="sm" onClick={handleImport} disabled={importing}>
-                  {importing ? "Importing..." : `Import ${preview.cookies.length}`}
+                  {importing ? "Importing..." : creating ? `Add ${preview.cookies.length}` : `Import ${preview.cookies.length}`}
                 </Button>
               </div>
             </div>
@@ -250,7 +262,7 @@ export function CookiesTab({ profileId }: CookiesTabProps) {
                   <span className="w-40 truncate text-iris-text-dim">{cookie.domain}</span>
                   <span className="flex-1 truncate text-iris-text">{cookie.name}</span>
                   <span className="w-20 shrink-0 text-right text-iris-text-muted">
-                    {cookie.expires ? formatExpires(cookie.expires, "s") : "Session"}
+                    {cookie.expires ? formatExpires(cookie.expires) : "Session"}
                   </span>
                 </div>
               ))}
@@ -265,29 +277,77 @@ export function CookiesTab({ profileId }: CookiesTabProps) {
       <section className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-iris-text-dim">
-            Stored cookies <span className="text-iris-text-muted">({total})</span>
+            {creating ? "Cookies ready to import" : "Stored cookies"}{" "}
+            <span className="text-iris-text-muted">({listCount})</span>
           </h3>
-          <div className="flex items-center gap-1.5">
-            <Button variant="secondary" size="sm" onClick={() => setManagerOpen(true)}>
-              <CookieIcon className="h-3.5 w-3.5" />
-              Cookie manager
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => handleExport("json")} disabled={total === 0}>
-              <Download className="h-3.5 w-3.5" />
-              JSON
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => handleExport("netscape")} disabled={total === 0}>
-              <Download className="h-3.5 w-3.5" />
-              Netscape
-            </Button>
-            <Button variant="ghost" size="sm" onClick={handleClear} disabled={total === 0}>
-              <Trash2 className="h-3.5 w-3.5" />
-              Clear all
-            </Button>
-          </div>
+          {creating ? (
+            <span className="text-[10px] text-iris-text-muted">Saved to the profile when you save it</span>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <Button variant="secondary" size="sm" onClick={() => setManagerOpen(true)}>
+                <CookieIcon className="h-3.5 w-3.5" />
+                Cookie manager
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => handleExport("json")} disabled={total === 0}>
+                <Download className="h-3.5 w-3.5" />
+                JSON
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => handleExport("netscape")} disabled={total === 0}>
+                <Download className="h-3.5 w-3.5" />
+                Netscape
+              </Button>
+              <Button variant="ghost" size="sm" onClick={handleClear} disabled={total === 0}>
+                <Trash2 className="h-3.5 w-3.5" />
+                Clear all
+              </Button>
+            </div>
+          )}
         </div>
 
-        {loading ? (
+        {creating ? (
+          stagedCookies.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-iris-border px-4 py-8 text-center">
+              <FileText className="mx-auto mb-2 h-8 w-8 text-iris-text-muted" />
+              <p className="text-sm text-iris-text">No cookies added yet</p>
+              <p className="mt-1 text-xs text-iris-text-dim">
+                Add a JSON or Netscape file above and the new profile starts logged in.
+              </p>
+            </div>
+          ) : (
+            <div className="iris-scroll max-h-[calc(100vh-430px)] overflow-auto rounded-lg border border-iris-border">
+              <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-iris-border bg-iris-bg-raised px-2 py-1.5 text-[10px] uppercase tracking-wide text-iris-text-muted">
+                <span className="w-40 shrink-0">Domain</span>
+                <span className="flex-1">Name</span>
+                <span className="w-24 shrink-0 text-right">Expires</span>
+                <span className="w-6 shrink-0" />
+              </div>
+              {stagedCookies.map((cookie, index) => (
+                <div
+                  key={`${cookie.domain}-${cookie.path}-${cookie.name}-${index}`}
+                  className="flex items-center gap-2 border-b border-iris-border/60 px-2 py-1 text-[11px] last:border-b-0 hover:bg-iris-bg-hover/40"
+                >
+                  <span className="w-40 shrink-0 truncate text-iris-text-dim" title={cookie.domain}>
+                    {cookie.domain}
+                  </span>
+                  <span className="flex-1 truncate text-iris-text" title={cookie.name}>
+                    {cookie.name}
+                    {cookie.secure ? <span className="ml-1 text-[9px] text-iris-success">S</span> : null}
+                    {cookie.httpOnly ? <span className="ml-1 text-[9px] text-iris-gold">H</span> : null}
+                  </span>
+                  <span className="w-24 shrink-0 text-right text-iris-text-muted">{formatExpires(cookie.expires)}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveStaged(index)}
+                    aria-label={`Remove cookie ${cookie.name}`}
+                    className="grid h-6 w-6 shrink-0 place-items-center rounded text-iris-text-dim transition-colors hover:bg-iris-bg-hover hover:text-iris-danger"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )
+        ) : loading ? (
           <div className="rounded-lg border border-iris-border px-4 py-8 text-center text-xs text-iris-text-dim">
             Loading cookies...
           </div>
@@ -333,12 +393,14 @@ export function CookiesTab({ profileId }: CookiesTabProps) {
         )}
       </section>
 
-      <CookieManager
-        isOpen={managerOpen}
-        onClose={() => setManagerOpen(false)}
-        profileId={profileId}
-        onChanged={load}
-      />
+      {profileId && (
+        <CookieManager
+          isOpen={managerOpen}
+          onClose={() => setManagerOpen(false)}
+          profileId={profileId}
+          onChanged={load}
+        />
+      )}
     </div>
   );
 }

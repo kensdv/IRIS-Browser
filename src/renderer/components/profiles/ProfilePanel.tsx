@@ -23,7 +23,8 @@ import type {
   FingerprintMode,
   ConsistencyIssue,
   Template,
-  Extension
+  Extension,
+  ParsedCookie
 } from "../../../shared/ipc";
 import { ProfileIconBadge } from "./editor/IconPicker";
 import { GeneralTab } from "./editor/GeneralTab";
@@ -58,6 +59,8 @@ export interface ProfileSavePayload {
   template_id?: string;
   pinned_tag_id?: string;
   extensions_json?: string;
+  /** Cookies staged while creating a profile; imported right after it is saved. */
+  staged_cookies?: ParsedCookie[];
 }
 
 export interface ProfilePanelProps {
@@ -180,6 +183,7 @@ export function ProfilePanel({
   const [presets, setPresets] = useState<FingerprintPreset[]>([]);
   const [extensions, setExtensions] = useState<Extension[]>([]);
   const [selectedExtensionIds, setSelectedExtensionIds] = useState<Set<string>>(new Set());
+  const [stagedCookies, setStagedCookies] = useState<ParsedCookie[]>([]);
 
   const [nameError, setNameError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
@@ -213,6 +217,7 @@ export function ProfilePanel({
     setActiveTab("general");
     setNameError(undefined);
     setFpIssues([]);
+    setStagedCookies([]);
 
     if (!profile) {
       setIcon("");
@@ -518,7 +523,8 @@ export function ProfilePanel({
         password_protected: passwordProtected ? 1 : 0,
         template_id: templateId || undefined,
         pinned_tag_id: pinnedTagId || undefined,
-        extensions_json: JSON.stringify(Array.from(selectedExtensionIds))
+        extensions_json: JSON.stringify(Array.from(selectedExtensionIds)),
+        staged_cookies: !profile && stagedCookies.length ? stagedCookies : undefined
       };
 
       await Promise.resolve(onSave(payload));
@@ -692,7 +698,13 @@ export function ProfilePanel({
               </div>
             )}
 
-            {activeTab === "cookies" && <CookiesTab profileId={profile?.id} />}
+            {activeTab === "cookies" && (
+              <CookiesTab
+                profileId={profile?.id}
+                stagedCookies={stagedCookies}
+                onStagedCookiesChange={setStagedCookies}
+              />
+            )}
 
             {activeTab === "extensions" && (
               <ExtensionsTab
