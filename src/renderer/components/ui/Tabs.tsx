@@ -18,23 +18,23 @@ export function Tabs({ tabs, defaultTab, className }: TabsProps) {
 
   return (
     <div className={cn("w-full", className)}>
-      <div className="flex border-b border-iris-border">
+      <div className="flex gap-1 border-b border-iris-border">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
             className={cn(
-              "px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold rounded-t-md",
+              "-mb-px border-b-2 px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent/35",
               activeTab === tab.id
-                ? "text-iris-text border-b-2 border-iris-accent bg-iris-bg-raised"
-                : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
+                ? "border-iris-accent text-iris-text"
+                : "border-transparent text-iris-text-dim hover:border-iris-border-light hover:text-iris-text"
             )}
           >
             {tab.label}
           </button>
         ))}
       </div>
-      <div className="p-4 bg-iris-bg-raised">
+      <div className="bg-iris-bg-raised p-4">
         {tabs.find((tab) => tab.id === activeTab)?.content}
       </div>
     </div>

@@ -31,7 +31,10 @@ const api: IpcApi = {
     batchAddTag: (profileIds, tagId) => ipcRenderer.invoke("profiles:batchAddTag", profileIds, tagId),
     batchRemoveTag: (profileIds, tagId) => ipcRenderer.invoke("profiles:batchRemoveTag", profileIds, tagId),
     batchSoftDelete: (profileIds) => ipcRenderer.invoke("profiles:batchSoftDelete", profileIds),
-    batchPurge: (profileIds) => ipcRenderer.invoke("profiles:batchPurge", profileIds)
+    batchPurge: (profileIds) => ipcRenderer.invoke("profiles:batchPurge", profileIds),
+    batchCreate: (data, tagIds) => ipcRenderer.invoke("profiles:batchCreate", data, tagIds),
+    clone: (id: string, count?: number) => ipcRenderer.invoke("profiles:clone", id, count),
+    getTaskCounts: () => ipcRenderer.invoke("profiles:getTaskCounts")
   },
   fingerprint: {
     getPresets: () => ipcRenderer.invoke("fingerprint:getPresets"),
@@ -74,7 +77,9 @@ const api: IpcApi = {
     clear: (profileId: string) => ipcRenderer.invoke("cookies:clear", profileId),
     exportNetscape: (profileId: string) => ipcRenderer.invoke("cookies:exportNetscape", profileId),
     exportJSON: (profileId: string) => ipcRenderer.invoke("cookies:exportJSON", profileId),
-    exportPlaywright: (profileId: string) => ipcRenderer.invoke("cookies:exportPlaywright", profileId)
+    exportPlaywright: (profileId: string) => ipcRenderer.invoke("cookies:exportPlaywright", profileId),
+    exportRunning: (profileId: string) => ipcRenderer.invoke("cookies:exportRunning", profileId),
+    importRunning: (profileId, cookies) => ipcRenderer.invoke("cookies:importRunning", profileId, cookies)
   },
   bundles: {
     export: (profileId, options) => ipcRenderer.invoke("bundles:export", profileId, options),
@@ -136,6 +141,56 @@ const api: IpcApi = {
   discovery: {
     scan: () => ipcRenderer.invoke("discovery:scan"),
     importProfile: (profilePath: string, profileName: string, folderId: string | null) => ipcRenderer.invoke("discovery:importProfile", profilePath, profileName, folderId)
+  },
+  templates: {
+    list: () => ipcRenderer.invoke("templates:list"),
+    getById: (id: string) => ipcRenderer.invoke("templates:getById", id),
+    getActive: () => ipcRenderer.invoke("templates:getActive"),
+    create: (data) => ipcRenderer.invoke("templates:create", data),
+    update: (id: string, data) => ipcRenderer.invoke("templates:update", id, data),
+    setActive: (id: string, active: boolean) => ipcRenderer.invoke("templates:setActive", id, active),
+    delete: (id: string) => ipcRenderer.invoke("templates:delete", id)
+  },
+  tasks: {
+    list: (profileId?: string) => ipcRenderer.invoke("tasks:list", profileId),
+    create: (data) => ipcRenderer.invoke("tasks:create", data),
+    update: (id: string, data) => ipcRenderer.invoke("tasks:update", id, data),
+    resolve: (id: string) => ipcRenderer.invoke("tasks:resolve", id),
+    delete: (id: string) => ipcRenderer.invoke("tasks:delete", id),
+    counts: () => ipcRenderer.invoke("tasks:counts")
+  },
+  extensions: {
+    list: () => ipcRenderer.invoke("extensions:list"),
+    create: (data) => ipcRenderer.invoke("extensions:create", data),
+    update: (id: string, data) => ipcRenderer.invoke("extensions:update", id, data),
+    delete: (id: string) => ipcRenderer.invoke("extensions:delete", id),
+    assignmentsForProfile: (profileId: string) => ipcRenderer.invoke("extensions:assignmentsForProfile", profileId),
+    setAssignments: (profileId: string, extensionIds: string[]) => ipcRenderer.invoke("extensions:setAssignments", profileId, extensionIds),
+    batchSetAssignments: (profileIds: string[], extensionIds: string[]) => ipcRenderer.invoke("extensions:batchSetAssignments", profileIds, extensionIds)
+  },
+  team: {
+    listMembers: () => ipcRenderer.invoke("team:listMembers"),
+    createMember: (data) => ipcRenderer.invoke("team:createMember", data),
+    updateMember: (id: string, data) => ipcRenderer.invoke("team:updateMember", id, data),
+    deleteMember: (id: string) => ipcRenderer.invoke("team:deleteMember", id),
+    listWorkspaces: () => ipcRenderer.invoke("team:listWorkspaces"),
+    createWorkspace: (data) => ipcRenderer.invoke("team:createWorkspace", data),
+    activateWorkspace: (id: string) => ipcRenderer.invoke("team:activateWorkspace", id),
+    deleteWorkspace: (id: string) => ipcRenderer.invoke("team:deleteWorkspace", id)
+  },
+  apiTokens: {
+    list: () => ipcRenderer.invoke("apiTokens:list"),
+    create: (data) => ipcRenderer.invoke("apiTokens:create", data),
+    regenerate: (id: string) => ipcRenderer.invoke("apiTokens:regenerate", id),
+    delete: (id: string) => ipcRenderer.invoke("apiTokens:delete", id)
+  },
+  robot: {
+    start: (profileId: string, urls: string[]) => ipcRenderer.invoke("robot:start", profileId, urls),
+    stop: (profileId: string) => ipcRenderer.invoke("robot:stop", profileId),
+    status: (profileId: string) => ipcRenderer.invoke("robot:status", profileId)
+  },
+  human: {
+    type: (profileId: string, text: string) => ipcRenderer.invoke("human:type", profileId, text)
   }
 };
 

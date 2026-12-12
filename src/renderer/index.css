@@ -1,65 +1,97 @@
 @import "tailwindcss";
 @import "./styles/tokens.css";
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+/* Map the IRIS design tokens into Tailwind v4 theme variables so utilities
+   such as bg-iris-bg-raised / text-iris-text-dim / border-iris-border work. */
+@theme inline {
+  --color-iris-bg-deep: var(--iris-bg-deep);
+  --color-iris-bg-base: var(--iris-bg-base);
+  --color-iris-bg-raised: var(--iris-bg-raised);
+  --color-iris-bg-hover: var(--iris-bg-hover);
+  --color-iris-bg-inset: var(--iris-bg-inset);
+  --color-iris-bg-subtle: var(--iris-bg-subtle);
+
+  --color-iris-border: var(--iris-border);
+  --color-iris-border-light: var(--iris-border-light);
+  --color-iris-border-strong: var(--iris-border-strong);
+
+  --color-iris-accent: var(--iris-accent);
+  --color-iris-accent-hi: var(--iris-accent-hi);
+  --color-iris-accent-soft: var(--iris-accent-soft);
+
+  --color-iris-gold: var(--iris-gold);
+  --color-iris-gold-soft: var(--iris-gold-soft);
+
+  --color-iris-text: var(--iris-text);
+  --color-iris-text-dim: var(--iris-text-dim);
+  --color-iris-text-muted: var(--iris-text-muted);
+
+  --color-iris-success: var(--iris-success);
+  --color-iris-success-soft: var(--iris-success-soft);
+  --color-iris-warn: var(--iris-warn);
+  --color-iris-warn-soft: var(--iris-warn-soft);
+  --color-iris-danger: var(--iris-danger);
+  --color-iris-danger-soft: var(--iris-danger-soft);
+  --color-iris-info: var(--iris-info);
+  --color-iris-info-soft: var(--iris-info-soft);
+
+  --shadow-card: var(--iris-shadow-card);
+  --shadow-card-hover: var(--iris-shadow-card-hover);
+  --shadow-pop: var(--iris-shadow-pop);
+  --shadow-glow: var(--iris-shadow-glow);
+
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  min-height: 100%;
 }
 
 body {
   overflow: hidden;
-  background: var(--iris-gradient-1);
+  background: var(--iris-bg-deep);
   color: var(--iris-text);
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: var(--iris-text-base);
   position: relative;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* Abstract swirling pattern overlay */
+/* Quiet light surface behind the app shell. */
 body::before {
   content: "";
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background:
-    radial-gradient(ellipse at 20% 20%, rgba(61, 20, 64, 0.4) 0%, transparent 50%),
-    radial-gradient(ellipse at 80% 80%, rgba(74, 14, 26, 0.3) 0%, transparent 50%),
-    radial-gradient(ellipse at 40% 60%, rgba(46, 24, 64, 0.2) 0%, transparent 40%);
+  inset: 0;
+  background: var(--iris-bg-deep);
   pointer-events: none;
   z-index: 0;
 }
 
-/* Abstract swirls effect */
-body::after {
-  content: "";
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-image:
-    radial-gradient(circle at 30% 70%, rgba(123, 58, 139, 0.1) 0%, transparent 30%),
-    radial-gradient(circle at 70% 30%, rgba(212, 175, 55, 0.05) 0%, transparent 25%);
-  pointer-events: none;
-  z-index: 0;
-  animation: float 20s ease-in-out infinite;
-}
-
-@keyframes float {
-  0%, 100% {
-    transform: translate(0, 0) scale(1);
-  }
-  50% {
-    transform: translate(20px, -20px) scale(1.1);
-  }
-}
-
-/* Ensure content is above background */
 #root {
   position: relative;
   z-index: 1;
+  isolation: isolate;
+}
+
+button {
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+img,
+svg {
+  display: block;
 }
 
 /* Focus visible styles using gold token */
@@ -68,27 +100,118 @@ body::after {
   outline-offset: 2px;
 }
 
-/* Electron draggable region */
+/* Electron draggable regions */
+.iris-drag,
 .app-region-drag {
   -webkit-app-region: drag;
 }
 
+.iris-no-drag,
 .app-region-no-drag {
   -webkit-app-region: no-drag;
 }
 
-/* Glass effect for cards */
-.glass {
-  background: rgba(46, 24, 64, 0.6);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--iris-border-light);
+/* Thin, quiet scrollbars */
+.iris-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--iris-border-strong) transparent;
 }
 
-/* Subtle glow effect */
+.iris-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.iris-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.iris-scroll::-webkit-scrollbar-thumb {
+  background: var(--iris-border);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+.iris-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--iris-border-strong);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+
+/* Surfaces */
+.glass {
+  background: color-mix(in srgb, var(--iris-bg-base) 82%, transparent);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--iris-border);
+}
+
+.iris-card {
+  background: var(--iris-bg-raised);
+  border: 1px solid var(--iris-border);
+  border-radius: var(--iris-radius-lg);
+  box-shadow: var(--iris-shadow-card);
+}
+
+.iris-inset {
+  background: var(--iris-bg-inset);
+  border: 1px solid var(--iris-border);
+  border-radius: var(--iris-radius-md);
+}
+
 .glow-accent {
-  box-shadow: 0 0 20px var(--iris-accent-glow);
+  box-shadow: 0 0 22px var(--iris-accent-glow);
 }
 
 .glow-gold {
   box-shadow: 0 0 15px var(--iris-gold-glow);
+}
+
+/* Running profile accent */
+.iris-running {
+  border-color: color-mix(in srgb, var(--iris-success) 55%, var(--iris-border));
+  box-shadow: var(--iris-shadow-glow);
+}
+
+/* Subtle dotted texture used by empty states / template cards */
+.iris-dots {
+  background-image: radial-gradient(rgba(16, 24, 40, 0.06) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Line clamping */
+.iris-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes iris-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.iris-animate-in {
+  animation: iris-fade-in 0.16s ease-out;
+}
+
+@keyframes iris-slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.iris-slide-in {
+  animation: iris-slide-in 0.2s ease-out;
 }

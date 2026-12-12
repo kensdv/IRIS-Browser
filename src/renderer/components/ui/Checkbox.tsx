@@ -18,14 +18,14 @@ export function Checkbox({ label, className, checked, ...props }: CheckboxProps)
         />
         <div
           className={cn(
-            "w-4 h-4 rounded border border-iris-border bg-iris-bg-base transition-colors peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-iris-gold peer-checked:bg-iris-accent peer-checked:border-iris-accent peer-hover:border-iris-accent-hi peer-disabled:opacity-50 peer-disabled:cursor-not-allowed",
+            "grid h-4 w-4 place-items-center rounded-[4px] border border-iris-border-strong bg-iris-bg-raised transition-colors peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-iris-accent/35 peer-checked:border-iris-accent peer-checked:bg-iris-accent peer-hover:border-iris-accent peer-disabled:opacity-50 peer-disabled:cursor-not-allowed",
             className
           )}
         >
-          {checked && <Check className="w-3 h-3 text-iris-text m-0.5" />}
+          {checked && <Check className="h-3 w-3 text-white" strokeWidth={3} />}
         </div>
       </div>
-      {label && <span className="text-sm text-iris-text">{label}</span>}
+      {label && <span className="text-[13px] text-iris-text">{label}</span>}
     </label>
   );
 }

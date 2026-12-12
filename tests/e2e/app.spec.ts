@@ -1,65 +1,40 @@
-import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { test, expect, _electron as electron } from '@playwright/test';
+import fs from 'fs';
 import path from 'path';
 
-test.describe('IRIS Browser E2E', () => {
-  let app: any;
-  let window: any;
+const APP_ROOT = path.resolve(__dirname, '..', '..');
+const MAIN_ENTRY = path.join(APP_ROOT, 'dist', 'main', 'index.js');
+const RENDERER_HTML = path.join(APP_ROOT, 'dist', 'renderer', 'index.html');
+const BUILD_AVAILABLE = fs.existsSync(MAIN_ENTRY) && fs.existsSync(RENDERER_HTML);
 
-  test.beforeAll(async () => {
-    // Launch Electron app
-    const electronPath = path.join(__dirname, '..', '..', 'dist', 'main', 'index.js');
-    const appPath = path.join(__dirname, '..', '..');
-    
-    // For development, we'd use the built app
-    // This is a placeholder structure
-    console.log('E2E test requires built Electron app');
-  });
+test.describe.configure({ mode: 'serial' });
 
-  test.afterAll(async () => {
-    if (app) {
+test.describe('IRIS Browser E2E smoke', () => {
+  test('launches the built Electron app and renders the shell', async () => {
+    test.skip(
+      !BUILD_AVAILABLE,
+      `Built app not found (need ${MAIN_ENTRY} and ${RENDERER_HTML}). Run "npm run build" first.`
+    );
+
+    const app = await electron.launch({ args: ['.'], cwd: APP_ROOT });
+    try {
+      const window = await app.firstWindow();
+      await window.waitForLoadState('domcontentloaded');
+
+      // The built main entry may render either the renderer bundle or a simple
+      // inline document, so accept either a matching title or a mounted root.
+      await expect
+        .poll(async () => {
+          const title = await window.title();
+          const hasRoot = (await window.locator('#root').count()) > 0;
+          return /IRIS/i.test(title) || hasRoot;
+        })
+        .toBe(true);
+
+      const bodyText = await window.locator('body').innerText();
+      expect(bodyText.length).toBeGreaterThan(0);
+    } finally {
       await app.close();
     }
-  });
-
-  test('should create a profile', async () => {
-    // Placeholder for profile creation test
-    // This would:
-    // 1. Launch the app
-    // 2. Navigate to Profiles page
-    // 3. Click "Create Profile"
-    // 4. Fill in profile details
-    // 5. Save and verify in list
-  });
-
-  test('should import .irisport bundle', async () => {
-    // Placeholder for import test
-    // This would:
-    // 1. Use fixture .irisport bundle
-    // 2. Click "Import Remote"
-    // 3. Select file
-    // 4. Verify import review screen shows correct data
-    // 5. Complete import
-  });
-
-  test('should launch session with cookies applied', async () => {
-    // Placeholder for session launch test
-    // This would:
-    // 1. Import bundle with cookies
-    // 2. Assign mock proxy
-    // 3. Launch session
-    // 4. Connect over CDP
-    // 5. Navigate to test server
-    // 6. Verify cookies in document.cookie
-    // 7. Verify UA matches fingerprint
-  });
-
-  test('should block launch on egress mismatch', async () => {
-    // Placeholder for egress preflight test
-    // This would:
-    // 1. Create profile with expected geo
-    // 2. Mock GeoIP to return different geo
-    // 3. Attempt launch
-    // 4. Verify blocked with mismatch message
   });
 });

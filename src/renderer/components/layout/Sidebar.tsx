@@ -1,88 +1,142 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Users, Shield, LayoutTemplate, Trash, ScrollText, Settings } from "lucide-react";
+import { HelpCircle } from "lucide-react";
 import { cn } from "../../lib/utils";
-import { Badge } from "../ui";
+import { Logo } from "../brand";
+import { NotificationBell } from "../notifications/NotificationBell";
 
-interface SidebarItem {
+interface NavItem {
   id: string;
   label: string;
-  icon: React.ReactNode;
   path: string;
+  countKey?: "profiles" | "proxies" | "templates" | "trash";
 }
 
-const sidebarItems: SidebarItem[] = [
-  { id: "profiles", label: "Profiles", icon: <Users className="w-5 h-5" />, path: "/profiles" },
-  { id: "proxies", label: "Proxies", icon: <Shield className="w-5 h-5" />, path: "/proxies" },
-  { id: "templates", label: "Templates", icon: <LayoutTemplate className="w-5 h-5" />, path: "/templates" },
-  { id: "trash", label: "Trash", icon: <Trash className="w-5 h-5" />, path: "/trash" },
-  { id: "log", label: "Action Log", icon: <ScrollText className="w-5 h-5" />, path: "/log" },
-  { id: "settings", label: "Settings", icon: <Settings className="w-5 h-5" />, path: "/settings" }
+const navItems: NavItem[] = [
+  { id: "profiles", label: "Profiles", path: "/profiles", countKey: "profiles" },
+  { id: "proxies", label: "Proxies & VPN", path: "/proxies", countKey: "proxies" },
+  { id: "templates", label: "Templates", path: "/templates", countKey: "templates" },
+  { id: "extensions", label: "Extensions", path: "/extensions" },
+  { id: "trash", label: "Trash bin", path: "/trash", countKey: "trash" },
+  { id: "team", label: "Team", path: "/team" },
+  { id: "log", label: "Action Log", path: "/log" },
+  { id: "settings", label: "Settings", path: "/settings" }
 ];
 
-const STORAGE_KEY = "iris-sidebar-collapsed";
+interface Counts {
+  profiles: number;
+  proxies: number;
+  trash: number;
+  templates: number;
+}
 
 export function Sidebar() {
-  const [collapsed, setCollapsed] = useState(() => {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    return stored === "true";
-  });
+  const [counts, setCounts] = useState<Counts>({ profiles: 0, proxies: 0, trash: 0, templates: 0 });
+
+  const loadCounts = useCallback(async () => {
+    try {
+      const [active, archived, proxies, templates] = await Promise.all([
+        window.iris.profiles.list(false),
+        window.iris.profiles.list(true),
+        window.iris.proxies.list(),
+        window.iris.templates.list().catch(() => [])
+      ]);
+      setCounts({
+        profiles: active.length,
+        proxies: proxies.length,
+        trash: archived.length,
+        templates: templates.length
+      });
+    } catch {
+      // The main process may still be starting; keep the last known counts.
+    }
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, String(collapsed));
-  }, [collapsed]);
+    loadCounts();
+  }, [loadCounts]);
 
-  const toggleCollapse = () => setCollapsed(!collapsed);
+  useEffect(() => {
+    const refresh = () => loadCounts();
+    window.addEventListener("iris:data-changed", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("iris:data-changed", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [loadCounts]);
 
   return (
-    <aside
-      className={cn(
-        "flex flex-col glass border-r border-iris-border-light transition-all duration-300 ease-in-out",
-        collapsed ? "w-16" : "w-60"
-      )}
-    >
-      {/* Navigation items */}
-      <nav className="flex-1 py-2 overflow-y-auto">
-        {sidebarItems.map((item) => (
-          <NavLink
-            key={item.id}
-            to={item.path}
-            className={({ isActive }) =>
-              cn(
-                "flex items-center gap-3 px-3 py-2 mx-2 my-1 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold",
-                isActive
-                  ? "bg-iris-accent/50 text-iris-text relative glow-accent"
-                  : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover/50"
-              )
-            }
-          >
-            {isActive && (
-              <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-6 bg-iris-gold rounded-r glow-gold" />
-            )}
-            <div className="flex-shrink-0">{item.icon}</div>
-            {!collapsed && <span className="text-sm font-medium">{item.label}</span>}
-          </NavLink>
-        ))}
+    <div className="flex h-[56px] shrink-0 items-center gap-3 border-b border-iris-border bg-iris-bg-base px-4">
+      <NavLink
+        to="/profiles"
+        className="iris-no-drag flex shrink-0 items-center gap-2 rounded-md pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent"
+        aria-label="IRIS home"
+      >
+        <Logo size={22} />
+        <span className="text-[15px] font-semibold tracking-[0.2em] text-iris-text">IRIS</span>
+      </NavLink>
+
+      <nav className="iris-no-drag flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto" aria-label="Primary">
+        {navItems.map((item) => {
+          const count = item.countKey ? counts[item.countKey] : 0;
+          return (
+            <NavLink
+              key={item.id}
+              to={item.path}
+              className={({ isActive }) =>
+                cn(
+                  "relative flex shrink-0 items-center gap-1.5 px-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent",
+                  isActive
+                    ? "font-medium text-iris-accent"
+                    : "text-iris-text-dim hover:text-iris-text"
+                )
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <span>{item.label}</span>
+                  {count > 0 && (
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums leading-none",
+                        isActive ? "bg-iris-accent-soft text-iris-accent" : "bg-iris-bg-hover text-iris-text-muted"
+                      )}
+                    >
+                      {count}
+                    </span>
+                  )}
+                  <span
+                    className={cn(
+                      "absolute inset-x-2 bottom-0 h-0.5 rounded-full transition-colors",
+                      isActive ? "bg-iris-accent" : "bg-transparent"
+                    )}
+                  />
+                </>
+              )}
+            </NavLink>
+          );
+        })}
       </nav>
 
-      {/* Footer */}
-      <div className="p-3 border-t border-iris-border-light">
-        {!collapsed && (
-          <div className="mb-3">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs text-iris-text-dim">IRIS v0.1.0</span>
-              <Badge variant="gold" className="text-xs">3 / 10</Badge>
-            </div>
-          </div>
-        )}
-        <button
-          onClick={toggleCollapse}
-          className="w-full flex items-center justify-center p-2 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover/50 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold"
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+      <div className="iris-no-drag ml-auto flex shrink-0 items-center gap-1.5">
+        <div
+          className="flex items-center gap-2 rounded-full border border-iris-border bg-iris-bg-inset px-3 py-1.5"
+          title="Local workspace"
         >
-          {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          <span className="h-1.5 w-1.5 rounded-full bg-iris-success" />
+          <span className="text-[12px] font-medium text-iris-text-dim">Local workspace</span>
+        </div>
+        <button
+          type="button"
+          className="grid h-8 w-8 place-items-center rounded-md text-iris-text-dim transition-colors hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent"
+          aria-label="Help"
+          title="Help & documentation"
+        >
+          <HelpCircle className="h-[18px] w-[18px]" />
         </button>
+        <NotificationBell />
       </div>
-    </aside>
+    </div>
   );
 }

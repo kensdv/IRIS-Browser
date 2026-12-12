@@ -1,605 +1,1179 @@
-import React, { useState, useEffect } from "react";
-import { Button, Input, Badge, EmptyState, Table, Toggle, Select } from "../components/ui";
-import { Plus, Trash2, Folder as FolderIcon, Tag as TagIcon, Copy, RefreshCw, Key, Globe, Code, Settings as SettingsIcon, Trash, Info, CheckCircle, AlertCircle, Cpu, Shield } from "lucide-react";
-import type { Folder, Tag } from "../../../shared/ipc";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  CheckCircle,
+  Copy,
+  Database,
+  ExternalLink,
+  Folder as FolderIcon,
+  FolderOpen,
+  Info,
+  KeyRound,
+  Keyboard,
+  LayoutGrid,
+  Moon,
+  Palette,
+  Pencil,
+  Pin,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Settings2,
+  Shield,
+  Sun,
+  Tag as TagIcon,
+  Trash2,
+  User
+} from "lucide-react";
+import {
+  Badge,
+  Button,
+  IconButton,
+  Input,
+  Modal,
+  PageHeader,
+  SegmentedControl,
+  Select,
+  Toggle
+} from "../components/ui";
+import { Logo } from "../components/brand";
+import { cn } from "../lib/utils";
+import { ApiTokensSection } from "../components/settings/ApiTokensSection";
+import {
+  ColorPicker,
+  PALETTE,
+  SettingsRow,
+  SettingsSection,
+  toFileUrl
+} from "../components/settings/primitives";
+import type { Folder, Tag } from "../../shared/ipc";
+
+/* -------------------------------------------------------------------------- */
+/* Local preferences                                                          */
+/* -------------------------------------------------------------------------- */
+
+type SettingsTab =
+  | "account"
+  | "appearance"
+  | "tokens"
+  | "additional"
+  | "folders"
+  | "tags"
+  | "hotkeys"
+  | "about";
+
+const TABS: {
+  id: SettingsTab;
+  label: string;
+  icon: React.ReactNode;
+  hint: string;
+}[] = [
+  { id: "account", label: "Account", icon: <User className="h-4 w-4" />, hint: "Workspace identity" },
+  { id: "appearance", label: "Appearance", icon: <Palette className="h-4 w-4" />, hint: "Theme & density" },
+  { id: "tokens", label: "API Tokens", icon: <KeyRound className="h-4 w-4" />, hint: "Local automation" },
+  { id: "additional", label: "Additional", icon: <Settings2 className="h-4 w-4" />, hint: "Storage & health" },
+  { id: "folders", label: "Folders", icon: <FolderIcon className="h-4 w-4" />, hint: "Group profiles" },
+  { id: "tags", label: "Tags", icon: <TagIcon className="h-4 w-4" />, hint: "Cross-folder labels" },
+  { id: "hotkeys", label: "Hotkeys", icon: <Keyboard className="h-4 w-4" />, hint: "Keyboard reference" },
+  { id: "about", label: "About", icon: <Info className="h-4 w-4" />, hint: "Version & links" }
+];
+
+const LANGUAGE_OPTIONS = [
+  { value: "en", label: "English" },
+  { value: "es", label: "Español" },
+  { value: "fr", label: "Français" },
+  { value: "de", label: "Deutsch" },
+  { value: "pt", label: "Português" },
+  { value: "zh", label: "中文" }
+];
+
+const THEME_OPTIONS: { value: "light" | "dark" | "system"; label: string; icon: React.ReactNode }[] = [
+  { value: "light", label: "Light", icon: <Sun className="h-3.5 w-3.5" /> },
+  { value: "dark", label: "Dark", icon: <Moon className="h-3.5 w-3.5" /> },
+  { value: "system", label: "System", icon: <LayoutGrid className="h-3.5 w-3.5" /> }
+];
+
+const LOCAL_PREFIX = "iris.setting.";
+
+function readLocalSettings(): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (!key || !key.startsWith(LOCAL_PREFIX)) continue;
+      const raw = localStorage.getItem(key);
+      if (raw == null) continue;
+      try {
+        result[key.slice(LOCAL_PREFIX.length)] = JSON.parse(raw);
+      } catch {
+        result[key.slice(LOCAL_PREFIX.length)] = raw;
+      }
+    }
+  } catch {
+    // localStorage can be unavailable in hardened environments.
+  }
+  return result;
+}
+
+function writeLocalSetting(key: string, value: unknown) {
+  try {
+    localStorage.setItem(`${LOCAL_PREFIX}${key}`, JSON.stringify(value));
+  } catch {
+    // Ignore storage failures; the main-process setting is the source of truth.
+  }
+}
+
+function applyTheme(mode: string) {
+  const prefersDark =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const resolved = mode === "system" ? (prefersDark ? "dark" : "light") : mode;
+  document.documentElement.dataset.theme = resolved === "dark" ? "dark" : "light";
+}
+
+function formatBytes(bytes: number | null): string {
+  if (bytes == null) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Hotkeys reference                                                          */
+/* -------------------------------------------------------------------------- */
+
+const HOTKEY_GROUPS: { title: string; items: { keys: string[]; label: string }[] }[] = [
+  {
+    title: "Navigate",
+    items: [
+      { keys: ["Shift", "1"], label: "Go to Profiles" },
+      { keys: ["Shift", "2"], label: "Create a new profile" },
+      { keys: ["Shift", "3"], label: "Go to Settings" },
+      { keys: ["Shift", "4"], label: "Go to Proxies & VPN" },
+      { keys: ["Shift", "5"], label: "Go to Templates" },
+      { keys: ["Shift", "6"], label: "Create a new template" }
+    ]
+  },
+  {
+    title: "Profile actions",
+    items: [
+      { keys: ["Alt", "Q"], label: "Open quick profile search" },
+      { keys: ["Alt", "A"], label: "Toggle the tag filter" },
+      { keys: ["Alt", "W"], label: "Launch selected profiles" },
+      { keys: ["Alt", "E"], label: "Stop selected profiles" },
+      { keys: ["Alt", "D"], label: "Delete selected profiles" },
+      { keys: ["Alt", "R"], label: "Set proxy for selection" },
+      { keys: ["Alt", "C"], label: "Set tags for selection" },
+      { keys: ["Alt", "X"], label: "Export selected profiles" }
+    ]
+  },
+  {
+    title: "Lists & editing",
+    items: [
+      { keys: ["Ctrl", "F"], label: "Focus the search field" },
+      { keys: ["Shift", "R"], label: "Refresh the current list" },
+      { keys: ["Shift", "A"], label: "Select all rows" },
+      { keys: ["Shift", "X"], label: "Archive selected profiles" },
+      { keys: ["Shift", "Z"], label: "Restore selected from trash" },
+      { keys: ["Shift", "C"], label: "Clone selected profiles" },
+      { keys: ["Shift", "V"], label: "Move selection to a folder" },
+      { keys: ["Shift", "L"], label: "Switch interface language" }
+    ]
+  }
+];
+
+function Keycap({ children }: { children: React.ReactNode }) {
+  return (
+    <kbd className="inline-flex h-6 min-w-6 items-center justify-center rounded border border-iris-border bg-iris-bg-inset px-1.5 font-mono text-[11px] font-medium text-iris-text-dim">
+      {children}
+    </kbd>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* -------------------------------------------------------------------------- */
+
+interface ListModalState {
+  kind: "folder" | "tag";
+  mode: "create" | "rename";
+  id?: string;
+  name: string;
+  color: string;
+}
 
 export function Settings() {
-  const [activeTab, setActiveTab] = useState<"general" | "browser" | "storage" | "automation" | "about" | "folders" | "tags">("general");
+  const [activeTab, setActiveTab] = useState<SettingsTab>("account");
+  const [settings, setSettings] = useState<Record<string, any>>(() => readLocalSettings());
   const [folders, setFolders] = useState<Folder[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [tagUsage, setTagUsage] = useState<Map<string, number>>(new Map());
-  
-  const [apiToken, setApiToken] = useState("");
-  const [apiPort, setApiPort] = useState(50325);
-  const [newPort, setNewPort] = useState(50325);
-  const [apiEnabled, setApiEnabled] = useState(true);
-  
-  const [settings, setSettings] = useState<any>({});
+  const [folderUsage, setFolderUsage] = useState<Map<string, number>>(new Map());
+
   const [dataDirectory, setDataDirectory] = useState("");
-  const [healthCheck, setHealthCheck] = useState<{ passed: boolean; message: string; capabilities: any } | null>(null);
+  const [appVersion, setAppVersion] = useState("0.1.0");
+  const [healthCheck, setHealthCheck] = useState<{
+    passed: boolean;
+    message: string;
+    capabilities: any;
+  } | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [cacheBytes, setCacheBytes] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [workspaceEmail, setWorkspaceEmail] = useState("");
+  const [workspaceLabel, setWorkspaceLabel] = useState("");
+
+  const [listModal, setListModal] = useState<ListModalState | null>(null);
+  const [listBusy, setListBusy] = useState(false);
+
+  const compact = !!settings.compactDensity;
+  const theme = (settings.theme as string) || "light";
+
+  const loadData = async () => {
+    const [settingsData, dataDir, health, version, folderList, tagList, activeProfiles, archivedProfiles] =
+      await Promise.all([
+        window.iris.settings.get().catch(() => ({})),
+        window.iris.settings.getDataDirectory().catch(() => ""),
+        window.iris.settings.getHealthCheck().catch(() => null),
+        window.iris.getVersion().catch(() => "0.1.0"),
+        window.iris.folders.list().catch(() => [] as Folder[]),
+        window.iris.tags.list().catch(() => [] as Tag[]),
+        window.iris.profiles.list(false).catch(() => []),
+        window.iris.profiles.list(true).catch(() => [])
+      ]);
+
+    const merged = { ...readLocalSettings(), ...(settingsData || {}) };
+    setSettings(merged);
+    setWorkspaceEmail(String(merged.workspaceEmail ?? ""));
+    setWorkspaceLabel(String(merged.workspaceLabel ?? ""));
+    setDataDirectory(dataDir);
+    setHealthCheck(health);
+    setAppVersion(version || "0.1.0");
+    setFolders(folderList);
+    setTags(tagList);
+
+    const folderCounts = new Map<string, number>();
+    for (const profile of [...activeProfiles, ...archivedProfiles]) {
+      if (!profile.folder_id) continue;
+      folderCounts.set(profile.folder_id, (folderCounts.get(profile.folder_id) ?? 0) + 1);
+    }
+    setFolderUsage(folderCounts);
+
+    const usage = new Map<string, number>();
+    for (const tag of tagList) {
+      usage.set(tag.id, await window.iris.tags.getUsage(tag.id).catch(() => 0));
+    }
+    setTagUsage(usage);
+
+    try {
+      const estimate = await navigator.storage?.estimate?.();
+      setCacheBytes(estimate?.usage ?? null);
+    } catch {
+      setCacheBytes(null);
+    }
+  };
 
   useEffect(() => {
     loadData();
   }, []);
 
-  const loadData = async () => {
-    const [foldersData, tagsData, token, port, enabled, settingsData, dataDir, healthCheckData] = await Promise.all([
-      window.iris.folders.list(),
-      window.iris.tags.list(),
-      window.iris.api.getToken(),
-      window.iris.api.getPort(),
-      window.iris.api.isEnabled(),
-      window.iris.settings.get(),
-      window.iris.settings.getDataDirectory(),
-      window.iris.settings.getHealthCheck()
-    ]);
-    setFolders(foldersData);
-    setTags(tagsData);
-    setApiToken(token);
-    setApiPort(port);
-    setNewPort(port);
-    setApiEnabled(enabled);
-    setSettings(settingsData);
-    setDataDirectory(dataDir);
-    setHealthCheck(healthCheckData);
-    
-    const usageMap = new Map<string, number>();
-    for (const tag of tagsData) {
-      usageMap.set(tag.id, await window.iris.tags.getUsage(tag.id));
-    }
-    setTagUsage(usageMap);
+  useEffect(() => {
+    applyTheme(theme);
+    if (theme !== "system") return;
+    const query = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!query?.addEventListener) return;
+    const listener = () => applyTheme("system");
+    query.addEventListener("change", listener);
+    return () => query.removeEventListener("change", listener);
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.density = compact ? "compact" : "comfortable";
+  }, [compact]);
+
+  const flash = (message: string) => {
+    setNotice(message);
+    window.setTimeout(() => setNotice(null), 4000);
   };
 
-  const handleRegenerateToken = async () => {
-    if (confirm("Regenerate API token? Existing connections will fail.")) {
-      const newToken = await window.iris.api.regenerateToken();
-      setApiToken(newToken);
+  const updateSetting = async (key: string, value: unknown) => {
+    setSettings((current) => ({ ...current, [key]: value }));
+    writeLocalSetting(key, value);
+    try {
+      await window.iris.settings.set({ [key]: value });
+    } catch {
+      // The value remains persisted locally if the main process rejects it.
     }
   };
 
-  const handleUpdatePort = async () => {
-    await window.iris.api.setPort(newPort);
-    setApiPort(newPort);
-    alert("Port updated. Restart IRIS for changes to take effect.");
+  const copyToClipboard = async (text: string, message = "Copied to clipboard.") => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      flash(message);
+    } catch {
+      flash("Could not copy to clipboard.");
+    }
   };
 
-  const handleToggleApi = async () => {
-    const newEnabled = !apiEnabled;
-    await window.iris.api.setEnabled(newEnabled);
-    setApiEnabled(newEnabled);
-    alert("API setting updated. Restart IRIS for changes to take effect.");
+  const openPath = (path: string) => {
+    if (!path) return;
+    window.open(toFileUrl(path), "_blank");
+  };
+
+  const refreshHealth = async () => {
+    setHealthLoading(true);
+    try {
+      setHealthCheck(await window.iris.settings.getHealthCheck());
+    } finally {
+      setHealthLoading(false);
+    }
   };
 
   const handleClearChromeData = async () => {
-    if (confirm("Clear all Chrome data caches? This will close all running profiles.")) {
-      await window.iris.settings.clearChromeData();
-      alert("Chrome data cleared.");
+    if (!confirm("Clear all Chrome data caches? This will close all running profiles.")) return;
+    await window.iris.settings.clearChromeData();
+    try {
+      const estimate = await navigator.storage?.estimate?.();
+      setCacheBytes(estimate?.usage ?? null);
+    } catch {
+      setCacheBytes(null);
+    }
+    flash("Chrome data cleared.");
+  };
+
+  const handleResetOnboarding = async () => {
+    if (!confirm("Reset onboarding? It will show again the next time IRIS starts.")) return;
+    await window.iris.settings.setOnboardingCompleted(false);
+    flash("Onboarding reset. Restart IRIS to run it again.");
+  };
+
+  const saveWorkspace = async () => {
+    await updateSetting("workspaceEmail", workspaceEmail.trim());
+    await updateSetting("workspaceLabel", workspaceLabel.trim());
+    flash("Workspace details saved locally.");
+  };
+
+  /* ------------------------------ folders ------------------------------ */
+
+  const openCreateList = (kind: "folder" | "tag") => {
+    setListModal({
+      kind,
+      mode: "create",
+      name: "",
+      color: PALETTE[kind === "folder" ? 0 : 1]
+    });
+  };
+
+  const openRenameList = (kind: "folder" | "tag", item: Folder | Tag) => {
+    setListModal({
+      kind,
+      mode: "rename",
+      id: item.id,
+      name: item.name,
+      color: item.color
+    });
+  };
+
+  const handleSaveList = async () => {
+    if (!listModal) return;
+    const name = listModal.name.trim();
+    if (!name) return;
+    setListBusy(true);
+    try {
+      if (listModal.kind === "folder") {
+        if (listModal.mode === "create") {
+          await window.iris.folders.create({ name, color: listModal.color });
+        } else if (listModal.id) {
+          await window.iris.folders.update(listModal.id, { name, color: listModal.color });
+        }
+      } else if (listModal.mode === "create") {
+        await window.iris.tags.create({ name, color: listModal.color });
+      } else if (listModal.id) {
+        await window.iris.tags.update(listModal.id, { name, color: listModal.color });
+      }
+      setListModal(null);
+      await loadData();
+      window.dispatchEvent(new CustomEvent("iris:data-changed"));
+    } finally {
+      setListBusy(false);
     }
   };
 
-  const handleUpdateSetting = async (key: string, value: any) => {
-    await window.iris.settings.set({ [key]: value });
-    setSettings({ ...settings, [key]: value });
+  const handleDeleteFolder = async (folder: Folder) => {
+    if (!confirm(`Delete folder "${folder.name}"? Profiles stay but become ungrouped.`)) return;
+    await window.iris.folders.delete(folder.id);
+    await loadData();
+    window.dispatchEvent(new CustomEvent("iris:data-changed"));
   };
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
+  const handleMoveFolder = async (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= folders.length) return;
+    const next = [...folders];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    setFolders(next);
+    await window.iris.folders.reorder(next.map((folder) => folder.id));
   };
 
-  const colors = [
-    "#6366f1", "#8b5cf6", "#d946ef", "#ec4899", "#f43f5e",
-    "#f97316", "#eab308", "#84cc16", "#22c55e", "#14b8a6",
-    "#06b6d4", "#3b82f6", "#64748b"
-  ];
+  const handleToggleFolderAccess = async (folder: Folder) => {
+    const nextValue = folder.allow_move_without_access ? 0 : 1;
+    setFolders((current) =>
+      current.map((item) =>
+        item.id === folder.id ? { ...item, allow_move_without_access: nextValue } : item
+      )
+    );
+    await window.iris.folders
+      .update(folder.id, { allow_move_without_access: nextValue })
+      .catch(() => undefined);
+  };
+
+  const handleDeleteTag = async (tag: Tag) => {
+    if (!confirm(`Delete tag "${tag.name}"? It will be removed from all profiles.`)) return;
+    await window.iris.tags.delete(tag.id);
+    await loadData();
+    window.dispatchEvent(new CustomEvent("iris:data-changed"));
+  };
+
+  const healthCapabilities = useMemo(() => {
+    const capabilities = healthCheck?.capabilities;
+    if (!capabilities) return [];
+    return [
+      ["Kernel-level spoofing", capabilities.kernelLevelSpoofing],
+      ["WebGL spoofing", capabilities.webglSpoofing],
+      ["Canvas spoofing", capabilities.canvasSpoofing],
+      ["Audio spoofing", capabilities.audioSpoofing],
+      ["Font spoofing", capabilities.fontSpoofing],
+      ["WebRTC control", capabilities.webrtcControl]
+    ] as [string, unknown][];
+  }, [healthCheck]);
 
   return (
-    <div className="h-full flex flex-col">
-      <div className="flex border-b border-iris-border overflow-x-auto">
-        <button
-          onClick={() => setActiveTab("general")}
-          className={`px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-            activeTab === "general"
-              ? "text-iris-text border-b-2 border-iris-accent bg-iris-bg-raised"
-              : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-          }`}
-        >
-          General
-        </button>
-        <button
-          onClick={() => setActiveTab("browser")}
-          className={`px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-            activeTab === "browser"
-              ? "text-iris-text border-b-2 border-iris-accent bg-iris-bg-raised"
-              : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-          }`}
-        >
-          Browser
-        </button>
-        <button
-          onClick={() => setActiveTab("storage")}
-          className={`px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-            activeTab === "storage"
-              ? "text-iris-text border-b-2 border-iris-accent bg-iris-bg-raised"
-              : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-          }`}
-        >
-          Storage
-        </button>
-        <button
-          onClick={() => setActiveTab("automation")}
-          className={`px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-            activeTab === "automation"
-              ? "text-iris-text border-b-2 border-iris-accent bg-iris-bg-raised"
-              : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-          }`}
-        >
-          Automation
-        </button>
-        <button
-          onClick={() => setActiveTab("folders")}
-          className={`px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-            activeTab === "folders"
-              ? "text-iris-text border-b-2 border-iris-accent bg-iris-bg-raised"
-              : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-          }`}
-        >
-          Folders
-        </button>
-        <button
-          onClick={() => setActiveTab("tags")}
-          className={`px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-            activeTab === "tags"
-              ? "text-iris-text border-b-2 border-iris-accent bg-iris-bg-raised"
-              : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-          }`}
-        >
-          Tags
-        </button>
-        <button
-          onClick={() => setActiveTab("about")}
-          className={`px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-            activeTab === "about"
-              ? "text-iris-text border-b-2 border-iris-accent bg-iris-bg-raised"
-              : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-          }`}
-        >
-          About
-        </button>
-      </div>
+    <div className="iris-scroll h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-6xl px-5 pb-12 pt-4">
+        <PageHeader
+          eyebrow="Configuration"
+          title="Settings"
+          subtitle="Account, appearance, automation and workspace preferences."
+        />
 
-      <div className="flex-1 overflow-auto p-4">
-        {activeTab === "general" && (
-          <div className="space-y-6 max-w-2xl">
-            <h2 className="text-lg font-medium text-iris-text">General Settings</h2>
-            
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <label className="text-sm text-iris-text">Start Minimized</label>
-                  <p className="text-xs text-iris-text-dim">Launch IRIS minimized to system tray</p>
-                </div>
-                <Toggle checked={settings.startMinimized} onChange={(checked) => handleUpdateSetting("startMinimized", checked)} />
-              </div>
+        <div className="mt-5 flex flex-col gap-5 md:flex-row">
+          <aside className="md:w-56 md:shrink-0">
+            <nav
+              className="iris-scroll flex gap-1 overflow-x-auto md:flex-col md:overflow-visible"
+              aria-label="Settings sections"
+            >
+              {TABS.map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "group flex shrink-0 items-center gap-2.5 rounded-md px-3 py-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent",
+                      active
+                        ? "bg-iris-accent-soft font-medium text-iris-accent"
+                        : "text-iris-text-dim hover:bg-iris-bg-hover hover:text-iris-text"
+                    )}
+                  >
+                    <span className={active ? "text-iris-accent" : "text-iris-text-muted"}>
+                      {tab.icon}
+                    </span>
+                    <span className="flex flex-col">
+                      <span>{tab.label}</span>
+                      <span className="hidden text-[11px] font-normal text-iris-text-muted md:block">
+                        {tab.hint}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
 
-              <div className="flex items-center justify-between">
-                <div>
-                  <label className="text-sm text-iris-text">Launch at Login</label>
-                  <p className="text-xs text-iris-text-dim">Start IRIS when you log in to your computer</p>
-                </div>
-                <Toggle checked={settings.launchAtLogin} onChange={(checked) => handleUpdateSetting("launchAtLogin", checked)} />
+            <div className="mt-4 hidden rounded-lg border border-iris-border bg-iris-bg-inset px-3 py-2.5 md:block">
+              <div className="flex items-center gap-2 text-[12px] font-medium text-iris-text">
+                <Shield className="h-3.5 w-3.5 text-iris-success" />
+                Local-first
               </div>
-
-              <div>
-                <label className="text-sm text-iris-text mb-2 block">Language</label>
-                <Select
-                  value={settings.language || "en"}
-                  onChange={(e) => handleUpdateSetting("language", e.target.value)}
-                  options={[
-                    { value: "en", label: "English" },
-                    { value: "es", label: "Español" },
-                    { value: "fr", label: "Français" },
-                    { value: "de", label: "Deutsch" },
-                    { value: "zh", label: "" }
-                  ]}
-                />
-              </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-iris-text-dim">
+                Profiles, cookies and tokens stay on this machine. Nothing syncs to a cloud.
+              </p>
             </div>
-          </div>
-        )}
+          </aside>
 
-        {activeTab === "browser" && (
-          <div className="space-y-6 max-w-2xl">
-            <h2 className="text-lg font-medium text-iris-text">Browser Settings</h2>
-            
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-4 bg-iris-bg-base border border-iris-border rounded">
-                <div>
-                  <label className="text-sm text-iris-text flex items-center gap-2">
-                    <Cpu className="w-4 h-4" />
-                    Use Patched Engine (Advanced)
-                  </label>
-                  <p className="text-xs text-iris-text-dim mt-1">
-                    Use kernel-level spoofing from patched Chromium binary. Overrides JS-level fingerprint injection for signals handled natively.
-                  </p>
-                </div>
-                <Toggle checked={settings.usePatchedEngine} onChange={(checked) => handleUpdateSetting("usePatchedEngine", checked)} />
+          <div className="min-w-0 flex-1 space-y-3">
+            {notice && (
+              <div className="rounded-md border border-iris-success/30 bg-iris-success-soft px-3 py-2 text-xs text-iris-success">
+                {notice}
               </div>
+            )}
 
-              <div>
-                <label className="text-sm text-iris-text mb-2 block">Preferred Binary</label>
-                <Select
-                  value={settings.preferredBinary || "system"}
-                  onChange={(e) => handleUpdateSetting("preferredBinary", e.target.value)}
-                  options={[
-                    { value: "system", label: "System Chromium" },
-                    { value: "bundled", label: "Bundled Chromium" }
-                  ]}
-                />
-              </div>
+            {/* ------------------------------ Account ------------------------------ */}
+            {activeTab === "account" && (
+              <>
+                <SettingsSection
+                  title="Workspace account"
+                  description="A local workspace identity. Stored on this machine only."
+                >
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Input
+                      label="Workspace email"
+                      type="email"
+                      value={workspaceEmail}
+                      onChange={(event) => setWorkspaceEmail(event.target.value)}
+                      placeholder="you@team.com"
+                    />
+                    <Input
+                      label="Workspace label"
+                      value={workspaceLabel}
+                      onChange={(event) => setWorkspaceLabel(event.target.value)}
+                      placeholder="e.g. Growth team"
+                    />
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-3">
+                    <p className="text-[11px] text-iris-text-muted">
+                      Used for display only. No account is created or verified.
+                    </p>
+                    <Button size="sm" onClick={saveWorkspace}>
+                      Save details
+                    </Button>
+                  </div>
+                </SettingsSection>
 
-              <div>
-                <label className="text-sm text-iris-text mb-2 block">Custom Chromium Path</label>
-                <Input
-                  value={settings.customChromiumPath || ""}
-                  onChange={(e) => handleUpdateSetting("customChromiumPath", e.target.value)}
-                  placeholder="/path/to/chromium"
-                />
-              </div>
+                <SettingsSection title="Preferences" description="Language, theme and session behaviour.">
+                  <SettingsRow title="Interface language" description="Applies across the app.">
+                    <Select
+                      value={settings.language || "en"}
+                      onChange={(event) => updateSetting("language", event.target.value)}
+                      options={LANGUAGE_OPTIONS}
+                      className="w-40"
+                    />
+                  </SettingsRow>
+                  <SettingsRow title="Theme" description="Light, dark or follow the system.">
+                    <SegmentedControl
+                      value={(theme as "light" | "dark" | "system") || "light"}
+                      options={THEME_OPTIONS}
+                      onChange={(value) => updateSetting("theme", value)}
+                      ariaLabel="Theme"
+                    />
+                  </SettingsRow>
+                  <SettingsRow
+                    title="Automatically sign out every 30 days"
+                    description="End the local session after 30 days of inactivity."
+                  >
+                    <Toggle
+                      checked={!!settings.autoSignOut30Days}
+                      onChange={(event) => updateSetting("autoSignOut30Days", event.target.checked)}
+                    />
+                  </SettingsRow>
+                </SettingsSection>
+              </>
+            )}
 
-              <div>
-                <label className="text-sm text-iris-text mb-2 block">Default Start URL</label>
-                <Input
-                  value={settings.defaultStartUrl || ""}
-                  onChange={(e) => handleUpdateSetting("defaultStartUrl", e.target.value)}
-                  placeholder="https://example.com"
-                />
-              </div>
-            </div>
-          </div>
-        )}
+            {/* ---------------------------- Appearance ---------------------------- */}
+            {activeTab === "appearance" && (
+              <>
+                <SettingsSection title="Theme" description="Choose how the workspace looks.">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="max-w-md text-xs leading-relaxed text-iris-text-dim">
+                      Light is the default Octo workspace. Dark and System are also available.
+                    </p>
+                    <SegmentedControl
+                      value={(theme as "light" | "dark" | "system") || "light"}
+                      options={THEME_OPTIONS}
+                      onChange={(value) => updateSetting("theme", value)}
+                      ariaLabel="Theme"
+                    />
+                  </div>
+                  <div className="mt-4 grid grid-cols-3 gap-2">
+                    {[
+                      { label: "Surface", className: "bg-iris-bg-base border-iris-border" },
+                      { label: "Raised", className: "bg-iris-bg-raised border-iris-border" },
+                      { label: "Accent", className: "bg-iris-accent-soft border-iris-accent/30" }
+                    ].map((swatch) => (
+                      <div
+                        key={swatch.label}
+                        className={cn("rounded-md border px-3 py-4 text-center text-[11px] text-iris-text-dim", swatch.className)}
+                      >
+                        {swatch.label}
+                      </div>
+                    ))}
+                  </div>
+                </SettingsSection>
 
-        {activeTab === "storage" && (
-          <div className="space-y-6 max-w-2xl">
-            <h2 className="text-lg font-medium text-iris-text">Storage Settings</h2>
-            
-            <div className="space-y-4">
-              <div>
-                <label className="text-sm text-iris-text mb-2 block">Data Directory</label>
-                <div className="flex gap-2">
-                  <Input value={dataDirectory} readOnly className="flex-1" />
-                  <Button variant="secondary" onClick={() => copyToClipboard(dataDirectory)}>
-                    <Copy className="w-4 h-4" />
-                  </Button>
-                </div>
-              </div>
+                <SettingsSection title="Density" description="Control how much breathing room the workspace has.">
+                  <SettingsRow
+                    title="Compact density"
+                    description="Tighter rows and spacing for large profile lists."
+                  >
+                    <Toggle
+                      checked={compact}
+                      onChange={(event) => updateSetting("compactDensity", event.target.checked)}
+                    />
+                  </SettingsRow>
+                </SettingsSection>
 
-              <div className="flex items-center justify-between p-4 bg-iris-bg-base border border-iris-border rounded">
-                <div>
-                  <label className="text-sm text-iris-text">Clear Chrome Data Caches</label>
-                  <p className="text-xs text-iris-text-dim">Delete all browser data directories (profiles remain)</p>
-                </div>
-                <Button variant="danger" onClick={handleClearChromeData}>
-                  <Trash className="w-4 h-4 mr-2" />
-                  Clear
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
+                <SettingsSection title="Interface language" description="Used by menus, labels and messages.">
+                  <SettingsRow title="Language" description="Takes effect immediately.">
+                    <Select
+                      value={settings.language || "en"}
+                      onChange={(event) => updateSetting("language", event.target.value)}
+                      options={LANGUAGE_OPTIONS}
+                      className="w-40"
+                    />
+                  </SettingsRow>
+                </SettingsSection>
+              </>
+            )}
 
-        {activeTab === "automation" && (
-          <div className="space-y-6 max-w-2xl">
-            <h2 className="text-lg font-medium text-iris-text">Automation API</h2>
-            
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <label className="text-sm text-iris-text">Enable API</label>
-                  <p className="text-xs text-iris-text-dim">Allow external tools to control IRIS</p>
-                </div>
-                <Toggle checked={apiEnabled} onChange={handleToggleApi} />
-              </div>
+            {/* ----------------------------- API tokens ---------------------------- */}
+            {activeTab === "tokens" && <ApiTokensSection />}
 
-              <div>
-                <label className="text-xs text-iris-text-dim mb-1 block">API Port</label>
-                <div className="flex gap-2">
-                  <Input
-                    type="number"
-                    value={newPort}
-                    onChange={(e) => setNewPort(parseInt(e.target.value) || 50325)}
-                    className="w-32"
-                  />
-                  <Button onClick={handleUpdatePort}>Update Port</Button>
-                </div>
-                <p className="text-xs text-iris-text-dim mt-1">Requires restart to take effect</p>
-              </div>
-
-              <div>
-                <label className="text-xs text-iris-text-dim mb-1 block">Bearer Token</label>
-                <div className="flex gap-2">
-                  <Input
-                    value={apiToken}
-                    readOnly
-                    className="flex-1 font-mono text-xs"
-                  />
-                  <Button variant="secondary" onClick={() => copyToClipboard(apiToken)}>
-                    <Copy className="w-4 h-4" />
-                  </Button>
-                  <Button variant="secondary" onClick={handleRegenerateToken}>
-                    <RefreshCw className="w-4 h-4" />
-                  </Button>
-                </div>
-                <p className="text-xs text-iris-text-dim mt-1">Use this token in the Authorization header: Bearer {apiToken.substring(0, 8)}...</p>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <h3 className="text-md font-medium text-iris-text">API Endpoints</h3>
-              
-              <div className="bg-iris-bg-base border border-iris-border rounded p-4 space-y-2">
-                <div className="flex items-center gap-2">
-                  <Badge variant="gold">GET</Badge>
-                  <code className="text-sm text-iris-text">/api/v1/status</code>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="gold">GET</Badge>
-                  <code className="text-sm text-iris-text">/api/v1/profiles</code>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="success">POST</Badge>
-                  <code className="text-sm text-iris-text">/api/v1/profiles/:id/start</code>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="success">POST</Badge>
-                  <code className="text-sm text-iris-text">/api/v1/profiles/:id/stop</code>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="gold">GET</Badge>
-                  <code className="text-sm text-iris-text">/api/v1/profiles/:id/ws</code>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <h3 className="text-md font-medium text-iris-text">Code Examples</h3>
-              
-              <div className="space-y-4">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="text-sm font-medium text-iris-text">Playwright (connectOverCDP)</label>
-                    <Button variant="secondary" size="sm" onClick={() => copyToClipboard(`import { chromium } from 'playwright';
-
-async function connectToIris() {
-  const profileId = 'your-profile-id';
-  const response = await fetch(\`http://127.0.0.1:${apiPort}/api/v1/profiles/\${profileId}/start\`, {
-    method: 'POST',
-    headers: { 'Authorization': 'Bearer ${apiToken}' }
-  });
-  const { wsEndpoint } = await response.json();
-  
-  const browser = await chromium.connectOverCDP(wsEndpoint);
-  const page = await browser.newPage();
-  await page.goto('https://example.com');
-  // ... your automation
-  await browser.close();
-}
-
-connectToIris();`)}>
-                      <Copy className="w-4 h-4 mr-2" />
+            {/* ----------------------------- Additional ---------------------------- */}
+            {activeTab === "additional" && (
+              <>
+                <SettingsSection
+                  title="Data directory"
+                  description="Where IRIS keeps profiles, cookies, caches and logs."
+                >
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="min-w-[220px] flex-1">
+                      <Input label="Data directory" value={dataDirectory} readOnly />
+                    </div>
+                    <Button variant="secondary" onClick={() => openPath(dataDirectory)}>
+                      <FolderOpen className="h-4 w-4" />
+                      Open
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      onClick={() => copyToClipboard(dataDirectory, "Data directory copied.")}
+                    >
+                      <Copy className="h-4 w-4" />
                       Copy
                     </Button>
                   </div>
-                  <pre className="bg-iris-bg-base border border-iris-border rounded p-3 text-xs text-iris-text overflow-x-auto">
-{`import { chromium } from 'playwright';
-
-async function connectToIris() {
-  const profileId = 'your-profile-id';
-  const response = await fetch(\`http://127.0.0.1:${apiPort}/api/v1/profiles/\${profileId}/start\`, {
-    method: 'POST',
-    headers: { 'Authorization': 'Bearer ${apiToken}' }
-  });
-  const { wsEndpoint } = await response.json();
-  
-  const browser = await chromium.connectOverCDP(wsEndpoint);
-  const page = await browser.newPage();
-  await page.goto('https://example.com');
-  // ... your automation
-  await browser.close();
-}
-
-connectToIris();`}
-                  </pre>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activeTab === "about" && (
-          <div className="space-y-6 max-w-2xl">
-            <div className="text-center space-y-4">
-              <div className="w-24 h-24 mx-auto rounded-full bg-iris-accent flex items-center justify-center">
-                <FolderIcon className="w-12 h-12 text-iris-gold" />
-              </div>
-              <div>
-                <h2 className="text-2xl font-bold text-iris-text">IRIS Browser</h2>
-                <p className="text-iris-text-dim">Version 1.0.0</p>
-              </div>
-            </div>
-
-            <div className="bg-iris-bg-base border border-iris-border rounded p-4 space-y-2">
-              <div className="flex items-center gap-2">
-                <CheckCircle className="w-4 h-4 text-iris-success" />
-                <span className="text-sm text-iris-text">Anti-detect browser with fingerprint management</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <CheckCircle className="w-4 h-4 text-iris-success" />
-                <span className="text-sm text-iris-text">Proxy support with authentication</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <CheckCircle className="w-4 h-4 text-iris-success" />
-                <span className="text-sm text-iris-text">Portable profile bundles (.iris)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <CheckCircle className="w-4 h-4 text-iris-success" />
-                <span className="text-sm text-iris-text">Local automation API</span>
-              </div>
-            </div>
-
-            <div className="bg-iris-bg-base border border-iris-border rounded p-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <Shield className="w-4 h-4 text-iris-gold" />
-                <span className="text-sm font-medium text-iris-text">Engine Health Check</span>
-              </div>
-              <div className={`flex items-center gap-2 ${healthCheck?.passed ? "text-iris-success" : "text-iris-danger"}`}>
-                {healthCheck?.passed ? <CheckCircle className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-                <span className="text-sm">{healthCheck?.message || "Running health check..."}</span>
-              </div>
-              {healthCheck?.capabilities && (
-                <div className="space-y-1 mt-2">
-                  <div className="text-xs text-iris-text-dim">Capabilities:</div>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="flex items-center gap-1">
-                      {healthCheck.capabilities.kernelLevelSpoofing ? <CheckCircle className="w-3 h-3 text-iris-success" /> : <AlertCircle className="w-3 h-3 text-iris-danger" />}
-                      <span>Kernel-level spoofing</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {healthCheck.capabilities.webglSpoofing ? <CheckCircle className="w-3 h-3 text-iris-success" /> : <AlertCircle className="w-3 h-3 text-iris-danger" />}
-                      <span>WebGL spoofing</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {healthCheck.capabilities.canvasSpoofing ? <CheckCircle className="w-3 h-3 text-iris-success" /> : <AlertCircle className="w-3 h-3 text-iris-danger" />}
-                      <span>Canvas spoofing</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {healthCheck.capabilities.audioSpoofing ? <CheckCircle className="w-3 h-3 text-iris-success" /> : <AlertCircle className="w-3 h-3 text-iris-danger" />}
-                      <span>Audio spoofing</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {healthCheck.capabilities.fontSpoofing ? <CheckCircle className="w-3 h-3 text-iris-success" /> : <AlertCircle className="w-3 h-3 text-iris-danger" />}
-                      <span>Font spoofing</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {healthCheck.capabilities.webrtcControl ? <CheckCircle className="w-3 h-3 text-iris-success" /> : <AlertCircle className="w-3 h-3 text-iris-danger" />}
-                      <span>WebRTC control</span>
-                    </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        openPath(`${dataDirectory.replace(/[\\/]+$/, "")}/logs`)
+                      }
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                      Open logs folder
+                    </Button>
+                    <span className="text-[11px] text-iris-text-muted">
+                      Logs are written next to the database in the data directory.
+                    </span>
                   </div>
-                  {healthCheck.capabilities.userAgentSuffix && (
-                    <div className="text-xs text-iris-text-dim mt-2">
-                      UA suffix: {healthCheck.capabilities.userAgentSuffix}
+                </SettingsSection>
+
+                <SettingsSection title="Local cache" description="Browser caches created by running profiles.">
+                  <SettingsRow
+                    title="Cache size"
+                    description="Estimated local storage used by the app on this machine."
+                  >
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline">{formatBytes(cacheBytes)}</Badge>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={async () => {
+                          try {
+                            const estimate = await navigator.storage?.estimate?.();
+                            setCacheBytes(estimate?.usage ?? null);
+                          } catch {
+                            setCacheBytes(null);
+                          }
+                        }}
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Refresh
+                      </Button>
+                    </div>
+                  </SettingsRow>
+                  <SettingsRow
+                    title="Clear Chrome data"
+                    description="Deletes browser data directories. Profiles remain intact."
+                  >
+                    <Button variant="danger" size="sm" onClick={handleClearChromeData}>
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Clear
+                    </Button>
+                  </SettingsRow>
+                </SettingsSection>
+
+                <SettingsSection
+                  title="Components health check"
+                  description="Runtime capabilities reported by the browser engine."
+                  actions={
+                    <Button variant="secondary" size="sm" onClick={refreshHealth} disabled={healthLoading}>
+                      <RefreshCw className={cn("h-3.5 w-3.5", healthLoading && "animate-spin")} />
+                      Re-check
+                    </Button>
+                  }
+                >
+                  <div
+                    className={cn(
+                      "flex items-center gap-2 rounded-md border px-3 py-2 text-sm",
+                      healthCheck?.passed
+                        ? "border-iris-success/40 bg-iris-success-soft text-iris-success"
+                        : "border-iris-danger/40 bg-iris-danger-soft text-iris-danger"
+                    )}
+                  >
+                    {healthCheck?.passed ? (
+                      <CheckCircle className="h-4 w-4" />
+                    ) : (
+                      <AlertCircle className="h-4 w-4" />
+                    )}
+                    {healthLoading ? "Running health check..." : healthCheck?.message || "Not checked yet"}
+                  </div>
+                  {healthCapabilities.length > 0 && (
+                    <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+                      {healthCapabilities.map(([label, supported]) => (
+                        <div key={label} className="flex items-center gap-2 text-iris-text-dim">
+                          {supported ? (
+                            <CheckCircle className="h-3.5 w-3.5 text-iris-success" />
+                          ) : (
+                            <AlertCircle className="h-3.5 w-3.5 text-iris-danger" />
+                          )}
+                          {label}
+                        </div>
+                      ))}
                     </div>
                   )}
+                  {healthCheck?.capabilities?.userAgentSuffix && (
+                    <div className="mt-2 text-xs text-iris-text-dim">
+                      UA suffix:{" "}
+                      <code className="text-iris-text">{healthCheck.capabilities.userAgentSuffix}</code>
+                    </div>
+                  )}
+                </SettingsSection>
+
+                <SettingsSection
+                  title="Onboarding"
+                  description="Replay the first-run walkthrough on the next launch."
+                >
+                  <SettingsRow title="Reset onboarding" description="Useful when setting up a new machine.">
+                    <Button variant="secondary" size="sm" onClick={handleResetOnboarding}>
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset
+                    </Button>
+                  </SettingsRow>
+                </SettingsSection>
+
+                <SettingsSection title="Startup & engine" description="Launch behaviour and Chromium binary.">
+                  <SettingsRow title="Start minimized" description="Launch IRIS minimized to the system tray.">
+                    <Toggle
+                      checked={!!settings.startMinimized}
+                      onChange={(event) => updateSetting("startMinimized", event.target.checked)}
+                    />
+                  </SettingsRow>
+                  <SettingsRow title="Launch at login" description="Start IRIS when you sign in.">
+                    <Toggle
+                      checked={!!settings.launchAtLogin}
+                      onChange={(event) => updateSetting("launchAtLogin", event.target.checked)}
+                    />
+                  </SettingsRow>
+                  <SettingsRow
+                    title="Use patched engine"
+                    description="Kernel-level spoofing from the patched Chromium binary."
+                  >
+                    <Toggle
+                      checked={!!settings.usePatchedEngine}
+                      onChange={(event) => updateSetting("usePatchedEngine", event.target.checked)}
+                    />
+                  </SettingsRow>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <Select
+                      label="Preferred binary"
+                      value={settings.preferredBinary || "system"}
+                      onChange={(event) => updateSetting("preferredBinary", event.target.value)}
+                      options={[
+                        { value: "system", label: "System Chromium" },
+                        { value: "bundled", label: "Bundled Chromium" }
+                      ]}
+                    />
+                    <Input
+                      label="Custom Chromium path"
+                      value={settings.customChromiumPath || ""}
+                      onChange={(event) => updateSetting("customChromiumPath", event.target.value)}
+                      placeholder="/path/to/chromium"
+                    />
+                  </div>
+                  <div className="mt-3">
+                    <Input
+                      label="Default start URL"
+                      value={settings.defaultStartUrl || ""}
+                      onChange={(event) => updateSetting("defaultStartUrl", event.target.value)}
+                      placeholder="https://example.com"
+                    />
+                  </div>
+                </SettingsSection>
+              </>
+            )}
+
+            {/* ------------------------------ Folders ------------------------------ */}
+            {activeTab === "folders" && (
+              <SettingsSection
+                title="Folders"
+                description="Organize profiles into groups. Drag profile cards onto folder tabs to move them."
+                actions={
+                  <Button size="sm" onClick={() => openCreateList("folder")}>
+                    <Plus className="h-3.5 w-3.5" />
+                    New folder
+                  </Button>
+                }
+              >
+                {folders.length === 0 ? (
+                  <div className="rounded-md border border-dashed border-iris-border px-4 py-10 text-center">
+                    <FolderIcon className="mx-auto mb-2 h-5 w-5 text-iris-text-muted" />
+                    <p className="text-[13px] font-medium text-iris-text">No folders yet</p>
+                    <p className="mt-0.5 text-xs text-iris-text-dim">
+                      Create one to group and share profiles.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-hidden rounded-md border border-iris-border">
+                    <div className="grid grid-cols-[1fr_auto] items-center gap-3 border-b border-iris-border bg-iris-bg-inset px-3 py-2 text-[11px] uppercase tracking-[0.08em] text-iris-text-muted">
+                      <span>Folder</span>
+                      <span>Actions</span>
+                    </div>
+                    {folders.map((folder, index) => (
+                      <div
+                        key={folder.id}
+                        className="border-b border-iris-border px-3 py-2.5 last:border-b-0 hover:bg-iris-bg-hover/50"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              className="h-3 w-3 shrink-0 rounded-full"
+                              style={{ backgroundColor: folder.color }}
+                            />
+                            <span className="truncate text-[13px] font-medium text-iris-text">
+                              {folder.name}
+                            </span>
+                            <Badge variant="muted">{folderUsage.get(folder.id) ?? 0} profiles</Badge>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <IconButton
+                              label="Move up"
+                              size="sm"
+                              onClick={() => handleMoveFolder(index, -1)}
+                              disabled={index === 0}
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </IconButton>
+                            <IconButton
+                              label="Move down"
+                              size="sm"
+                              onClick={() => handleMoveFolder(index, 1)}
+                              disabled={index === folders.length - 1}
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </IconButton>
+                            <IconButton
+                              label={`Rename ${folder.name}`}
+                              size="sm"
+                              onClick={() => openRenameList("folder", folder)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </IconButton>
+                            <IconButton
+                              label={`Delete ${folder.name}`}
+                              size="sm"
+                              onClick={() => handleDeleteFolder(folder)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </IconButton>
+                          </div>
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between gap-3">
+                          <span className="text-[11px] text-iris-text-muted">
+                            Allow members to move profiles out without folder access
+                          </span>
+                          <Toggle
+                            checked={!!folder.allow_move_without_access}
+                            onChange={() => handleToggleFolderAccess(folder)}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </SettingsSection>
+            )}
+
+            {/* ------------------------------- Tags -------------------------------- */}
+            {activeTab === "tags" && (
+              <SettingsSection
+                title="Tags"
+                description="Cross-folder labels for filtering and quick identification."
+                actions={
+                  <Button size="sm" onClick={() => openCreateList("tag")}>
+                    <Plus className="h-3.5 w-3.5" />
+                    New tag
+                  </Button>
+                }
+              >
+                <div className="mb-3 flex items-start gap-2 rounded-md border border-iris-border bg-iris-bg-inset px-3 py-2">
+                  <Pin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-iris-text-muted" />
+                  <p className="text-[11px] leading-relaxed text-iris-text-dim">
+                    Pin a tag on a profile to mark its primary identity. Pinned tags appear first in
+                    filters and on profile cards. Only one tag can be pinned per profile.
+                  </p>
                 </div>
-              )}
-            </div>
-
-            <div className="text-center">
-              <Button variant="secondary" onClick={() => window.open("https://github.com/your-repo/iris-browser/blob/main/CHANGELOG.md", "_blank")}>
-                <Info className="w-4 h-4 mr-2" />
-                View Changelog
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {activeTab === "folders" && (
-          <div className="space-y-4">
-            <div className="flex justify-between items-center">
-              <h2 className="text-lg font-medium text-iris-text">Folders</h2>
-              <Button size="sm" onClick={() => { /* TODO: Add folder modal */ }}>
-                <Plus className="w-4 h-4 mr-2" />
-                New Folder
-              </Button>
-            </div>
-
-            {folders.length === 0 ? (
-              <EmptyState
-                title="No folders yet"
-                description="Create folders to organize your profiles."
-              />
-            ) : (
-              <Table
-                columns={[
-                  { key: "name", label: "Name" },
-                  { key: "color", label: "Color" },
-                  { key: "actions", label: "" }
-                ]}
-                data={folders.map((folder) => ({
-                  name: (
-                    <div className="flex items-center gap-2">
-                      <FolderIcon className="w-4 h-4" style={{ color: folder.color }} />
-                      <span className="text-sm text-iris-text">{folder.name}</span>
+                {tags.length === 0 ? (
+                  <div className="rounded-md border border-dashed border-iris-border px-4 py-10 text-center">
+                    <TagIcon className="mx-auto mb-2 h-5 w-5 text-iris-text-muted" />
+                    <p className="text-[13px] font-medium text-iris-text">No tags yet</p>
+                    <p className="mt-0.5 text-xs text-iris-text-dim">
+                      Create one to categorize profiles.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-hidden rounded-md border border-iris-border">
+                    <div className="grid grid-cols-[1fr_auto] items-center gap-3 border-b border-iris-border bg-iris-bg-inset px-3 py-2 text-[11px] uppercase tracking-[0.08em] text-iris-text-muted">
+                      <span>Tag</span>
+                      <span>Actions</span>
                     </div>
-                  ),
-                  color: (
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded" style={{ backgroundColor: folder.color }} />
-                      <span className="text-xs text-iris-text-dim font-mono">{folder.color}</span>
+                    {tags.map((tag) => (
+                      <div
+                        key={tag.id}
+                        className="flex flex-wrap items-center justify-between gap-3 border-b border-iris-border px-3 py-2.5 last:border-b-0 hover:bg-iris-bg-hover/50"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="h-3 w-3 shrink-0 rounded-full"
+                            style={{ backgroundColor: tag.color }}
+                          />
+                          <span className="truncate text-[13px] font-medium text-iris-text">
+                            {tag.name}
+                          </span>
+                          <Badge variant="muted">{tagUsage.get(tag.id) ?? 0} profiles</Badge>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <IconButton
+                            label={`Rename ${tag.name}`}
+                            size="sm"
+                            onClick={() => openRenameList("tag", tag)}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </IconButton>
+                          <IconButton
+                            label={`Delete ${tag.name}`}
+                            size="sm"
+                            onClick={() => handleDeleteTag(tag)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </IconButton>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </SettingsSection>
+            )}
+
+            {/* ------------------------------ Hotkeys ------------------------------ */}
+            {activeTab === "hotkeys" && (
+              <>
+                <SettingsSection
+                  title="Keyboard shortcuts"
+                  description="Global Octo-compatible hotkeys. They work from any page unless you are typing."
+                >
+                  <div className="space-y-5">
+                    {HOTKEY_GROUPS.map((group) => (
+                      <div key={group.title}>
+                        <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-iris-text-muted">
+                          {group.title}
+                        </h3>
+                        <div className="overflow-hidden rounded-md border border-iris-border">
+                          {group.items.map((item) => (
+                            <div
+                              key={item.label}
+                              className="flex items-center justify-between gap-3 border-b border-iris-border px-3 py-2 last:border-b-0"
+                            >
+                              <span className="text-[13px] text-iris-text">{item.label}</span>
+                              <span className="flex shrink-0 items-center gap-1">
+                                {item.keys.map((key) => (
+                                  <Keycap key={key}>{key}</Keycap>
+                                ))}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </SettingsSection>
+                <div className="flex items-start gap-2 rounded-md border border-iris-border bg-iris-bg-raised px-3 py-2.5 text-[11px] leading-relaxed text-iris-text-dim">
+                  <Keyboard className="mt-0.5 h-3.5 w-3.5 shrink-0 text-iris-text-muted" />
+                  On macOS, Ctrl shortcuts use Cmd. Alt shortcuts stay the same.
+                </div>
+              </>
+            )}
+
+            {/* -------------------------------- About ------------------------------ */}
+            {activeTab === "about" && (
+              <>
+                <SettingsSection title="About IRIS">
+                  <div className="flex items-center gap-4">
+                    <div className="grid h-16 w-16 place-items-center rounded-lg border border-iris-border bg-iris-bg-inset">
+                      <Logo size={38} />
                     </div>
-                  ),
-                  actions: (
-                    <div className="flex items-center gap-1">
-                      <button className="p-1 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover rounded transition-colors">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                    <div>
+                      <h2 className="text-xl font-semibold text-iris-text">IRIS Browser</h2>
+                      <p className="text-sm text-iris-text-dim">Version {appVersion}</p>
+                      <p className="mt-1 text-xs text-iris-text-muted">
+                        Anti-detect browser · local-first · on-device
+                      </p>
                     </div>
-                  )
-                }))}
-              />
+                  </div>
+                  <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                    {[
+                      "Unique, coherent fingerprints",
+                      "Proxy support with authentication",
+                      "Portable profile bundles (.iris)",
+                      "Local automation API"
+                    ].map((feature) => (
+                      <div key={feature} className="flex items-center gap-2 text-xs text-iris-text-dim">
+                        <CheckCircle className="h-3.5 w-3.5 shrink-0 text-iris-success" />
+                        {feature}
+                      </div>
+                    ))}
+                  </div>
+                </SettingsSection>
+
+                <SettingsSection title="Local-first" description="How IRIS handles your data.">
+                  <div className="flex items-start gap-2 rounded-md border border-iris-border bg-iris-bg-inset px-3 py-2.5">
+                    <Database className="mt-0.5 h-4 w-4 shrink-0 text-iris-text-muted" />
+                    <p className="text-xs leading-relaxed text-iris-text-dim">
+                      Profiles, cookies, proxies, tokens and logs live in the local data directory.
+                      IRIS never uploads them. Back up the directory to move a workspace to another
+                      machine.
+                    </p>
+                  </div>
+                </SettingsSection>
+
+                <SettingsSection title="Resources" description="Documentation and API reference.">
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        window.open("https://github.com/your-repo/iris-browser#readme", "_blank")
+                      }
+                    >
+                      <Info className="h-3.5 w-3.5" />
+                      Documentation
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        window.open(
+                          "https://github.com/your-repo/iris-browser/blob/main/docs/API.md",
+                          "_blank"
+                        )
+                      }
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      API reference
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        window.open("https://github.com/your-repo/iris-browser", "_blank")
+                      }
+                    >
+                      <Shield className="h-3.5 w-3.5" />
+                      Project repository
+                    </Button>
+                  </div>
+                </SettingsSection>
+
+                <SettingsSection title="Disclaimer">
+                  <p className="text-xs leading-relaxed text-iris-text-dim">
+                    IRIS simulates browser fingerprints for testing, research and multi-account work.
+                    It is not affiliated with any website or browser vendor. Use it responsibly and
+                    follow the terms of the sites you access. Provided as-is, without warranty.
+                  </p>
+                </SettingsSection>
+              </>
             )}
           </div>
-        )}
-
-        {activeTab === "tags" && (
-          <div className="space-y-4">
-            <div className="flex justify-between items-center">
-              <h2 className="text-lg font-medium text-iris-text">Tags</h2>
-              <Button size="sm" onClick={() => { /* TODO: Add tag modal */ }}>
-                <Plus className="w-4 h-4 mr-2" />
-                New Tag
-              </Button>
-            </div>
-
-            {tags.length === 0 ? (
-              <EmptyState
-                title="No tags yet"
-                description="Create tags to categorize your profiles."
-              />
-            ) : (
-              <Table
-                columns={[
-                  { key: "name", label: "Name" },
-                  { key: "color", label: "Color" },
-                  { key: "usage", label: "Usage" },
-                  { key: "actions", label: "" }
-                ]}
-                data={tags.map((tag) => ({
-                  name: (
-                    <div className="flex items-center gap-2">
-                      <TagIcon className="w-4 h-4" style={{ color: tag.color }} />
-                      <span className="text-sm text-iris-text">{tag.name}</span>
-                    </div>
-                  ),
-                  color: (
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded" style={{ backgroundColor: tag.color }} />
-                      <span className="text-xs text-iris-text-dim font-mono">{tag.color}</span>
-                    </div>
-                  ),
-                  usage: <span className="text-sm text-iris-text-dim">{(tagUsage.get(tag.id) || 0) + " profiles"}</span>,
-                  actions: (
-                    <div className="flex items-center gap-1">
-                      <button className="p-1 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover rounded transition-colors">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )
-                }))}
-              />
-            )}
-          </div>
-        )}
+        </div>
       </div>
+
+      <Modal
+        isOpen={!!listModal}
+        onClose={() => setListModal(null)}
+        title={
+          listModal
+            ? `${listModal.mode === "create" ? "New" : "Edit"} ${listModal.kind}`
+            : "Edit"
+        }
+        description={
+          listModal?.kind === "folder"
+            ? "Folders group profiles and can be shared with teammates."
+            : "Tags label profiles across folders."
+        }
+        size="sm"
+      >
+        {listModal && (
+          <div className="space-y-4">
+            <Input
+              label={listModal.kind === "folder" ? "Folder name" : "Tag name"}
+              value={listModal.name}
+              onChange={(event) =>
+                setListModal((current) => (current ? { ...current, name: event.target.value } : current))
+              }
+              autoFocus
+            />
+            <ColorPicker
+              value={listModal.color}
+              onChange={(color) =>
+                setListModal((current) => (current ? { ...current, color } : current))
+              }
+            />
+            <div className="flex justify-end gap-2 border-t border-iris-border pt-3">
+              <Button variant="secondary" onClick={() => setListModal(null)}>
+                Cancel
+              </Button>
+              <Button onClick={handleSaveList} disabled={listBusy || !listModal.name.trim()}>
+                {listBusy ? "Saving..." : listModal.mode === "create" ? "Create" : "Save"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
+}
+
+// Apply the persisted appearance before the first paint so a saved light or
+// dark choice survives an app restart even though Settings is not the start page.
+if (typeof window !== "undefined") {
+  window.setTimeout(() => {
+    const local = readLocalSettings();
+    applyTheme(typeof local.theme === "string" ? local.theme : "light");
+    document.documentElement.dataset.density = local.compactDensity
+      ? "compact"
+      : "comfortable";
+  }, 60);
 }

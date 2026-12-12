@@ -1,6 +1,6 @@
 {
   "name": "iris-browser",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Anti-detect browser",
   "main": "dist/main/index.js",
   "scripts": {
@@ -10,19 +10,22 @@
     "build:main": "tsc -p tsconfig.main.json",
     "build:preload": "tsc -p tsconfig.preload.json",
     "build:icons": "node build/generate-icons.js",
-    "build:installer-assets": "node build/generate-installer-assets.js && node build/generate-ico.js",
+    "build:installer-assets": "node build/generate-branded-installer-assets.js && node build/generate-ico.js",
     "package": "npm run build && electron-builder",
-    "lint": "eslint src --ext .ts,.tsx",
+    "smoke": "electron . --smoke-test",
+    "smoke:packaged": "release/win-unpacked/IRIS Browser.exe --smoke-test",
+    "lint": "eslint src",
     "format": "prettier --write \"src/**/*.{ts,tsx}\"",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:slow": "vitest run -t '@slow'",
     "test:e2e": "playwright test",
-    "validate:local": "ts-node scripts/validate-local.ts"
+    "validate:local": "ts-node scripts/validate-local.ts",
+    "verify:engines": "node scripts/verify-engines.js"
   },
   "keywords": [],
-  "author": "",
+  "author": "IRIS",
   "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
@@ -48,7 +51,6 @@
     "eslint-plugin-prettier": "^5.5.7",
     "postcss": "^8.5.34",
     "prettier": "^3.10.2",
-    "sharp": "^0.35.6",
     "svg2img": "^1.0.0-beta.2",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
@@ -67,11 +69,14 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
+    "resedit": "^3.1.1",
+    "sharp": "^0.35.6",
     "zustand": "^5.1.0"
   },
   "build": {
     "appId": "com.iris.browser",
     "productName": "IRIS Browser",
+    "artifactName": "IRIS-Browser-Setup-${version}.${ext}",
     "directories": {
       "output": "release"
     },
@@ -79,7 +84,25 @@
       "dist/**/*",
       "assets/**/*"
     ],
+    "asar": true,
+    "asarUnpack": [
+      "**/node_modules/better-sqlite3/**",
+      "**/node_modules/sharp/**",
+      "**/node_modules/@img/**",
+      "**/*.node",
+      "**/*.dll"
+    ],
+    "extraResources": [
+      {
+        "from": "assets/chromium",
+        "to": "chromium",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
     "win": {
+      "icon": "assets/branding/icons/icon-256x256.ico",
       "target": [
         {
           "target": "nsis",
@@ -91,16 +114,21 @@
     },
     "nsis": {
       "oneClick": false,
-      "perMachine": true,
+      "perMachine": false,
+      "allowElevation": false,
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "IRIS Browser",
+      "uninstallDisplayName": "IRIS Browser",
+      "license": "assets/installer/DISCLAIMER.txt",
       "installerHeader": "assets/installer/installer-header.bmp",
       "installerSidebar": "assets/installer/installer-sidebar.bmp",
       "installerIcon": "assets/branding/icons/icon-256x256.ico",
+      "installerHeaderIcon": "assets/branding/icons/icon-256x256.ico",
       "uninstallerIcon": "assets/branding/icons/icon-256x256.ico",
+      "include": "build/installer.nsh",
       "runAfterFinish": true
     }
   }

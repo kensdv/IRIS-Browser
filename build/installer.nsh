@@ -1,18 +1,35 @@
-; Custom NSIS script for IRIS Browser installer
-; This file is included by electron-builder
-; Note: PRODUCT_NAME, PRODUCT_FILENAME, etc. are already defined by electron-builder
+; Custom NSIS script for IRIS Browser installer.
+; Wired through the "include" option in package.json (build.nsis.include).
+; All defines are guarded so this file is safe even if included more than once
+; or after electron-builder has already set some MUI values.
 
-; Welcome page customization
-!define MUI_WELCOMEPAGE_TITLE "Welcome to the ${PRODUCT_NAME} Setup Wizard"
-!define MUI_WELCOMEPAGE_TEXT "The Setup Wizard will install ${PRODUCT_NAME} on your computer.$\r$\n$\r$\nClick 'Next' to continue or 'Cancel' to exit the Setup Wizard."
+; Fall back to the product name if electron-builder did not define it yet.
+!ifndef PRODUCT_NAME
+  !define PRODUCT_NAME "IRIS Browser"
+!endif
 
-; Directory page customization
-!define MUI_DIRECTORYPAGE_TEXT_TOP "Select the folder where you want ${PRODUCT_NAME} to be installed."
-!define MUI_DIRECTORYPAGE_TEXT_DESTINATION "Installation Folder"
+; Welcome page customization.
+!ifndef MUI_WELCOMEPAGE_TITLE
+  !define MUI_WELCOMEPAGE_TITLE "Welcome to the ${PRODUCT_NAME} Setup Wizard"
+!endif
+!ifndef MUI_WELCOMEPAGE_TEXT
+  !define MUI_WELCOMEPAGE_TEXT "This wizard will install ${PRODUCT_NAME} on your computer.$\r$\n$\r$\nReview the disclaimer on the next page, then click 'Next' to continue or 'Cancel' to exit."
+!endif
 
-; Finish page customization
-!define MUI_FINISHPAGE_TITLE "Completing the ${PRODUCT_NAME} Setup Wizard"
-!define MUI_FINISHPAGE_TEXT "${PRODUCT_NAME} has been installed on your computer.$\r$\n$\r$\nClick 'Finish' to close the Setup Wizard."
+; Directory page customization.
+!ifndef MUI_DIRECTORYPAGE_TEXT_TOP
+  !define MUI_DIRECTORYPAGE_TEXT_TOP "Choose the folder where ${PRODUCT_NAME} should be installed."
+!endif
 
-; Progress page colors (burgundy background, white text)
-!define MUI_INSTFILESPAGE_COLORS "FFFFFF 4A0E1A"
+; Finish page customization (launch after install is handled by runAfterFinish).
+!ifndef MUI_FINISHPAGE_TITLE
+  !define MUI_FINISHPAGE_TITLE "Completing the ${PRODUCT_NAME} Setup Wizard"
+!endif
+!ifndef MUI_FINISHPAGE_TEXT
+  !define MUI_FINISHPAGE_TEXT "${PRODUCT_NAME} has been installed on your computer.$\r$\n$\r$\nClick 'Finish' to close the Setup Wizard."
+!endif
+
+; Progress page colors (burgundy background, white text).
+!ifndef MUI_INSTFILESPAGE_COLORS
+  !define MUI_INSTFILESPAGE_COLORS "FFFFFF 4A0E1A"
+!endif

@@ -1,6 +1,38 @@
 import { getDatabase } from "../index";
 import type { Profile, CreateProfile, UpdateProfile } from "../../../shared/database";
 
+const PROFILE_COLUMNS = [
+  "name",
+  "note",
+  "folder_id",
+  "status",
+  "fingerprint_json",
+  "fingerprint_mode",
+  "fingerprint_preset_id",
+  "proxy_id",
+  "start_url",
+  "source_browser",
+  "source_os",
+  "machine_hostname",
+  "imported_at",
+  "egress_mode",
+  "expected_geo_json",
+  "icon",
+  "start_urls_json",
+  "bookmarks_json",
+  "storage_json",
+  "dns",
+  "flags",
+  "disable_images_kb",
+  "local_cache",
+  "protect_api_delete",
+  "password_hash",
+  "password_protected",
+  "pinned_tag_id",
+  "template_id",
+  "extensions_json"
+] as const;
+
 export const profilesRepository = {
   list: (archived?: boolean): Profile[] => {
     const db = getDatabase();
@@ -21,19 +53,19 @@ export const profilesRepository = {
     let stmt;
     if (archived === true) {
       stmt = db.prepare(`
-        SELECT * FROM profiles 
+        SELECT * FROM profiles
         WHERE archived = 1 AND (name LIKE ? OR note LIKE ?)
         ORDER BY created_at DESC
       `);
     } else if (archived === false) {
       stmt = db.prepare(`
-        SELECT * FROM profiles 
+        SELECT * FROM profiles
         WHERE archived = 0 AND (name LIKE ? OR note LIKE ?)
         ORDER BY created_at DESC
       `);
     } else {
       stmt = db.prepare(`
-        SELECT * FROM profiles 
+        SELECT * FROM profiles
         WHERE name LIKE ? OR note LIKE ?
         ORDER BY created_at DESC
       `);
@@ -52,7 +84,7 @@ export const profilesRepository = {
       case "status": column = "status"; break;
       default: column = "created_at";
     }
-    
+
     let stmt;
     if (archived === true) {
       stmt = db.prepare(`SELECT * FROM profiles WHERE archived = 1 ORDER BY ${column} ${orderClause}`);
@@ -68,7 +100,6 @@ export const profilesRepository = {
     const db = getDatabase();
     let stmt;
     if (folderId === null) {
-      // Ungrouped
       if (archived === true) {
         stmt = db.prepare("SELECT * FROM profiles WHERE archived = 1 AND folder_id IS NULL ORDER BY created_at DESC");
       } else if (archived === false) {
@@ -90,19 +121,20 @@ export const profilesRepository = {
 
   filterByTags: (tagIds: string[], archived?: boolean): Profile[] => {
     const db = getDatabase();
+    if (tagIds.length === 0) return profilesRepository.list(archived);
     const placeholders = tagIds.map(() => "?").join(",");
     let baseQuery: string;
     if (archived === true) {
-      baseQuery = `SELECT DISTINCT p.* FROM profiles p 
-                   JOIN profile_tags pt ON p.id = pt.profile_id 
+      baseQuery = `SELECT DISTINCT p.* FROM profiles p
+                   JOIN profile_tags pt ON p.id = pt.profile_id
                    WHERE p.archived = 1 AND pt.tag_id IN (${placeholders})`;
     } else if (archived === false) {
-      baseQuery = `SELECT DISTINCT p.* FROM profiles p 
-                   JOIN profile_tags pt ON p.id = pt.profile_id 
+      baseQuery = `SELECT DISTINCT p.* FROM profiles p
+                   JOIN profile_tags pt ON p.id = pt.profile_id
                    WHERE p.archived = 0 AND pt.tag_id IN (${placeholders})`;
     } else {
-      baseQuery = `SELECT DISTINCT p.* FROM profiles p 
-                   JOIN profile_tags pt ON p.id = pt.profile_id 
+      baseQuery = `SELECT DISTINCT p.* FROM profiles p
+                   JOIN profile_tags pt ON p.id = pt.profile_id
                    WHERE pt.tag_id IN (${placeholders})`;
     }
     const stmt = db.prepare(baseQuery + " ORDER BY p.created_at DESC");
@@ -119,28 +151,51 @@ export const profilesRepository = {
     const db = getDatabase();
     const id = crypto.randomUUID();
     const now = Date.now();
-    
-    const stmt = db.prepare(`
-      INSERT INTO profiles (id, name, note, folder_id, status, created_at, updated_at, last_launched_at, fingerprint_json, fingerprint_mode, fingerprint_preset_id, proxy_id, start_url, archived)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+
+    const values: Record<string, unknown> = {
+      name: data.name,
+      note: data.note ?? null,
+      folder_id: data.folder_id ?? null,
+      status: data.status || "active",
+      fingerprint_json: data.fingerprint_json ?? null,
+      fingerprint_mode: data.fingerprint_mode || "preset",
+      fingerprint_preset_id: data.fingerprint_preset_id ?? null,
+      proxy_id: data.proxy_id ?? null,
+      start_url: data.start_url ?? null,
+      source_browser: data.source_browser ?? null,
+      source_os: data.source_os ?? null,
+      machine_hostname: data.machine_hostname ?? null,
+      imported_at: data.imported_at ?? null,
+      // egress_mode is NOT NULL with a DB default, so never insert null here.
+      egress_mode: data.egress_mode ?? "proxy",
+      expected_geo_json: data.expected_geo_json ?? null,
+      icon: data.icon ?? null,
+      start_urls_json: data.start_urls_json ?? null,
+      bookmarks_json: data.bookmarks_json ?? null,
+      storage_json: data.storage_json ?? null,
+      dns: data.dns ?? null,
+      flags: data.flags ?? null,
+      disable_images_kb: data.disable_images_kb ?? 10,
+      local_cache: data.local_cache ?? 1,
+      protect_api_delete: data.protect_api_delete ?? 0,
+      password_hash: data.password_hash ?? null,
+      password_protected: data.password_protected ?? 0,
+      pinned_tag_id: data.pinned_tag_id ?? null,
+      template_id: data.template_id ?? null,
+      extensions_json: data.extensions_json ?? null
+    };
+
+    const cols = ["id", "created_at", "updated_at", "archived", ...PROFILE_COLUMNS];
+    const placeholders = cols.map(() => "?").join(", ");
+    const stmt = db.prepare(`INSERT INTO profiles (${cols.join(", ")}) VALUES (${placeholders})`);
     stmt.run(
       id,
-      data.name,
-      data.note || null,
-      data.folder_id || null,
-      "active",
       now,
       now,
-      null,
-      data.fingerprint_json || null,
-      data.fingerprint_mode || "preset",
-      data.fingerprint_preset_id || null,
-      data.proxy_id || null,
-      data.start_url || null,
-      0
+      0,
+      ...PROFILE_COLUMNS.map((column) => values[column])
     );
-    
+
     return profilesRepository.getById(id)!;
   },
 
@@ -149,90 +204,68 @@ export const profilesRepository = {
     const updates: string[] = ["updated_at = ?"];
     const params: any[] = [Date.now()];
 
-    if (data.name !== undefined) {
-      updates.push("name = ?");
-      params.push(data.name);
-    }
-    if (data.note !== undefined) {
-      updates.push("note = ?");
-      params.push(data.note);
-    }
-    if (data.folder_id !== undefined) {
-      updates.push("folder_id = ?");
-      params.push(data.folder_id);
-    }
-    if (data.fingerprint_mode !== undefined) {
-      updates.push("fingerprint_mode = ?");
-      params.push(data.fingerprint_mode);
-    }
-    if (data.fingerprint_preset_id !== undefined) {
-      updates.push("fingerprint_preset_id = ?");
-      params.push(data.fingerprint_preset_id);
-    }
-    if (data.fingerprint_json !== undefined) {
-      updates.push("fingerprint_json = ?");
-      params.push(data.fingerprint_json);
-    }
-    if (data.proxy_id !== undefined) {
-      updates.push("proxy_id = ?");
-      params.push(data.proxy_id);
-    }
-    if (data.start_url !== undefined) {
-      updates.push("start_url = ?");
-      params.push(data.start_url);
+    for (const column of PROFILE_COLUMNS) {
+      if (Object.prototype.hasOwnProperty.call(data, column)) {
+        updates.push(`${column} = ?`);
+        const value = (data as Record<string, unknown>)[column];
+        params.push(column === "egress_mode" ? value ?? "proxy" : value ?? null);
+      }
     }
 
     params.push(id);
-    const stmt = db.prepare(`UPDATE profiles SET ${updates.join(", ")} WHERE id = ?`);
-    stmt.run(...params);
-    
+    db.prepare(`UPDATE profiles SET ${updates.join(", ")} WHERE id = ?`).run(...params);
+
     return profilesRepository.getById(id);
   },
 
-  softDelete: (id: string): void => {
+  softDelete: (id: string, deletedBy?: string): void => {
     const db = getDatabase();
-    const stmt = db.prepare("UPDATE profiles SET archived = 1, updated_at = ? WHERE id = ?");
-    stmt.run(Date.now(), id);
+    const stmt = db.prepare("UPDATE profiles SET archived = 1, deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ?");
+    stmt.run(Date.now(), deletedBy || "You", Date.now(), id);
   },
 
   restore: (id: string): void => {
     const db = getDatabase();
-    const stmt = db.prepare("UPDATE profiles SET archived = 0, updated_at = ? WHERE id = ?");
+    const stmt = db.prepare("UPDATE profiles SET archived = 0, deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ?");
     stmt.run(Date.now(), id);
   },
 
   purge: (id: string): void => {
     const db = getDatabase();
-    // Delete profile tags
     db.prepare("DELETE FROM profile_tags WHERE profile_id = ?").run(id);
-    // Delete cookies
     db.prepare("DELETE FROM cookies WHERE profile_id = ?").run(id);
-    // Delete profile
+    db.prepare("DELETE FROM tasks WHERE profile_id = ?").run(id);
+    db.prepare("DELETE FROM extension_assignments WHERE profile_id = ?").run(id);
     db.prepare("DELETE FROM profiles WHERE id = ?").run(id);
   },
 
-  autoPurgeOld: (daysOld: number = 30): number => {
+  autoPurgeOld: (hoursOld: number = 72): number => {
     const db = getDatabase();
-    const cutoffTime = Date.now() - (daysOld * 24 * 60 * 60 * 1000);
-    
+    const cutoffTime = Date.now() - (hoursOld * 60 * 60 * 1000);
+
     const profilesToPurge = db.prepare(`
-      SELECT id FROM profiles 
-      WHERE archived = 1 AND updated_at < ?
+      SELECT id FROM profiles
+      WHERE archived = 1 AND COALESCE(deleted_at, updated_at) < ?
     `).all(cutoffTime) as { id: string }[];
-    
+
     let purged = 0;
     for (const { id } of profilesToPurge) {
       profilesRepository.purge(id);
       purged++;
     }
-    
+
     return purged;
   },
 
   updateLastLaunched: (id: string): void => {
     const db = getDatabase();
-    const stmt = db.prepare("UPDATE profiles SET last_launched_at = ?, updated_at = ? WHERE id = ?");
+    const stmt = db.prepare("UPDATE profiles SET last_launched_at = ?, updated_at = ?, launch_count = COALESCE(launch_count, 0) + 1 WHERE id = ?");
     stmt.run(Date.now(), Date.now(), id);
+  },
+
+  addWorkTime: (id: string, ms: number): void => {
+    const db = getDatabase();
+    db.prepare("UPDATE profiles SET work_time_ms = COALESCE(work_time_ms, 0) + ? WHERE id = ?").run(Math.max(0, ms), id);
   },
 
   updateStatus: (id: string, status: Profile["status"]): void => {
@@ -243,69 +276,90 @@ export const profilesRepository = {
 
   addTag: (profileId: string, tagId: string): void => {
     const db = getDatabase();
-    const stmt = db.prepare("INSERT OR IGNORE INTO profile_tags (profile_id, tag_id) VALUES (?, ?)");
-    stmt.run(profileId, tagId);
+    db.prepare("INSERT OR IGNORE INTO profile_tags (profile_id, tag_id) VALUES (?, ?)").run(profileId, tagId);
   },
 
   removeTag: (profileId: string, tagId: string): void => {
     const db = getDatabase();
-    const stmt = db.prepare("DELETE FROM profile_tags WHERE profile_id = ? AND tag_id = ?");
-    stmt.run(profileId, tagId);
+    db.prepare("DELETE FROM profile_tags WHERE profile_id = ? AND tag_id = ?").run(profileId, tagId);
   },
 
   getTags: (profileId: string): any[] => {
     const db = getDatabase();
-    const stmt = db.prepare(`
+    return db.prepare(`
       SELECT t.* FROM tags t
       JOIN profile_tags pt ON t.id = pt.tag_id
       WHERE pt.profile_id = ?
       ORDER BY t.name
-    `);
-    return stmt.all(profileId);
+    `).all(profileId);
   },
 
   moveToFolder: (profileId: string, folderId: string | null): void => {
     const db = getDatabase();
-    const stmt = db.prepare("UPDATE profiles SET folder_id = ?, updated_at = ? WHERE id = ?");
-    stmt.run(folderId, Date.now(), profileId);
+    db.prepare("UPDATE profiles SET folder_id = ?, updated_at = ? WHERE id = ?").run(folderId, Date.now(), profileId);
   },
 
   batchMoveToFolder: (profileIds: string[], folderId: string | null): void => {
     const db = getDatabase();
     const stmt = db.prepare("UPDATE profiles SET folder_id = ?, updated_at = ? WHERE id = ?");
-    for (const id of profileIds) {
-      stmt.run(folderId, Date.now(), id);
-    }
+    for (const id of profileIds) stmt.run(folderId, Date.now(), id);
   },
 
   batchAddTag: (profileIds: string[], tagId: string): void => {
     const db = getDatabase();
     const stmt = db.prepare("INSERT OR IGNORE INTO profile_tags (profile_id, tag_id) VALUES (?, ?)");
-    for (const id of profileIds) {
-      stmt.run(id, tagId);
-    }
+    for (const id of profileIds) stmt.run(id, tagId);
   },
 
   batchRemoveTag: (profileIds: string[], tagId: string): void => {
     const db = getDatabase();
     const stmt = db.prepare("DELETE FROM profile_tags WHERE profile_id = ? AND tag_id = ?");
-    for (const id of profileIds) {
-      stmt.run(id, tagId);
-    }
+    for (const id of profileIds) stmt.run(id, tagId);
   },
 
-  batchSoftDelete: (profileIds: string[]): void => {
+  batchSoftDelete: (profileIds: string[], deletedBy?: string): void => {
     const db = getDatabase();
-    const stmt = db.prepare("UPDATE profiles SET archived = 1, updated_at = ? WHERE id = ?");
+    const stmt = db.prepare("UPDATE profiles SET archived = 1, deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ?");
     const now = Date.now();
-    for (const id of profileIds) {
-      stmt.run(now, id);
-    }
+    for (const id of profileIds) stmt.run(now, deletedBy || "You", now, id);
   },
 
   batchPurge: (profileIds: string[]): void => {
-    for (const id of profileIds) {
-      profilesRepository.purge(id);
+    for (const id of profileIds) profilesRepository.purge(id);
+  },
+
+  clone: (id: string, count: number = 1): Profile[] => {
+    const source = profilesRepository.getById(id);
+    if (!source) throw new Error("Profile not found");
+    const sourceTags = profilesRepository.getTags(id);
+    const created: Profile[] = [];
+    for (let i = 0; i < count; i++) {
+      const suffix = count > 1 ? ` (${i + 1})` : " (copy)";
+      const profile = profilesRepository.create({
+        name: `${source.name}${suffix}`,
+        note: source.note,
+        folder_id: source.folder_id,
+        status: "active",
+        fingerprint_mode: source.fingerprint_mode,
+        fingerprint_preset_id: source.fingerprint_preset_id,
+        fingerprint_json: source.fingerprint_json,
+        proxy_id: source.proxy_id,
+        start_url: source.start_url,
+        icon: source.icon,
+        start_urls_json: source.start_urls_json,
+        bookmarks_json: source.bookmarks_json,
+        storage_json: source.storage_json,
+        dns: source.dns,
+        flags: source.flags,
+        disable_images_kb: source.disable_images_kb,
+        local_cache: source.local_cache,
+        protect_api_delete: source.protect_api_delete,
+        pinned_tag_id: source.pinned_tag_id,
+        template_id: source.template_id
+      });
+      for (const tag of sourceTags) profilesRepository.addTag(profile.id, tag.id);
+      created.push(profile);
     }
+    return created;
   }
 };

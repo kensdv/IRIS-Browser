@@ -191,12 +191,9 @@
         resultsDiv.appendChild(div);
       });
 
-      // Send results to CDP
-      if (window.chrome && window.chrome.runtime) {
-        // CDP will poll for results
-        window.irisVerifierResults = results;
-        window.irisVerifierScore = score;
-      }
+      // Publish results for CDP polling. This must not depend on extension APIs.
+      window.irisVerifierResults = results;
+      window.irisVerifierScore = score;
     }
 
     // If no async probes, finish immediately

@@ -4,6 +4,11 @@
 (function() {
   'use strict';
 
+  // The injector may evaluate this script in the current document and also
+  // register it for new documents. Apply only once per document.
+  if (window.__IRIS_FINGERPRINT_APPLIED__) return;
+  window.__IRIS_FINGERPRINT_APPLIED__ = true;
+
   // {{{PLACEHOLDERS}}}
   const FINGERPRINT = /*{{{FINGERPRINT}}}*/ {};
   const VERSION = FINGERPRINT.fingerprintVersion || 1;

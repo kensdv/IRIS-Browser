@@ -1,34 +1,175 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
-import { Button, Input, Badge, EmptyState, Table, Checkbox, Select, TableSkeleton } from "../components/ui";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertCircle,
+  Boxes,
+  CheckCircle,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Download,
+  FileText,
+  Globe,
+  Monitor,
+  MoreHorizontal,
+  Plus,
+  Search,
+  Trash2,
+  XCircle
+} from "lucide-react";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  IconButton,
+  Input,
+  Menu,
+  MenuItem,
+  MenuSeparator,
+  Select,
+  StatusDot,
+  Table
+} from "../components/ui";
 import { ProfilePanel } from "../components/profiles/ProfilePanel";
-import { Plus, Trash2, Folder, Tag, Shield, Play, Edit, Square, Terminal, Clock, CheckCircle, XCircle, AlertCircle, Download, Upload, Lock, Search, Filter, Globe, Monitor } from "lucide-react";
-import type { Profile, Folder, Tag as TagType, Proxy, Fingerprint, FingerprintMode, VerifierReport, ConsistencyIssue, BundleExportOptions, BundleImportResult, DiscoveredProfile } from "../../../shared/ipc";
+import { CookieRobotDialog } from "../components/cookies/CookieRobotDialog";
+import {
+  DEFAULT_COLUMNS,
+  OPTIONAL_COLUMNS,
+  ProfileTable,
+  type ColumnKey,
+  type ProfileWithTags,
+  type TaskCounts
+} from "../components/profiles/ProfileTable";
+import {
+  FolderTabs,
+  ProfileFilters,
+  type PasswordFilter,
+  type ProxyFilter,
+  type SortKey,
+  type StatusFilter,
+  type TaskFilter
+} from "../components/profiles/ProfileFilters";
+import { QuickProfileMenu, OS_OPTIONS, type QuickOs } from "../components/profiles/QuickProfileMenu";
+import { BulkCreateDialog } from "../components/profiles/BulkCreateDialog";
+import { cn } from "../lib/utils";
+import type {
+  BundleExportOptions,
+  BundleImportResult,
+  ConsistencyIssue,
+  CreateProfile,
+  DiscoveredProfile,
+  Fingerprint,
+  FingerprintMode,
+  Folder,
+  Profile,
+  ProfileTask,
+  Proxy,
+  RunningInstance,
+  Tag,
+  Template,
+  VerifierReport
+} from "../../shared/ipc";
 
-interface ProfileWithTags extends Profile {
-  profileTags: TagType[];
+const PROFILE_LIMIT = 350;
+const PAGE_SIZES = [10, 25, 50, 100];
+
+function parseFingerprint(profile: Profile): Fingerprint | null {
+  if (!profile.fingerprint_json) return null;
+  try {
+    return JSON.parse(profile.fingerprint_json) as Fingerprint;
+  } catch {
+    return null;
+  }
 }
 
-type SortBy = "name" | "created" | "last_launched" | "status";
-type SortOrder = "asc" | "desc";
+function readStoredColumns(): ColumnKey[] {
+  try {
+    const raw = localStorage.getItem("profiles_columns");
+    if (!raw) return DEFAULT_COLUMNS;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return DEFAULT_COLUMNS;
+    const valid = parsed.filter(
+      (key): key is ColumnKey => typeof key === "string" && OPTIONAL_COLUMNS.some((column) => column.key === key)
+    );
+    return valid;
+  } catch {
+    return DEFAULT_COLUMNS;
+  }
+}
+
+function readStoredSort(): SortKey {
+  const raw = localStorage.getItem("profiles_sort");
+  const allowed: SortKey[] = ["newest", "oldest", "name_asc", "name_desc", "last_launched", "status"];
+  return allowed.includes(raw as SortKey) ? (raw as SortKey) : "newest";
+}
+
+function readStoredPageSize(): number {
+  const value = Number(localStorage.getItem("profiles_pageSize"));
+  return PAGE_SIZES.includes(value) ? value : 25;
+}
+
+function sortProfiles(list: ProfileWithTags[], sort: SortKey, instances: Map<string, RunningInstance>) {
+  const next = [...list];
+  next.sort((a, b) => {
+    switch (sort) {
+      case "oldest":
+        return a.created_at - b.created_at;
+      case "name_asc":
+        return a.name.localeCompare(b.name);
+      case "name_desc":
+        return b.name.localeCompare(a.name);
+      case "last_launched":
+        return (b.last_launched_at || 0) - (a.last_launched_at || 0);
+      case "status": {
+        const rank = (profile: Profile) => {
+          const instance = instances.get(profile.id);
+          if (instance && instance.status !== "crashed") return 0;
+          if (profile.status === "error" || instance?.status === "crashed") return 1;
+          if (profile.status === "draft") return 3;
+          return 2;
+        };
+        return rank(a) - rank(b) || a.name.localeCompare(b.name);
+      }
+      default:
+        return b.created_at - a.created_at;
+    }
+  });
+  return next;
+}
 
 export function Profiles() {
   const [profiles, setProfiles] = useState<ProfileWithTags[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
-  const [tags, setTags] = useState<TagType[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [proxies, setProxies] = useState<Proxy[]>([]);
-  const [runningInstances, setRunningInstances] = useState<Map<string, any>>(new Map());
-  const [selectedProfileIds, setSelectedProfileIds] = useState<Set<string>>(new Set());
-  const [selectedFolderId, setSelectedFolderId] = useState<string>("all");
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [instances, setInstances] = useState<Map<string, RunningInstance>>(new Map());
+  const [taskCounts, setTaskCounts] = useState<Record<string, TaskCounts>>({});
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [isLoading, setIsLoading] = useState(true);
+
+  const [search, setSearch] = useState("");
+  const [selectedFolderId, setSelectedFolderId] = useState("all");
   const [selectedTagIds, setSelectedTagIds] = useState<Set<string>>(new Set());
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<SortBy>("created");
-  const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
+  const [noTags, setNoTags] = useState(false);
+  const [proxyFilter, setProxyFilter] = useState<ProxyFilter>("all");
+  const [passwordFilter, setPasswordFilter] = useState<PasswordFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [taskFilter, setTaskFilter] = useState<TaskFilter>("all");
+  const [sortKey, setSortKey] = useState<SortKey>(readStoredSort);
+  const [columns, setColumns] = useState<ColumnKey[]>(readStoredColumns);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState<number>(readStoredPageSize);
+  const [draggedProfileId, setDraggedProfileId] = useState<string | null>(null);
+
   const [panelOpen, setPanelOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState<Profile | undefined>();
-  const [detailProfileId, setDetailProfileId] = useState<string | null>(null);
+  const [consistencyIssues, setConsistencyIssues] = useState<ConsistencyIssue[]>([]);
   const [verifyingProfileId, setVerifyingProfileId] = useState<string | null>(null);
   const [verifierReport, setVerifierReport] = useState<VerifierReport | null>(null);
-  const [consistencyIssues, setConsistencyIssues] = useState<ConsistencyIssue[]>([]);
+  const [quickCreating, setQuickCreating] = useState(false);
+  const [bulkCreateOpen, setBulkCreateOpen] = useState(false);
+
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportingProfileId, setExportingProfileId] = useState<string | null>(null);
   const [exportOptions, setExportOptions] = useState<BundleExportOptions>({
@@ -40,9 +181,7 @@ export function Profiles() {
   const [importResult, setImportResult] = useState<BundleImportResult | null>(null);
   const [importPassphrase, setImportPassphrase] = useState("");
   const [importing, setImporting] = useState(false);
-  const [draggedProfileId, setDraggedProfileId] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  
+
   const [irisportModalOpen, setIrisportModalOpen] = useState(false);
   const [irisportResult, setIrisportResult] = useState<any>(null);
   const [irisportPassphrase, setIrisportPassphrase] = useState("");
@@ -58,88 +197,83 @@ export function Profiles() {
   const [discoveryBrowserFilter, setDiscoveryBrowserFilter] = useState<string>("all");
   const [importingProfiles, setImportingProfiles] = useState<Set<string>>(new Set());
 
-  const searchTimeoutRef = useRef<NodeJS.Timeout>();
+  const [historyProfile, setHistoryProfile] = useState<ProfileWithTags | null>(null);
+  const [historyLogs, setHistoryLogs] = useState<{ id: number; ts: number; action: string; detail?: string }[]>([]);
+  const [tasksProfile, setTasksProfile] = useState<ProfileWithTags | null>(null);
+  const [profileTasks, setProfileTasks] = useState<ProfileTask[]>([]);
+  const [bulkDialog, setBulkDialog] = useState<"proxy" | "tags" | null>(null);
+  const [bulkProxyId, setBulkProxyId] = useState("");
+  const [bulkTagId, setBulkTagId] = useState("");
+  const [robotProfileId, setRobotProfileId] = useState<string | null>(null);
+  const [quickEditProfile, setQuickEditProfile] = useState<ProfileWithTags | null>(null);
+  const [quickEditName, setQuickEditName] = useState("");
+  const [quickEditNote, setQuickEditNote] = useState("");
+
+  const importCookiesInputRef = useRef<HTMLInputElement>(null);
+  const importCookiesTargetRef = useRef<string | null>(null);
+
+  /* ---------------------------------------------------------------------- */
+  /* Data loading                                                           */
+  /* ---------------------------------------------------------------------- */
+
+  const loadAll = useCallback(async (showSpinner = true) => {
+    if (showSpinner) setIsLoading(true);
+    try {
+      const [allProfiles, folderList, tagList, proxyList, templateList, running, counts] = await Promise.all([
+        window.iris.profiles.list(false),
+        window.iris.folders.list(),
+        window.iris.tags.list(),
+        window.iris.proxies.list(),
+        window.iris.templates.list(),
+        window.iris.browser.getAllInstances(),
+        window.iris.profiles.getTaskCounts()
+      ]);
+      const withTags: ProfileWithTags[] = await Promise.all(
+        allProfiles.map(async (profile) => ({
+          ...profile,
+          profileTags: await window.iris.profiles.getTags(profile.id)
+        }))
+      );
+      setProfiles(withTags);
+      setFolders(folderList);
+      setTags(tagList);
+      setProxies(proxyList);
+      setTemplates(templateList);
+      setInstances(new Map(running.map((instance) => [instance.profileId, instance])));
+      setTaskCounts(counts);
+    } catch (error) {
+      console.error("Failed to load profiles", error);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const reload = useCallback(async () => {
+    await loadAll(false);
+    window.dispatchEvent(new CustomEvent("iris:data-changed"));
+  }, [loadAll]);
 
   useEffect(() => {
-    loadData();
-    subscribeToStatus();
-    loadRunningInstances();
-    loadSettings();
+    loadAll(true);
+  }, [loadAll]);
 
-    const handleCreateProfile = () => {
-      setEditingProfile(undefined);
-      setPanelOpen(true);
-    };
+  useEffect(() => {
+    localStorage.setItem("profiles_columns", JSON.stringify(columns));
+  }, [columns]);
 
-    const handleLaunchSelected = () => {
-      if (selectedProfileIds.size === 1) {
-        const profileId = Array.from(selectedProfileIds)[0];
-        handleLaunch(profileId);
-      }
-    };
+  useEffect(() => {
+    localStorage.setItem("profiles_sort", sortKey);
+  }, [sortKey]);
 
-    const handleCloseDrawer = () => {
-      setDetailProfileId(null);
-      setPanelOpen(false);
-    };
+  useEffect(() => {
+    localStorage.setItem("profiles_pageSize", String(pageSize));
+  }, [pageSize]);
 
-    window.addEventListener("iris:create-profile", handleCreateProfile);
-    window.addEventListener("iris:launch-selected", handleLaunchSelected);
-    window.addEventListener("iris:close-drawer", handleCloseDrawer);
-
-    return () => {
-      window.removeEventListener("iris:create-profile", handleCreateProfile);
-      window.removeEventListener("iris:launch-selected", handleLaunchSelected);
-      window.removeEventListener("iris:close-drawer", handleCloseDrawer);
-    };
-  }, [selectedProfileIds]);
-
-  const loadSettings = () => {
-    const savedSortBy = localStorage.getItem("profiles_sortBy") as SortBy;
-    const savedSortOrder = localStorage.getItem("profiles_sortOrder") as SortOrder;
-    if (savedSortBy) setSortBy(savedSortBy);
-    if (savedSortOrder) setSortOrder(savedSortOrder);
-  };
-
-  const saveSettings = () => {
-    localStorage.setItem("profiles_sortBy", sortBy);
-    localStorage.setItem("profiles_sortOrder", sortOrder);
-  };
-
-  const loadData = async () => {
-    setIsLoading(true);
-    const [profilesData, foldersData, tagsData, proxiesData] = await Promise.all([
-      window.iris.profiles.list(),
-      window.iris.folders.list(),
-      window.iris.tags.list(),
-      window.iris.proxies.list()
-    ]);
-
-    const profilesWithTags = await Promise.all(
-      profilesData.map(async (p) => ({
-        ...p,
-        profileTags: await window.iris.profiles.getTags(p.id)
-      }))
-    );
-
-    setProfiles(profilesWithTags);
-    setFolders(foldersData);
-    setTags(tagsData);
-    setProxies(proxiesData);
-    setIsLoading(false);
-  };
-
-  const loadRunningInstances = async () => {
-    const instances = await window.iris.browser.getAllInstances();
-    const instanceMap = new Map(instances.map((i) => [i.profileId, i]));
-    setRunningInstances(instanceMap);
-  };
-
-  const subscribeToStatus = () => {
+  useEffect(() => {
     const unsubscribe = window.iris.browser.onStatus((event) => {
-      setRunningInstances((prev) => {
+      setInstances((prev) => {
         const next = new Map(prev);
-        if (event.status === "stopped" || event.status === "crashed") {
+        if (event.status === "stopped") {
           next.delete(event.profileId);
         } else {
           next.set(event.profileId, {
@@ -154,55 +288,101 @@ export function Profiles() {
       });
     });
     return unsubscribe;
-  };
-
-  const applyFilters = useCallback(async () => {
-    let filtered: Profile[] = [];
-
-    if (searchQuery) {
-      filtered = await window.iris.profiles.search(searchQuery, false);
-    } else if (selectedTagIds.size > 0) {
-      filtered = await window.iris.profiles.filterByTags(Array.from(selectedTagIds), false);
-    } else if (selectedFolderId === "ungrouped") {
-      filtered = await window.iris.profiles.filterByFolder(null, false);
-    } else if (selectedFolderId !== "all") {
-      filtered = await window.iris.profiles.filterByFolder(selectedFolderId, false);
-    } else {
-      filtered = await window.iris.profiles.list(false);
-    }
-
-    filtered = await window.iris.profiles.sortBy(sortBy, sortOrder, false);
-
-    const profilesWithTags = await Promise.all(
-      filtered.map(async (p) => ({
-        ...p,
-        profileTags: await window.iris.profiles.getTags(p.id)
-      }))
-    );
-
-    setProfiles(profilesWithTags);
-  }, [searchQuery, selectedFolderId, selectedTagIds, sortBy, sortOrder]);
-
-  useEffect(() => {
-    applyFilters();
-  }, [applyFilters]);
-
-  useEffect(() => {
-    return () => {
-      if (searchTimeoutRef.current) {
-        clearTimeout(searchTimeoutRef.current);
-      }
-    };
   }, []);
 
-  const handleSearch = (value: string) => {
-    setSearchQuery(value);
-    if (searchTimeoutRef.current) {
-      clearTimeout(searchTimeoutRef.current);
+  /* ---------------------------------------------------------------------- */
+  /* Derived data                                                           */
+  /* ---------------------------------------------------------------------- */
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const list = profiles.filter((profile) => {
+      if (query) {
+        const haystack = [profile.name, profile.id, profile.note || "", ...profile.profileTags.map((tag) => tag.name)]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      if (selectedFolderId === "ungrouped" && profile.folder_id) return false;
+      if (selectedFolderId !== "all" && selectedFolderId !== "ungrouped" && profile.folder_id !== selectedFolderId) {
+        return false;
+      }
+      if (noTags && profile.profileTags.length > 0) return false;
+      if (selectedTagIds.size > 0) {
+        const ids = new Set(profile.profileTags.map((tag) => tag.id));
+        for (const tagId of selectedTagIds) {
+          if (!ids.has(tagId)) return false;
+        }
+      }
+      if (proxyFilter === "none" && profile.proxy_id) return false;
+      if (proxyFilter !== "all" && proxyFilter !== "none" && profile.proxy_id !== proxyFilter) return false;
+      if (passwordFilter === "set" && profile.password_protected !== 1) return false;
+      if (passwordFilter === "not_set" && profile.password_protected === 1) return false;
+      const instance = instances.get(profile.id);
+      const online = Boolean(instance) && instance!.status !== "crashed";
+      if (statusFilter === "running" && !online) return false;
+      if (statusFilter === "not_running" && online) return false;
+      if (statusFilter === "error" && profile.status !== "error" && instance?.status !== "crashed") {
+        return false;
+      }
+      if (taskFilter !== "all") {
+        const counts = taskCounts[profile.id] || { upcoming: 0, triggered: 0, resolved: 0 };
+        const total = counts.upcoming + counts.triggered + counts.resolved;
+        if (taskFilter === "upcoming" && counts.upcoming === 0) return false;
+        if (taskFilter === "triggered" && counts.triggered === 0) return false;
+        if (taskFilter === "resolved" && counts.resolved === 0) return false;
+        if (taskFilter === "not_set" && total > 0) return false;
+      }
+      return true;
+    });
+    return sortProfiles(list, sortKey, instances);
+  }, [
+    profiles,
+    search,
+    selectedFolderId,
+    selectedTagIds,
+    noTags,
+    proxyFilter,
+    passwordFilter,
+    statusFilter,
+    taskFilter,
+    taskCounts,
+    sortKey,
+    instances
+  ]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageItems = filtered.slice(safePage * pageSize, safePage * pageSize + pageSize);
+  const rangeStart = filtered.length === 0 ? 0 : safePage * pageSize + 1;
+  const rangeEnd = Math.min(filtered.length, safePage * pageSize + pageSize);
+  const runningCount = Array.from(instances.values()).filter(
+    (instance) => instance.status === "running" || instance.status === "starting"
+  ).length;
+  const activeFilterCount =
+    (proxyFilter !== "all" ? 1 : 0) +
+    (passwordFilter !== "all" ? 1 : 0) +
+    (statusFilter !== "all" ? 1 : 0) +
+    (taskFilter !== "all" ? 1 : 0) +
+    (selectedTagIds.size > 0 ? 1 : 0) +
+    (noTags ? 1 : 0);
+
+  useEffect(() => {
+    setPage(0);
+  }, [search, selectedFolderId, selectedTagIds, noTags, proxyFilter, passwordFilter, statusFilter, taskFilter, sortKey, pageSize]);
+
+  /* ---------------------------------------------------------------------- */
+  /* Profile actions                                                        */
+  /* ---------------------------------------------------------------------- */
+
+  const nextName = (prefix: string) => {
+    const pattern = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (\\d+)$`);
+    let highest = 0;
+    for (const profile of profiles) {
+      const match = pattern.exec(profile.name);
+      if (match) highest = Math.max(highest, Number(match[1]));
     }
-    searchTimeoutRef.current = setTimeout(() => {
-      // applyFilters will handle it via the effect
-    }, 150);
+    return `${prefix} ${highest + 1}`;
   };
 
   const handleCreate = () => {
@@ -229,187 +409,335 @@ export function Profiles() {
     const fingerprint = await window.iris.fingerprint.generate(
       data.fingerprint_mode,
       data.fingerprint_preset_id,
-      data.fingerprint_json ? JSON.parse(data.fingerprint_json) as Fingerprint : undefined
+      data.fingerprint_json ? (JSON.parse(data.fingerprint_json) as Fingerprint) : undefined
     );
     const issues = await window.iris.fingerprint.validate(fingerprint);
-    const errors = issues.filter((i) => i.severity === "error");
-    
+    const errors = issues.filter((issue) => issue.severity === "error");
     if (errors.length > 0) {
       setConsistencyIssues(issues);
       return;
     }
 
-    const logAction = editingProfile ? "profile_updated" : "profile_created";
-    const logDetail = editingProfile ? `Updated profile: ${data.name}` : `Created profile: ${data.name}`;
-
     if (editingProfile) {
       await window.iris.profiles.update(editingProfile.id, data);
       const currentTags = await window.iris.profiles.getTags(editingProfile.id);
-      const currentTagIds = new Set(currentTags.map((t) => t.id));
+      const currentTagIds = new Set(currentTags.map((tag) => tag.id));
       const newTagIds = new Set(data.tag_ids);
-
       for (const tagId of newTagIds) {
-        if (!currentTagIds.has(tagId)) {
-          await window.iris.profiles.addTag(editingProfile.id, tagId);
-        }
+        if (!currentTagIds.has(tagId)) await window.iris.profiles.addTag(editingProfile.id, tagId);
       }
       for (const tagId of currentTagIds) {
-        if (!newTagIds.has(tagId)) {
-          await window.iris.profiles.removeTag(editingProfile.id, tagId);
-        }
+        if (!newTagIds.has(tagId)) await window.iris.profiles.removeTag(editingProfile.id, tagId);
       }
     } else {
-      const newProfile = await window.iris.profiles.create(data);
-      for (const tagId of data.tag_ids) {
-        await window.iris.profiles.addTag(newProfile.id, tagId);
-      }
+      const created = await window.iris.profiles.create(data);
+      for (const tagId of data.tag_ids) await window.iris.profiles.addTag(created.id, tagId);
     }
 
-    await window.iris.log.add(editingProfile?.id || null, logAction, logDetail);
-
+    await window.iris.log.add(
+      editingProfile?.id || null,
+      editingProfile ? "profile_updated" : "profile_created",
+      `${editingProfile ? "Updated" : "Created"} profile: ${data.name}`
+    );
     setPanelOpen(false);
     setConsistencyIssues([]);
-    loadData();
+    await reload();
+  };
+
+  const handleQuickCreate = async (osValue: QuickOs, template?: Template) => {
+    setQuickCreating(true);
+    try {
+      const os = OS_OPTIONS.find((option) => option.value === osValue) || OS_OPTIONS[0];
+      const mode = (template?.fingerprint_mode || "random") as FingerprintMode;
+      const manual = template?.fingerprint_json ? (JSON.parse(template.fingerprint_json) as Fingerprint) : undefined;
+      const fingerprint = await window.iris.fingerprint.generate(mode, template?.fingerprint_preset_id, manual);
+      let startUrl: string | undefined;
+      if (template?.start_urls_json) {
+        try {
+          startUrl = (JSON.parse(template.start_urls_json) as string[])[0];
+        } catch {
+          startUrl = undefined;
+        }
+      }
+      const data: CreateProfile = {
+        name: nextName(template?.name || "Profile"),
+        note: template?.note,
+        folder_id: template?.folder_id,
+        proxy_id: template?.proxy_id,
+        start_url: startUrl,
+        source_os: template?.os || os.sourceOs,
+        icon: template?.icon || os.emoji,
+        fingerprint_mode: mode,
+        fingerprint_preset_id: template?.fingerprint_preset_id,
+        fingerprint_json: JSON.stringify(fingerprint)
+      };
+      const created = await window.iris.profiles.create(data);
+      if (template?.tag_ids_json) {
+        try {
+          const tagIds = JSON.parse(template.tag_ids_json) as string[];
+          for (const tagId of tagIds) await window.iris.profiles.addTag(created.id, tagId);
+        } catch {
+          /* ignore malformed template tags */
+        }
+      }
+      await window.iris.log.add(created.id, "profile_created", `Quick-created profile: ${created.name}`);
+      await reload();
+    } catch (error) {
+      alert(`Quick create failed: ${(error as Error).message}`);
+    } finally {
+      setQuickCreating(false);
+    }
   };
 
   const handleDelete = async (id: string) => {
+    const profile = profiles.find((item) => item.id === id);
+    if (!confirm(`Move "${profile?.name || "this profile"}" to Trash?`)) return;
     await window.iris.profiles.softDelete(id);
     await window.iris.log.add(id, "profile_deleted", "Profile moved to trash");
-    loadData();
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    await reload();
   };
 
-  const handleLaunch = async (profileId: string) => {
-    const profile = profiles.find((p) => p.id === profileId);
-    if (profile) {
-      const fingerprintMode = (profile.fingerprint_mode as FingerprintMode) || "preset";
-      const fingerprintPresetId = profile.fingerprint_preset_id || undefined;
-      const manualFingerprint = profile.fingerprint_json ? JSON.parse(profile.fingerprint_json) as Fingerprint : undefined;
-      
-      const fingerprint = await window.iris.fingerprint.generate(fingerprintMode, fingerprintPresetId, manualFingerprint);
-      const issues = await window.iris.fingerprint.validate(fingerprint);
-      const errors = issues.filter((i) => i.severity === "error");
-      
-      if (errors.length > 0) {
-        setConsistencyIssues(issues);
-        return;
-      }
-
-      try {
-        await window.iris.browser.launch(
-          profileId,
-          fingerprintMode,
-          fingerprintPresetId,
-          manualFingerprint,
-          profile.start_url,
-          false,
-          profile.proxy_id
-        );
-        await window.iris.profiles.updateLastLaunched(profileId);
-        await window.iris.log.add(profileId, "profile_launched", `Profile launched: ${profile.name}`);
-      } catch (error) {
-        alert(`Launch failed: ${(error as Error).message}`);
-      }
+  const launchProfile = async (profileId: string) => {
+    const profile = profiles.find((item) => item.id === profileId);
+    if (!profile) return;
+    const mode = (profile.fingerprint_mode as FingerprintMode) || "preset";
+    const presetId = profile.fingerprint_preset_id || undefined;
+    const manual = parseFingerprint(profile) || undefined;
+    const fingerprint = await window.iris.fingerprint.generate(mode, presetId, manual);
+    const issues = await window.iris.fingerprint.validate(fingerprint);
+    if (issues.some((issue) => issue.severity === "error")) {
+      setConsistencyIssues(issues);
+      return;
     }
-  };
-
-  const handleVerify = async (profileId: string) => {
-    const profile = profiles.find((p) => p.id === profileId);
-    if (profile) {
-      setVerifyingProfileId(profileId);
-      try {
-        const report = await window.iris.fingerprint.verify(
-          (profile.fingerprint_mode as FingerprintMode) || "preset",
-          profile.fingerprint_preset_id || undefined,
-          profile.fingerprint_json ? JSON.parse(profile.fingerprint_json) as Fingerprint : undefined,
-          true
-        );
-        setVerifierReport(report);
-      } catch (error) {
-        alert(`Verification failed: ${(error as Error).message}`);
-      } finally {
-        setVerifyingProfileId(null);
-      }
+    try {
+      await window.iris.browser.launch(
+        profileId,
+        mode,
+        presetId,
+        manual,
+        profile.start_url,
+        false,
+        profile.proxy_id
+      );
+      await window.iris.profiles.updateLastLaunched(profileId);
+      await window.iris.log.add(profileId, "profile_launched", `Profile launched: ${profile.name}`);
+      await reload();
+    } catch (error) {
+      alert(`Launch failed: ${(error as Error).message}`);
     }
   };
 
   const handleStop = async (profileId: string) => {
     await window.iris.browser.stop(profileId);
     await window.iris.log.add(profileId, "profile_stopped", "Profile stopped");
+    await reload();
   };
 
-  const handleSelectAll = (checked: boolean) => {
-    if (checked) {
-      setSelectedProfileIds(new Set(profiles.map((p) => p.id)));
-    } else {
-      setSelectedProfileIds(new Set());
+  const handleLaunchSelected = async () => {
+    for (const id of Array.from(selectedIds)) await launchProfile(id);
+  };
+
+  const handleStopSelected = async () => {
+    for (const id of Array.from(selectedIds)) {
+      if (instances.has(id)) await window.iris.browser.stop(id);
+    }
+    await reload();
+  };
+
+  const handleVerify = async (profileId: string) => {
+    const profile = profiles.find((item) => item.id === profileId);
+    if (!profile) return;
+    setVerifyingProfileId(profileId);
+    try {
+      const report = await window.iris.fingerprint.verify(
+        (profile.fingerprint_mode as FingerprintMode) || "preset",
+        profile.fingerprint_preset_id || undefined,
+        parseFingerprint(profile) || undefined,
+        true
+      );
+      setVerifierReport(report);
+    } catch (error) {
+      alert(`Verification failed: ${(error as Error).message}`);
+    } finally {
+      setVerifyingProfileId(null);
     }
   };
 
-  const handleSelectProfile = (id: string, checked: boolean) => {
-    setSelectedProfileIds((prev) => {
+  const handleClone = async (id: string) => {
+    const profile = profiles.find((item) => item.id === id);
+    const input = prompt(`Clone "${profile?.name || "profile"}" — how many copies?`, "1");
+    if (input === null) return;
+    const count = Math.max(1, Math.min(100, Number(input) || 1));
+    await window.iris.profiles.clone(id, count);
+    await window.iris.log.add(id, "profile_cloned", `Cloned ${count} copy/copies`);
+    await reload();
+  };
+
+  const handleMove = async (id: string, folderId: string | null) => {
+    await window.iris.profiles.moveToFolder(id, folderId);
+    await window.iris.log.add(id, "profile_moved", `Moved to ${folderId || "Ungrouped"}`);
+    await reload();
+  };
+
+  const handleHistory = async (id: string) => {
+    const profile = profiles.find((item) => item.id === id) || null;
+    setHistoryProfile(profile);
+    const logs = await window.iris.log.listByProfile(id, 100);
+    setHistoryLogs(logs.map((log) => ({ id: log.id, ts: log.ts, action: log.action, detail: log.detail })));
+  };
+
+  const handleTasks = async (id: string) => {
+    const profile = profiles.find((item) => item.id === id) || null;
+    setTasksProfile(profile);
+    const list = await window.iris.tasks.list(id);
+    setProfileTasks(list);
+  };
+
+  const handleCookieRobot = (id: string) => {
+    setRobotProfileId(id);
+  };
+
+  const handleQuickEdit = (profile: Profile) => {
+    setQuickEditProfile(profile as ProfileWithTags);
+    setQuickEditName(profile.name);
+    setQuickEditNote(profile.note || "");
+  };
+
+  const handleQuickEditSave = async () => {
+    if (!quickEditProfile || !quickEditName.trim()) return;
+    await window.iris.profiles.update(quickEditProfile.id, {
+      name: quickEditName.trim(),
+      note: quickEditNote.trim() || undefined
+    });
+    await window.iris.log.add(quickEditProfile.id, "profile_updated", `Quick edit: ${quickEditName.trim()}`);
+    setQuickEditProfile(null);
+    await reload();
+  };
+
+  const handleImportCookies = (id: string) => {
+    importCookiesTargetRef.current = id;
+    importCookiesInputRef.current?.click();
+  };
+
+  const handleImportCookiesFiles = async (files: FileList | null) => {
+    const profileId = importCookiesTargetRef.current;
+    if (!profileId || !files || files.length === 0) return;
+    let imported = 0;
+    for (const file of Array.from(files)) {
+      const content = await file.text();
+      const parsed = await window.iris.cookies.parseImport(content, file.name);
+      const result = await window.iris.cookies.import(profileId, parsed.cookies, "overwrite");
+      imported += result.added + result.updated;
+    }
+    await window.iris.log.add(profileId, "cookies_imported", `Imported ${imported} cookies from ${files.length} file(s)`);
+    await reload();
+    alert(`Imported ${imported} cookies.`);
+  };
+
+  const handleSelectAll = (checked: boolean) => {
+    setSelectedIds(checked ? new Set(filtered.map((profile) => profile.id)) : new Set());
+  };
+
+  const handleToggleProfile = (id: string, checked: boolean) => {
+    setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (checked) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
+      if (checked) next.add(id);
+      else next.delete(id);
       return next;
     });
   };
 
-  const handleSortChange = (newSortBy: SortBy) => {
-    if (newSortBy === sortBy) {
-      setSortOrder(sortOrder === "asc" ? "desc" : "asc");
-    } else {
-      setSortBy(newSortBy);
-      setSortOrder("desc");
-    }
-    saveSettings();
-  };
+  /* ---------------------------------------------------------------------- */
+  /* Bulk actions                                                           */
+  /* ---------------------------------------------------------------------- */
 
-  const handleBulkMoveToFolder = async (folderId: string | null) => {
-    await window.iris.profiles.batchMoveToFolder(Array.from(selectedProfileIds), folderId);
-    await window.iris.log.add(null, "profiles_moved", `Moved ${selectedProfileIds.size} profiles to folder`);
-    setSelectedProfileIds(new Set());
-    loadData();
-  };
+  const selectedIdsArray = Array.from(selectedIds);
+
+  const clearSelection = () => setSelectedIds(new Set());
 
   const handleBulkAddTag = async (tagId: string) => {
-    await window.iris.profiles.batchAddTag(Array.from(selectedProfileIds), tagId);
-    await window.iris.log.add(null, "profiles_tagged", `Added tag to ${selectedProfileIds.size} profiles`);
-    setSelectedProfileIds(new Set());
-    loadData();
+    if (!tagId) return;
+    await window.iris.profiles.batchAddTag(selectedIdsArray, tagId);
+    await window.iris.log.add(null, "profiles_tagged", `Added tag to ${selectedIdsArray.length} profiles`);
+    await reload();
+  };
+
+  const handleBulkRemoveTag = async (tagId: string) => {
+    if (!tagId) return;
+    await window.iris.profiles.batchRemoveTag(selectedIdsArray, tagId);
+    await reload();
+  };
+
+  const handleBulkMove = async (folderId: string) => {
+    await window.iris.profiles.batchMoveToFolder(selectedIdsArray, folderId || null);
+    await window.iris.log.add(null, "profiles_moved", `Moved ${selectedIdsArray.length} profiles`);
+    await reload();
   };
 
   const handleBulkDelete = async () => {
-    if (confirm(`Move ${selectedProfileIds.size} profile(s) to trash?`)) {
-      await window.iris.profiles.batchSoftDelete(Array.from(selectedProfileIds));
-      await window.iris.log.add(null, "profiles_deleted", `Moved ${selectedProfileIds.size} profiles to trash`);
-      setSelectedProfileIds(new Set());
-      loadData();
+    if (selectedIdsArray.length === 0) return;
+    if (!confirm(`Move ${selectedIdsArray.length} profile(s) to Trash?`)) return;
+    await window.iris.profiles.batchSoftDelete(selectedIdsArray);
+    await window.iris.log.add(null, "profiles_deleted", `Moved ${selectedIdsArray.length} profiles to trash`);
+    clearSelection();
+    await reload();
+  };
+
+  const handleBulkClone = async () => {
+    const input = prompt(`Clone ${selectedIdsArray.length} selected profile(s) — how many copies of each?`, "1");
+    if (input === null) return;
+    const count = Math.max(1, Math.min(100, Number(input) || 1));
+    for (const id of selectedIdsArray) await window.iris.profiles.clone(id, count);
+    await reload();
+  };
+
+  const handleBulkProxy = async (proxyId: string) => {
+    for (const id of selectedIdsArray) {
+      await window.iris.profiles.update(id, { proxy_id: proxyId || undefined });
     }
+    await window.iris.log.add(null, "profiles_proxy", `Set proxy for ${selectedIdsArray.length} profiles`);
+    await reload();
   };
 
-  const handleDragStart = (e: React.DragEvent, profileId: string) => {
-    setDraggedProfileId(profileId);
-    e.dataTransfer.effectAllowed = "move";
-  };
-
-  const handleDragEnd = () => {
-    setDraggedProfileId(null);
-  };
-
-  const handleFolderDrop = async (e: React.DragEvent, folderId: string | null) => {
-    e.preventDefault();
-    if (draggedProfileId) {
-      await window.iris.profiles.moveToFolder(draggedProfileId, folderId);
-      await window.iris.log.add(draggedProfileId, "profile_moved", `Dragged to folder: ${folderId || "Ungrouped"}`);
-      setDraggedProfileId(null);
-      loadData();
+  const handleBulkPassword = async (set: boolean) => {
+    let password = "";
+    if (set) {
+      const input = prompt("Password for selected profiles:");
+      if (input === null) return;
+      password = input;
     }
+    for (const id of selectedIdsArray) {
+      await window.iris.profiles.update(id, {
+        password_protected: set ? 1 : 0,
+        password_hash: set ? password : undefined
+      });
+    }
+    await reload();
   };
 
-  const handleExport = async (profileId: string) => {
+  const handleBulkExport = async () => {
+    let exported = 0;
+    for (const id of selectedIdsArray) {
+      const result = await window.iris.bundles.export(id, {
+        includeCookies: true,
+        includeProxyCredentials: false,
+        passphrase: ""
+      });
+      if (!result.canceled && result.filePath) exported += 1;
+    }
+    alert(`Exported ${exported} profile bundle(s).`);
+  };
+
+  /* ---------------------------------------------------------------------- */
+  /* Export / import / discovery                                            */
+  /* ---------------------------------------------------------------------- */
+
+  const handleExport = (profileId: string) => {
     setExportingProfileId(profileId);
     setExportModalOpen(true);
   };
@@ -429,7 +757,6 @@ export function Profiles() {
     setImporting(true);
     const result = await window.iris.bundles.import();
     setImporting(false);
-    
     if (!result.canceled && result.result) {
       if (result.result.valid) {
         setImportResult(result.result);
@@ -440,54 +767,8 @@ export function Profiles() {
     }
   };
 
-  const handleIrisportImport = async () => {
-    setIrisportImporting(true);
-    const result = await window.iris.irisport.import(irisportPassphrase || undefined);
-    setIrisportImporting(false);
-    
-    if (!result.canceled && result.result) {
-      if (result.result.valid) {
-        setIrisportResult(result.result);
-        setIrisportModalOpen(true);
-      } else {
-        alert(`Import failed: ${result.result.errors.join(", ")}`);
-      }
-    }
-  };
-
-  const handleIrisportConfirm = async () => {
-    if (!irisportResult) return;
-    
-    const profileName = `${irisportResult.manifest.sourceProfileName} (Remote)`;
-    const folderId = selectedFolderId === "all" ? null : selectedFolderId;
-    
-    // Build expected geo from egress data
-    const geo = irisportResult.egress ? {
-      country: irisportResult.egress.country,
-      region: irisportResult.egress.region,
-      city: irisportResult.egress.city,
-      asn: irisportResult.egress.asn,
-      ipType: irisportResult.egress.ipType,
-      timezone: irisportResult.egress.timezone
-    } : expectedGeo;
-    
-    const result = await window.iris.irisport.createProfile(irisportResult, profileName, folderId, egressMode, geo);
-    
-    setIrisportModalOpen(false);
-    setIrisportResult(null);
-    setIrisportPassphrase("");
-    setEgressMode("proxy");
-    setExpectedGeo(null);
-    
-    await loadData();
-    await window.iris.log.add(result.profileId, "profile_imported_remote", "Imported from .irisport bundle");
-    
-    alert(`Profile created successfully${result.proxyId ? " with proxy" : ""}. ${egressMode === "proxy" ? "Proxy assignment required before launch." : ""}`);
-  };
-
   const handleImportConfirm = async () => {
     if (!importResult) return;
-    
     const profile = await window.iris.profiles.create({
       name: importResult.manifest.profile.name,
       note: importResult.manifest.profile.note,
@@ -495,11 +776,9 @@ export function Profiles() {
       fingerprint_mode: "manual",
       fingerprint_json: JSON.stringify(importResult.manifest.fingerprint)
     });
-
     if (importResult.cookies.length > 0) {
       await window.iris.cookies.import(profile.id, importResult.cookies, "overwrite");
     }
-
     if (importResult.manifest.proxy) {
       const proxy = await window.iris.proxies.create({
         label: importResult.manifest.proxy.label,
@@ -511,13 +790,50 @@ export function Profiles() {
       });
       await window.iris.profiles.update(profile.id, { proxy_id: proxy.id });
     }
-
-    await window.iris.log.add(profile.id, "profile_imported", `Imported from bundle: ${importResult.manifest.profile.name}`);
-
+    await window.iris.log.add(profile.id, "profile_imported", `Imported bundle: ${importResult.manifest.profile.name}`);
     setImportModalOpen(false);
     setImportResult(null);
     setImportPassphrase("");
-    loadData();
+    await reload();
+  };
+
+  const handleIrisportImport = async () => {
+    setIrisportImporting(true);
+    const result = await window.iris.irisport.import(irisportPassphrase || undefined);
+    setIrisportImporting(false);
+    if (!result.canceled && result.result) {
+      if (result.result.valid) {
+        setIrisportResult(result.result);
+        setIrisportModalOpen(true);
+      } else {
+        alert(`Import failed: ${(result.result.errors || []).join(", ")}`);
+      }
+    }
+  };
+
+  const handleIrisportConfirm = async () => {
+    if (!irisportResult) return;
+    const profileName = `${irisportResult.manifest.sourceProfileName} (Remote)`;
+    const folderId = selectedFolderId === "all" || selectedFolderId === "ungrouped" ? null : selectedFolderId;
+    const geo = irisportResult.egress
+      ? {
+          country: irisportResult.egress.country,
+          region: irisportResult.egress.region,
+          city: irisportResult.egress.city,
+          asn: irisportResult.egress.asn,
+          ipType: irisportResult.egress.ipType,
+          timezone: irisportResult.egress.timezone
+        }
+      : expectedGeo;
+    const result = await window.iris.irisport.createProfile(irisportResult, profileName, folderId, egressMode, geo);
+    setIrisportModalOpen(false);
+    setIrisportResult(null);
+    setIrisportPassphrase("");
+    setEgressMode("proxy");
+    setExpectedGeo(null);
+    await reload();
+    await window.iris.log.add(result.profileId, "profile_imported_remote", "Imported from .irisport bundle");
+    alert(`Profile created${result.proxyId ? " with proxy" : ""}.`);
   };
 
   const handleDiscovery = async () => {
@@ -525,898 +841,1065 @@ export function Profiles() {
     setDiscovering(true);
     setDiscoveredProfiles([]);
     setSelectedDiscoveredProfiles(new Set());
-    
-    const profiles = await window.iris.discovery.scan();
-    setDiscoveredProfiles(profiles);
+    const discovered = await window.iris.discovery.scan();
+    setDiscoveredProfiles(discovered);
     setDiscovering(false);
-  };
-
-  const handleDiscoverySelectAll = (browser: string) => {
-    const filtered = discoveredProfiles.filter(p => 
-      (discoveryBrowserFilter === "all" || p.browser === discoveryBrowserFilter) &&
-      (discoverySearch === "" || p.displayName.toLowerCase().includes(discoverySearch.toLowerCase()))
-    );
-    
-    const browserProfiles = filtered.filter(p => p.browser === browser);
-    const newSelection = new Set(selectedDiscoveredProfiles);
-    
-    for (const p of browserProfiles) {
-      if (!p.isLocked) {
-        newSelection.add(p.profilePath);
-      }
-    }
-    
-    setSelectedDiscoveredProfiles(newSelection);
   };
 
   const handleDiscoveryImport = async () => {
     setImportingProfiles(new Set(selectedDiscoveredProfiles));
-    
     for (const profilePath of selectedDiscoveredProfiles) {
-      const profile = discoveredProfiles.find(p => p.profilePath === profilePath);
-      if (!profile) continue;
-      
+      const discovered = discoveredProfiles.find((profile) => profile.profilePath === profilePath);
+      if (!discovered) continue;
       try {
-        const folderId = selectedFolderId === "all" ? null : selectedFolderId;
-        const result = await window.iris.discovery.importProfile(profilePath, profile.displayName, folderId);
-        
-        await window.iris.log.add(result.id, "profile_imported_local", `Imported from local browser: ${profile.browser}`);
-      } catch (e) {
-        console.error(`Failed to import ${profilePath}:`, e);
+        const folderId = selectedFolderId === "all" || selectedFolderId === "ungrouped" ? null : selectedFolderId;
+        const result = await window.iris.discovery.importProfile(profilePath, discovered.displayName, folderId);
+        await window.iris.log.add(result.id, "profile_imported_local", `Imported from ${discovered.browser}`);
+      } catch (error) {
+        console.error(`Failed to import ${profilePath}:`, error);
       }
     }
-    
     setImportingProfiles(new Set());
     setSelectedDiscoveredProfiles(new Set());
     setDiscoveryModalOpen(false);
-    
-    await loadData();
-    
-    alert(`Imported ${selectedDiscoveredProfiles.size} profiles successfully.`);
+    await reload();
   };
 
-  const getProxyLabel = (proxyId: string | undefined) => {
-    if (!proxyId) return "None";
-    const proxy = proxies.find((p) => p.id === proxyId);
-    return proxy?.label || "Unknown";
+  const filteredDiscovered = useMemo(
+    () =>
+      discoveredProfiles.filter(
+        (profile) =>
+          (discoveryBrowserFilter === "all" || profile.browser === discoveryBrowserFilter) &&
+          (discoverySearch === "" || profile.displayName.toLowerCase().includes(discoverySearch.toLowerCase()))
+      ),
+    [discoveredProfiles, discoveryBrowserFilter, discoverySearch]
+  );
+
+  /* ---------------------------------------------------------------------- */
+  /* Folder management                                                      */
+  /* ---------------------------------------------------------------------- */
+
+  const handleCreateFolder = async () => {
+    const name = prompt("Folder name:");
+    if (!name?.trim()) return;
+    await window.iris.folders.create({ name: name.trim(), color: "#2E6BE6" });
+    await reload();
   };
 
-  const getStatusBadge = (status: Profile["status"]) => {
-    const variants: Record<Profile["status"], "success" | "warn" | "danger"> = {
-      active: "success",
-      stopped: "warn",
-      error: "danger"
+  const handleRenameFolder = async (folder: Folder) => {
+    const name = prompt("Rename folder:", folder.name);
+    if (!name?.trim()) return;
+    await window.iris.folders.update(folder.id, { name: name.trim() });
+    await reload();
+  };
+
+  const handleDeleteFolder = async (folder: Folder) => {
+    if (!confirm(`Delete folder "${folder.name}"? Profiles will move to Ungrouped.`)) return;
+    await window.iris.folders.delete(folder.id);
+    if (selectedFolderId === folder.id) setSelectedFolderId("all");
+    await reload();
+  };
+
+  const handleFolderDrop = async (folderId: string | null) => {
+    if (!draggedProfileId) return;
+    await window.iris.profiles.moveToFolder(draggedProfileId, folderId);
+    setDraggedProfileId(null);
+    await reload();
+  };
+
+  /* ---------------------------------------------------------------------- */
+  /* Keyboard / menu events                                                 */
+  /* ---------------------------------------------------------------------- */
+
+  const focusSearch = () => {
+    const input = document.getElementById("profiles-search") as HTMLInputElement | null;
+    input?.focus();
+    input?.select();
+  };
+
+  useEffect(() => {
+    const handleCreateProfile = () => handleCreate();
+    const handleFocusSearch = () => focusSearch();
+    const handleQuick = () => handleQuickCreate("windows");
+    const handleSelectAllEvent = () =>
+      setSelectedIds((prev) =>
+        filtered.length > 0 && filtered.every((profile) => prev.has(profile.id))
+          ? new Set()
+          : new Set(filtered.map((profile) => profile.id))
+      );
+    const handleLaunchSelectedEvent = () => handleLaunchSelected();
+    const handleStopSelectedEvent = () => handleStopSelected();
+    const handleDeleteSelectedEvent = () => handleBulkDelete();
+    const handleSetProxyEvent = () => {
+      if (selectedIds.size === 0) return;
+      setBulkProxyId("");
+      setBulkDialog("proxy");
     };
-    return <Badge variant={variants[status]}>{status}</Badge>;
-  };
-
-  const getRunningStatusBadge = (profileId: string) => {
-    const instance = runningInstances.get(profileId);
-    if (!instance) return null;
-
-    const variants: Record<string, "success" | "warn" | "danger"> = {
-      starting: "warn",
-      running: "success",
-      stopped: "default",
-      crashed: "danger"
+    const handleSetTagsEvent = () => {
+      if (selectedIds.size === 0) return;
+      setBulkTagId(tags[0]?.id || "");
+      setBulkDialog("tags");
+    };
+    const handleExportSelectedEvent = () => handleBulkExport();
+    const handleRefreshEvent = () => reload();
+    const handleToggleTags = () =>
+      setColumns((prev) => (prev.includes("tags") ? prev.filter((key) => key !== "tags") : [...prev, "tags"]));
+    const handleClose = () => {
+      setPanelOpen(false);
+      setBulkDialog(null);
     };
 
-    return <Badge variant={variants[instance.status]}>{instance.status}</Badge>;
-  };
+    window.addEventListener("iris:create-profile", handleCreateProfile);
+    window.addEventListener("iris:focus-search", handleFocusSearch);
+    window.addEventListener("iris:quick-profile", handleQuick);
+    window.addEventListener("iris:select-all", handleSelectAllEvent);
+    window.addEventListener("iris:launch-selected", handleLaunchSelectedEvent);
+    window.addEventListener("iris:stop-selected", handleStopSelectedEvent);
+    window.addEventListener("iris:delete-selected", handleDeleteSelectedEvent);
+    window.addEventListener("iris:set-proxy", handleSetProxyEvent);
+    window.addEventListener("iris:set-tags", handleSetTagsEvent);
+    window.addEventListener("iris:export-selected", handleExportSelectedEvent);
+    window.addEventListener("iris:refresh", handleRefreshEvent);
+    window.addEventListener("iris:toggle-tags", handleToggleTags);
+    window.addEventListener("iris:close-drawer", handleClose);
+    return () => {
+      window.removeEventListener("iris:create-profile", handleCreateProfile);
+      window.removeEventListener("iris:focus-search", handleFocusSearch);
+      window.removeEventListener("iris:quick-profile", handleQuick);
+      window.removeEventListener("iris:select-all", handleSelectAllEvent);
+      window.removeEventListener("iris:launch-selected", handleLaunchSelectedEvent);
+      window.removeEventListener("iris:stop-selected", handleStopSelectedEvent);
+      window.removeEventListener("iris:delete-selected", handleDeleteSelectedEvent);
+      window.removeEventListener("iris:set-proxy", handleSetProxyEvent);
+      window.removeEventListener("iris:set-tags", handleSetTagsEvent);
+      window.removeEventListener("iris:export-selected", handleExportSelectedEvent);
+      window.removeEventListener("iris:refresh", handleRefreshEvent);
+      window.removeEventListener("iris:toggle-tags", handleToggleTags);
+      window.removeEventListener("iris:close-drawer", handleClose);
+    };
+  });
 
-  const getUptime = (startedAt: number) => {
-    const elapsed = Date.now() - startedAt;
-    const seconds = Math.floor(elapsed / 1000);
-    const minutes = Math.floor(seconds / 60);
-    const hours = Math.floor(minutes / 60);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const isMac = navigator.platform.toUpperCase().includes("MAC");
+      const modifier = isMac ? event.metaKey : event.ctrlKey;
+      if (modifier && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        focusSearch();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
-    if (hours > 0) return `${hours}h ${minutes % 60}m`;
-    if (minutes > 0) return `${minutes}m`;
-    return `${seconds}s`;
-  };
+  /* ---------------------------------------------------------------------- */
+  /* Render                                                                 */
+  /* ---------------------------------------------------------------------- */
 
-  const instance = detailProfileId ? runningInstances.get(detailProfileId) : null;
-  const profile = detailProfileId ? profiles.find((p) => p.id === detailProfileId) : null;
-
-  if (profiles.length === 0) {
-    return (
-      <>
-        <EmptyState
-          title="No profiles yet"
-          description="Create browser profiles with unique fingerprints."
-          action={<Button onClick={handleCreate}>Create Profile</Button>}
-        />
-        <ProfilePanel
-          isOpen={panelOpen}
-          onClose={() => setPanelOpen(false)}
-          profile={editingProfile}
-          folders={folders}
-          tags={tags}
-          proxies={proxies}
-          onSave={handleSave}
-          consistencyIssues={consistencyIssues}
-        />
-      </>
-    );
-  }
+  const proxyOptions = [
+    { value: "", label: "Direct (no proxy)" },
+    ...proxies.map((proxy) => ({ value: proxy.id, label: proxy.label }))
+  ];
+  const robotInstance = robotProfileId ? instances.get(robotProfileId) : undefined;
+  const robotRunning = Boolean(robotInstance) && robotInstance!.status !== "crashed";
 
   return (
     <>
-      <div className="h-full flex flex-col">
-        <div className="flex items-center justify-between px-4 py-2 border-b border-iris-border bg-iris-bg-raised">
-          <div className="flex items-center gap-2 overflow-x-auto">
-            <button
-              onClick={() => setSelectedFolderId("all")}
-              className={`px-3 py-1 text-sm rounded-md transition-colors whitespace-nowrap ${
-                selectedFolderId === "all"
-                  ? "bg-iris-accent text-iris-text"
-                  : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-              }`}
-            >
-              All
-            </button>
-            {folders.map((folder) => (
-              <button
-                key={folder.id}
-                onClick={() => setSelectedFolderId(folder.id)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => handleFolderDrop(e, folder.id)}
-                className={`px-3 py-1 text-sm rounded-md transition-colors flex items-center gap-1.5 whitespace-nowrap ${
-                  selectedFolderId === folder.id
-                    ? "bg-iris-accent text-iris-text"
-                    : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-                }`}
-              >
-                <Folder className="w-3.5 h-3.5" style={{ color: folder.color }} />
-                {folder.name}
-              </button>
-            ))}
-            <button
-              onClick={() => setSelectedFolderId("ungrouped")}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => handleFolderDrop(e, null)}
-              className={`px-3 py-1 text-sm rounded-md transition-colors whitespace-nowrap ${
-                selectedFolderId === "ungrouped"
-                  ? "bg-iris-accent text-iris-text"
-                  : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-              }`}
-            >
-              Ungrouped
-            </button>
+      <div className="flex h-full min-h-0 flex-col bg-iris-bg-base">
+        {/* Header */}
+        <div className="flex flex-wrap items-center gap-3 border-b border-iris-border px-4 py-2.5">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="text-[18px] font-semibold tracking-[-0.01em] text-iris-text">Profiles</h1>
+            <span className="text-[12px] text-iris-text-dim">
+              <span className="font-semibold text-iris-text">{profiles.length}</span>/{PROFILE_LIMIT} profiles
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-iris-success">
+              <span className="h-1.5 w-1.5 rounded-full bg-iris-success shadow-[0_0_6px_rgba(18,183,106,0.7)]" />
+              {runningCount} online
+            </span>
+            {verifyingProfileId && <StatusDot tone="accent" pulse label="Verifying fingerprint" />}
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={handleImport} disabled={importing}>
-              <Upload className="w-4 h-4 mr-2" />
-              Import
+
+          <div className="ml-auto flex items-center gap-2">
+            <QuickProfileMenu templates={templates} creating={quickCreating} onCreate={handleQuickCreate} />
+            <Button
+              size="sm"
+              onClick={() => window.dispatchEvent(new CustomEvent("iris:create-profile"))}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Create Profile
             </Button>
-            <Button variant="secondary" size="sm" onClick={handleIrisportImport} disabled={importing}>
-              <Globe className="w-4 h-4 mr-2" />
-              Import Remote
-            </Button>
-            <Button variant="secondary" size="sm" onClick={handleDiscovery} disabled={importing}>
-              <Monitor className="w-4 h-4 mr-2" />
-              Import from This Machine
-            </Button>
+            <Menu
+              align="right"
+              panelClassName="w-56"
+              trigger={
+                <IconButton label="More profile actions" variant="outline" size="sm">
+                  <MoreHorizontal className="h-4 w-4" />
+                </IconButton>
+              }
+            >
+              <MenuItem icon={<Boxes className="h-3.5 w-3.5" />} onSelect={() => setBulkCreateOpen(true)}>
+                Bulk Create
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem icon={<FileText className="h-3.5 w-3.5" />} onSelect={handleImport} disabled={importing}>
+                Import bundle (.iris)
+              </MenuItem>
+              <MenuItem icon={<Globe className="h-3.5 w-3.5" />} onSelect={handleIrisportImport} disabled={irisportImporting}>
+                Import remote (.irisport)
+              </MenuItem>
+              <MenuItem icon={<Monitor className="h-3.5 w-3.5" />} onSelect={handleDiscovery}>
+                Import from this machine
+              </MenuItem>
+            </Menu>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 px-4 py-2 border-b border-iris-border bg-iris-bg-raised">
-          <div className="flex items-center gap-2 flex-1">
-            <Search className="w-4 h-4 text-iris-text-dim" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => handleSearch(e.target.value)}
-              placeholder="Search profiles..."
-              className="w-64"
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <Filter className="w-4 h-4 text-iris-text-dim" />
-            <div className="flex gap-1">
-              {tags.map((tag) => (
-                <button
-                  key={tag.id}
-                  onClick={() => {
-                    setSelectedTagIds((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(tag.id)) {
-                        next.delete(tag.id);
-                      } else {
-                        next.add(tag.id);
-                      }
-                      return next;
-                    });
-                  }}
-                  className={`px-2 py-1 text-xs rounded-full border transition-colors ${
-                    selectedTagIds.has(tag.id)
-                      ? "bg-iris-accent text-iris-text border-iris-accent"
-                      : "bg-iris-bg-base text-iris-text-dim border-iris-border hover:border-iris-accent"
-                  }`}
-                  style={{ borderColor: selectedTagIds.has(tag.id) ? tag.color : undefined }}
-                >
-                  {tag.name}
-                </button>
+        {/* Folder tabs */}
+        <div className="flex items-center border-b border-iris-border bg-iris-bg-subtle px-4 py-1.5">
+          <FolderTabs
+            folders={folders}
+            profiles={profiles}
+            selectedFolderId={selectedFolderId}
+            onSelect={setSelectedFolderId}
+            onDropProfile={handleFolderDrop}
+            onCreate={handleCreateFolder}
+            onRename={handleRenameFolder}
+            onDelete={handleDeleteFolder}
+          />
+        </div>
+
+        {/* Filters */}
+        <ProfileFilters
+          search={search}
+          onSearch={setSearch}
+          tags={tags}
+          selectedTagIds={selectedTagIds}
+          noTags={noTags}
+          onToggleTag={(tagId) => {
+            setNoTags(false);
+            setSelectedTagIds((prev) => {
+              const next = new Set(prev);
+              if (next.has(tagId)) next.delete(tagId);
+              else next.add(tagId);
+              return next;
+            });
+          }}
+          onToggleNoTags={() => {
+            setNoTags((value) => !value);
+            setSelectedTagIds(new Set());
+          }}
+          onClearTags={() => {
+            setSelectedTagIds(new Set());
+            setNoTags(false);
+          }}
+          proxies={proxies}
+          proxyFilter={proxyFilter}
+          onProxyFilter={setProxyFilter}
+          passwordFilter={passwordFilter}
+          onPasswordFilter={setPasswordFilter}
+          statusFilter={statusFilter}
+          onStatusFilter={setStatusFilter}
+          taskFilter={taskFilter}
+          onTaskFilter={setTaskFilter}
+          sortKey={sortKey}
+          onSortKey={setSortKey}
+          onRefresh={() => reload()}
+          columns={columns}
+          onColumnsChange={setColumns}
+          onResetColumns={() => setColumns(DEFAULT_COLUMNS)}
+          activeFilterCount={activeFilterCount}
+          onResetFilters={() => {
+            setProxyFilter("all");
+            setPasswordFilter("all");
+            setStatusFilter("all");
+            setTaskFilter("all");
+            setSelectedTagIds(new Set());
+            setNoTags(false);
+          }}
+        />
+
+        {/* Table */}
+        <div className="iris-scroll min-h-0 flex-1 overflow-auto">
+          {isLoading ? (
+            <div className="space-y-px p-3">
+              {Array.from({ length: 10 }).map((_, index) => (
+                <div key={index} className="h-10 animate-pulse rounded bg-iris-bg-inset" />
               ))}
             </div>
-          </div>
-          <Select
-            value={sortBy}
-            onChange={(e) => handleSortChange(e.target.value as SortBy)}
-            options={[
-              { value: "name", label: "Name" },
-              { value: "created", label: "Created" },
-              { value: "last_launched", label: "Last Launched" },
-              { value: "status", label: "Status" }
-            ]}
-            className="w-32"
-          />
-        </div>
-
-        <div className="flex-1 overflow-auto">
-          {isLoading ? (
-            <TableSkeleton rows={5} />
+          ) : filtered.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                title={profiles.length === 0 ? "Create your first profile" : "No matching profiles"}
+                description={
+                  profiles.length === 0
+                    ? "Spin up an isolated browser identity with its own fingerprint, cookies and proxy."
+                    : "Try clearing the search, tags or filters."
+                }
+                icon={<Boxes className="h-7 w-7 text-iris-accent" />}
+                action={
+                  profiles.length === 0 ? (
+                    <>
+                      <Button size="sm" onClick={handleCreate}>
+                        <Plus className="h-3.5 w-3.5" />
+                        Create Profile
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => handleQuickCreate("windows")}>
+                        Quick Profile
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setSearch("");
+                        setSelectedTagIds(new Set());
+                        setNoTags(false);
+                        setSelectedFolderId("all");
+                        setProxyFilter("all");
+                        setPasswordFilter("all");
+                        setStatusFilter("all");
+                        setTaskFilter("all");
+                      }}
+                    >
+                      Clear filters
+                    </Button>
+                  )
+                }
+              />
+            </div>
           ) : (
-            <Table
-            columns={[
-              { key: "select", label: "" },
-              { key: "name", label: "Name" },
-              { key: "tags", label: "Tags" },
-              { key: "proxy", label: "Proxy" },
-              { key: "status", label: "Status" },
-              { key: "lastLaunched", label: "Last Launched" },
-              { key: "actions", label: "" }
-            ]}
-            data={profiles.map((profile) => ({
-              select: (
-                <Checkbox
-                  checked={selectedProfileIds.has(profile.id)}
-                  onChange={(e) => handleSelectProfile(profile.id, e.target.checked)}
-                />
-              ),
-              name: (
-                <div 
-                  draggable
-                  onDragStart={(e) => handleDragStart(e, profile.id)}
-                  onDragEnd={handleDragEnd}
-                  className="flex items-center gap-2 cursor-move"
-                >
-                  <div>
-                    <div className="font-medium text-iris-text">{profile.name}</div>
-                    {profile.note && <div className="text-xs text-iris-text-dim">{profile.note}</div>}
-                  </div>
-                  {getRunningStatusBadge(profile.id)}
-                </div>
-              ),
-              tags: (
-                <div className="flex gap-1 flex-wrap">
-                  {profile.profileTags.length > 0 ? (
-                    profile.profileTags.map((tag) => (
-                      <Badge key={tag.id} variant="default" className="text-xs" style={{ backgroundColor: tag.color }}>
-                        {tag.name}
-                      </Badge>
-                    ))
-                  ) : (
-                    <span className="text-xs text-iris-text-dim">—</span>
-                  )}
-                </div>
-              ),
-              proxy: <span className="text-sm text-iris-text-dim">{getProxyLabel(profile.proxy_id)}</span>,
-              status: getStatusBadge(profile.status),
-              lastLaunched: (
-                <span className="text-sm text-iris-text-dim">
-                  {profile.last_launched_at
-                    ? new Date(profile.last_launched_at).toLocaleDateString()
-                    : "Never"}
-                </span>
-              ),
-              actions: (
-                <div className="flex items-center gap-1">
-                  {runningInstances.has(profile.id) ? (
-                    <>
-                      <button
-                        onClick={() => setDetailProfileId(profile.id)}
-                        className="p-1 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover rounded transition-colors"
-                        title="Session Details"
-                      >
-                        <Terminal className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleStop(profile.id)}
-                        className="p-1 text-iris-text-dim hover:text-iris-danger hover:bg-iris-bg-hover rounded transition-colors"
-                        title="Stop"
-                      >
-                        <Square className="w-4 h-4" />
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        onClick={() => handleExport(profile.id)}
-                        className="p-1 text-iris-text-dim hover:text-iris-gold hover:bg-iris-bg-hover rounded transition-colors"
-                        title="Export"
-                      >
-                        <Download className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleVerify(profile.id)}
-                        disabled={verifyingProfileId === profile.id}
-                        className="p-1 text-iris-text-dim hover:text-iris-gold hover:bg-iris-bg-hover rounded transition-colors disabled:opacity-50"
-                        title="Verify Fingerprint"
-                      >
-                        <Shield className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleLaunch(profile.id)}
-                        className="p-1 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover rounded transition-colors"
-                        title="Launch"
-                      >
-                        <Play className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleEdit(profile)}
-                        className="p-1 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover rounded transition-colors"
-                        title="Edit"
-                      >
-                        <Edit className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(profile.id)}
-                        className="p-1 text-iris-text-dim hover:text-iris-danger hover:bg-iris-bg-hover rounded transition-colors"
-                        title="Delete"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </>
-                  )}
-                </div>
-              )
-            }))}
-          />
+            <ProfileTable
+              profiles={pageItems}
+              columns={columns}
+              selected={selectedIds}
+              instances={instances}
+              proxies={proxies}
+              folders={folders}
+              taskCounts={taskCounts}
+              sortKey={sortKey === "name_asc" ? "name_asc" : sortKey === "name_desc" ? "name_desc" : sortKey === "oldest" ? "created_asc" : "created_desc"}
+              onSort={(key) =>
+                setSortKey(
+                  key === "name"
+                    ? sortKey === "name_asc"
+                      ? "name_desc"
+                      : "name_asc"
+                    : sortKey === "oldest"
+                      ? "newest"
+                      : "oldest"
+                )
+              }
+              onToggle={handleToggleProfile}
+              onToggleAll={handleSelectAll}
+              onOpen={handleEdit}
+              onQuickEdit={handleQuickEdit}
+              onLaunch={launchProfile}
+              onStop={handleStop}
+              onEdit={handleEdit}
+              onClone={handleClone}
+              onCookieRobot={handleCookieRobot}
+              onTasks={handleTasks}
+              onExport={handleExport}
+              onImportCookies={handleImportCookies}
+              onMove={handleMove}
+              onHistory={handleHistory}
+              onDelete={handleDelete}
+              onVerify={handleVerify}
+              onDragStart={(event, id) => {
+                setDraggedProfileId(id);
+                event.dataTransfer.effectAllowed = "move";
+              }}
+              onDragEnd={() => setDraggedProfileId(null)}
+            />
           )}
         </div>
 
-        {selectedProfileIds.size > 0 && (
-          <div className="flex items-center justify-between px-4 py-2 border-t border-iris-border bg-iris-bg-raised">
-            <span className="text-sm text-iris-text-dim">
-              {selectedProfileIds.size} profile{selectedProfileIds.size !== 1 ? "s" : ""} selected
+        {/* Bulk selection bar */}
+        {selectedIds.size > 0 && (
+          <div className="iris-animate-in flex shrink-0 flex-wrap items-center gap-2 border-t border-iris-border bg-iris-accent-soft px-4 py-1.5">
+            <span className="text-[12px] text-iris-text">
+              <span className="font-semibold">{selectedIds.size}</span> selected
             </span>
-            <div className="flex gap-2">
-              <Select
-                value=""
-                onChange={(e) => {
-                  if (e.target.value === "ungrouped") {
-                    handleBulkMoveToFolder(null);
-                  } else if (e.target.value) {
-                    handleBulkMoveToFolder(e.target.value);
-                  }
-                }}
-                options={[
-                  { value: "", label: "Move to folder..." },
-                  { value: "ungrouped", label: "Ungrouped" },
-                  ...folders.map((f) => ({ value: f.id, label: f.name }))
-                ]}
-                className="w-40"
-              />
-              <Select
-                value=""
-                onChange={(e) => {
-                  if (e.target.value) {
-                    handleBulkAddTag(e.target.value);
-                  }
-                }}
-                options={[
-                  { value: "", label: "Add tag..." },
-                  ...tags.map((t) => ({ value: t.id, label: t.name }))
-                ]}
-                className="w-40"
-              />
-              <Button variant="danger" size="sm" onClick={handleBulkDelete}>
-                <Trash2 className="w-4 h-4 mr-2" />
-                Delete
-              </Button>
-            </div>
+            <Select
+              value=""
+              onChange={(event) => {
+                if (event.target.value) handleBulkAddTag(event.target.value);
+              }}
+              options={[{ value: "", label: "Add tags…" }, ...tags.map((tag) => ({ value: tag.id, label: tag.name }))]}
+              className="h-7 w-28 text-xs"
+              aria-label="Add tag to selected"
+            />
+            <Select
+              value=""
+              onChange={(event) => {
+                if (event.target.value) handleBulkRemoveTag(event.target.value);
+              }}
+              options={[{ value: "", label: "Remove tags…" }, ...tags.map((tag) => ({ value: tag.id, label: tag.name }))]}
+              className="h-7 w-32 text-xs"
+              aria-label="Remove tag from selected"
+            />
+            <Select
+              value=""
+              onChange={(event) => {
+                const value = event.target.value;
+                if (!value) return;
+                handleBulkMove(value === "ungrouped" ? "" : value);
+              }}
+              options={[
+                { value: "", label: "Folder…" },
+                ...folders.map((folder) => ({ value: folder.id, label: folder.name })),
+                { value: "ungrouped", label: "Ungrouped" }
+              ]}
+              className="h-7 w-32 text-xs"
+              aria-label="Move selected to folder"
+            />
+            <Select
+              value=""
+              onChange={(event) => {
+                if (event.target.value) handleBulkProxy(event.target.value === "none" ? "" : event.target.value);
+              }}
+              options={[{ value: "", label: "Proxy / VPN…" }, { value: "none", label: "Direct" }, ...proxies.map((proxy) => ({ value: proxy.id, label: proxy.label }))]}
+              className="h-7 w-36 text-xs"
+              aria-label="Set proxy for selected"
+            />
+            <Select
+              value=""
+              onChange={(event) => {
+                if (event.target.value === "set") handleBulkPassword(true);
+                if (event.target.value === "remove") handleBulkPassword(false);
+              }}
+              options={[
+                { value: "", label: "Password…" },
+                { value: "set", label: "Set password" },
+                { value: "remove", label: "Remove password" }
+              ]}
+              className="h-7 w-32 text-xs"
+              aria-label="Set password for selected"
+            />
+            <Button variant="secondary" size="sm" onClick={handleBulkExport}>
+              <Download className="h-3.5 w-3.5" />
+              Export
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleBulkClone}>
+              Clone
+            </Button>
+            <Button variant="danger" size="sm" onClick={handleBulkDelete}>
+              <Trash2 className="h-3.5 w-3.5" />
+              Trash
+            </Button>
+            <Button variant="ghost" size="sm" onClick={clearSelection}>
+              Clear
+            </Button>
           </div>
         )}
+
+        {/* Pagination */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-iris-border px-4 py-1.5">
+          <span className="text-[11px] text-iris-text-dim">
+            {rangeStart}-{rangeEnd} of {filtered.length}
+            {filtered.length !== profiles.length && (
+              <span className="text-iris-text-muted"> (filtered from {profiles.length})</span>
+            )}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Select
+              value={String(pageSize)}
+              onChange={(event) => setPageSize(Number(event.target.value))}
+              options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size} / page` }))}
+              className="h-7 w-28 text-xs"
+              aria-label="Profiles per page"
+            />
+            <IconButton label="First page" variant="outline" size="sm" disabled={safePage === 0} onClick={() => setPage(0)}>
+              <ChevronsLeft className="h-3.5 w-3.5" />
+            </IconButton>
+            <IconButton
+              label="Previous page"
+              variant="outline"
+              size="sm"
+              disabled={safePage === 0}
+              onClick={() => setPage((value) => Math.max(0, value - 1))}
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </IconButton>
+            <span className="min-w-[72px] text-center text-[11px] tabular-nums text-iris-text-dim">
+              {safePage + 1} / {pageCount}
+            </span>
+            <IconButton
+              label="Next page"
+              variant="outline"
+              size="sm"
+              disabled={safePage >= pageCount - 1}
+              onClick={() => setPage((value) => Math.min(pageCount - 1, value + 1))}
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </IconButton>
+            <IconButton
+              label="Last page"
+              variant="outline"
+              size="sm"
+              disabled={safePage >= pageCount - 1}
+              onClick={() => setPage(pageCount - 1)}
+            >
+              <ChevronsRight className="h-3.5 w-3.5" />
+            </IconButton>
+          </div>
+        </div>
       </div>
 
-      {detailProfileId && instance && (
-        <div className="fixed inset-y-0 right-0 z-50 w-80 bg-iris-bg-raised border-l border-iris-border shadow-xl">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-iris-border">
-            <h2 className="text-base font-medium text-iris-text">Session Details</h2>
-            <button
-              onClick={() => setDetailProfileId(null)}
-              className="p-1 text-iris-text-dim hover:text-iris-text transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold rounded"
-            >
-              ✕
-            </button>
-          </div>
-          <div className="p-4 space-y-4">
-            <div>
-              <label className="text-xs text-iris-text-dim">Profile</label>
-              <div className="text-sm text-iris-text mt-1">{profile?.name}</div>
-            </div>
-            <div>
-              <label className="text-xs text-iris-text-dim">Status</label>
-              <div className="mt-1">{getRunningStatusBadge(detailProfileId)}</div>
-            </div>
-            <div>
-              <label className="text-xs text-iris-text-dim">PID</label>
-              <div className="text-sm text-iris-text mt-1">{instance.pid}</div>
-            </div>
-            <div>
-              <label className="text-xs text-iris-text-dim">Debug Port</label>
-              <div className="text-sm text-iris-text mt-1">{instance.port}</div>
-            </div>
-            <div>
-              <label className="text-xs text-iris-text-dim">Uptime</label>
-              <div className="text-sm text-iris-text mt-1 flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" />
-                {getUptime(instance.startedAt)}
-              </div>
-            </div>
-            <div className="pt-4 border-t border-iris-border space-y-2">
-              <Button variant="secondary" size="sm" className="w-full" onClick={() => setDetailProfileId(null)}>
-                Close
-              </Button>
-              <Button variant="primary" size="sm" className="w-full" onClick={() => handleStop(detailProfileId)}>
-                <Square className="w-4 h-4 mr-2" />
-                Stop Session
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <input
+        ref={importCookiesInputRef}
+        type="file"
+        multiple
+        accept=".json,.txt,.csv,.cookies"
+        className="hidden"
+        onChange={(event) => {
+          handleImportCookiesFiles(event.target.files);
+          event.target.value = "";
+        }}
+      />
 
-      {consistencyIssues.length > 0 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-md w-full">
-            <h2 className="text-lg font-medium text-iris-text mb-4 flex items-center gap-2">
-              <AlertCircle className="w-5 h-5 text-iris-danger" />
-              Fingerprint Validation Errors
-            </h2>
-            <div className="space-y-2 mb-4 max-h-64 overflow-auto">
-              {consistencyIssues.map((issue, i) => (
-                <div key={i} className={`p-2 rounded ${issue.severity === "error" ? "bg-iris-danger/20 border border-iris-danger" : "bg-iris-warn/20 border border-iris-warn"}`}>
-                  <div className="font-medium text-sm">{issue.field}</div>
-                  <div className="text-xs text-iris-text-dim">{issue.message}</div>
-                </div>
-              ))}
-            </div>
+      {/* Bulk proxy / tags dialogs */}
+      {bulkDialog === "proxy" && (
+        <ModalShell title="Set proxy / VPN" onClose={() => setBulkDialog(null)}>
+          <div className="space-y-3">
+            <p className="text-xs text-iris-text-dim">
+              Apply to {selectedIds.size} selected profile{selectedIds.size === 1 ? "" : "s"}.
+            </p>
+            <Select
+              value={bulkProxyId}
+              onChange={(event) => setBulkProxyId(event.target.value)}
+              options={proxyOptions}
+              className="h-8"
+              aria-label="Proxy"
+            />
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setConsistencyIssues([])}>
+              <Button variant="ghost" size="sm" onClick={() => setBulkDialog(null)}>
                 Cancel
               </Button>
-              <Button variant="primary" onClick={() => {
-                setConsistencyIssues([]);
-              }}>
-                Override & Continue
+              <Button
+                size="sm"
+                onClick={async () => {
+                  await handleBulkProxy(bulkProxyId);
+                  setBulkDialog(null);
+                }}
+              >
+                Apply
               </Button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
-      {verifierReport && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-2xl w-full max-h-[80vh] overflow-auto">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-medium text-iris-text">Fingerprint Verification Report</h2>
-              <button onClick={() => setVerifierReport(null)} className="p-1 text-iris-text-dim hover:text-iris-text">
-                ✕
-              </button>
-            </div>
-            
-            <div className="mb-4 text-center">
-              <div className={`text-4xl font-bold ${verifierReport.score >= 90 ? "text-iris-success" : verifierReport.score >= 70 ? "text-iris-warn" : "text-iris-danger"}`}>
-                {verifierReport.score}/100
-              </div>
-              <div className="text-sm text-iris-text-dim">Consistency Score</div>
-            </div>
-
-            <div className="space-y-2">
-              {verifierReport.results.map((result, i) => (
-                <div key={i} className={`p-3 rounded border ${result.pass ? "border-iris-success bg-iris-success/10" : "border-iris-danger bg-iris-danger/10"}`}>
-                  <div className="flex items-center gap-2 mb-1">
-                    {result.pass ? <CheckCircle className="w-4 h-4 text-iris-success" /> : <XCircle className="w-4 h-4 text-iris-danger" />}
-                    <span className="font-medium text-sm">{result.name}</span>
-                  </div>
-                  <div className="text-xs text-iris-text-dim">
-                    <div>Expected: {result.expected}</div>
-                    <div>Actual: {result.actual}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-4 flex justify-end">
-              <Button onClick={() => setVerifierReport(null)}>Close</Button>
+      {bulkDialog === "tags" && (
+        <ModalShell title="Set tags" onClose={() => setBulkDialog(null)}>
+          <div className="space-y-3">
+            <p className="text-xs text-iris-text-dim">
+              Apply to {selectedIds.size} selected profile{selectedIds.size === 1 ? "" : "s"}.
+            </p>
+            <Select
+              value={bulkTagId}
+              onChange={(event) => setBulkTagId(event.target.value)}
+              options={[{ value: "", label: "Choose a tag…" }, ...tags.map((tag) => ({ value: tag.id, label: tag.name }))]}
+              className="h-8"
+              aria-label="Tag"
+            />
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setBulkDialog(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={async () => {
+                  await handleBulkRemoveTag(bulkTagId);
+                  setBulkDialog(null);
+                }}
+              >
+                Remove
+              </Button>
+              <Button
+                size="sm"
+                onClick={async () => {
+                  await handleBulkAddTag(bulkTagId);
+                  setBulkDialog(null);
+                }}
+              >
+                Add
+              </Button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
+      {/* Quick edit */}
+      {quickEditProfile && (
+        <ModalShell title="Quick edit" onClose={() => setQuickEditProfile(null)}>
+          <div className="space-y-3">
+            <Input
+              label="Name"
+              value={quickEditName}
+              onChange={(event) => setQuickEditName(event.target.value)}
+              autoFocus
+            />
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-iris-text-dim">Description</span>
+              <textarea
+                value={quickEditNote}
+                onChange={(event) => setQuickEditNote(event.target.value)}
+                rows={3}
+                placeholder="Optional description"
+                className="w-full resize-y rounded-md border border-iris-border bg-iris-bg-inset px-2.5 py-2 text-[13px] text-iris-text placeholder:text-iris-text-muted focus:border-iris-accent focus:outline-none focus:ring-2 focus:ring-iris-accent/20"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setQuickEditProfile(null)}>
+                Cancel
+              </Button>
+              <Button size="sm" onClick={handleQuickEditSave} disabled={!quickEditName.trim()}>
+                Save
+              </Button>
+            </div>
+          </div>
+        </ModalShell>
+      )}
+
+      {/* History */}
+      {historyProfile && (
+        <ModalShell title={`History · ${historyProfile.name}`} onClose={() => setHistoryProfile(null)} wide>
+          <div className="iris-scroll max-h-[420px] space-y-1 overflow-auto">
+            {historyLogs.length === 0 ? (
+              <p className="py-6 text-center text-xs text-iris-text-muted">No activity recorded.</p>
+            ) : (
+              historyLogs.map((log) => (
+                <div key={log.id} className="flex items-start gap-3 rounded border border-iris-border/70 px-2.5 py-1.5">
+                  <span className="w-[120px] shrink-0 text-[10px] tabular-nums text-iris-text-muted">
+                    {new Date(log.ts).toLocaleString()}
+                  </span>
+                  <span className="w-[140px] shrink-0 truncate text-[11px] font-medium text-iris-text-dim">
+                    {log.action}
+                  </span>
+                  <span className="min-w-0 flex-1 text-[11px] text-iris-text">{log.detail}</span>
+                </div>
+              ))
+            )}
+          </div>
+        </ModalShell>
+      )}
+
+      {/* Tasks */}
+      {tasksProfile && (
+        <ModalShell title={`Tasks · ${tasksProfile.name}`} onClose={() => setTasksProfile(null)} wide>
+          <div className="iris-scroll max-h-[420px] space-y-1 overflow-auto">
+            {profileTasks.length === 0 ? (
+              <p className="py-6 text-center text-xs text-iris-text-muted">No tasks for this profile.</p>
+            ) : (
+              profileTasks.map((task) => (
+                <div key={task.id} className="flex items-center gap-3 rounded border border-iris-border/70 px-2.5 py-1.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[12px] font-medium text-iris-text">{task.name}</div>
+                    <div className="truncate text-[10px] text-iris-text-muted">
+                      Due {new Date(task.due_at).toLocaleString()} · {task.description || "No description"}
+                    </div>
+                  </div>
+                  <Badge
+                    variant={task.status === "triggered" ? "warn" : task.status === "resolved" ? "success" : "default"}
+                  >
+                    {task.status}
+                  </Badge>
+                  {task.status !== "resolved" && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={async () => {
+                        await window.iris.tasks.resolve(task.id);
+                        const list = await window.iris.tasks.list(tasksProfile.id);
+                        setProfileTasks(list);
+                        await reload();
+                      }}
+                    >
+                      Resolve
+                    </Button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </ModalShell>
+      )}
+
+      {/* Bulk create */}
+      <BulkCreateDialog
+        isOpen={bulkCreateOpen}
+        onClose={() => setBulkCreateOpen(false)}
+        onCreated={reload}
+        templates={templates}
+        folders={folders}
+        proxies={proxies}
+        existingNames={profiles.map((profile) => profile.name)}
+      />
+
+      {/* Export */}
       {exportModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-md w-full">
-            <h2 className="text-lg font-medium text-iris-text mb-4">Export Profile</h2>
-            <div className="space-y-4">
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="includeCookies"
-                  checked={exportOptions.includeCookies}
-                  onChange={(e) => setExportOptions({ ...exportOptions, includeCookies: e.target.checked })}
-                />
-                <label htmlFor="includeCookies" className="text-sm text-iris-text">Include cookies</label>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="includeProxyCredentials"
-                  checked={exportOptions.includeProxyCredentials}
-                  onChange={(e) => setExportOptions({ ...exportOptions, includeProxyCredentials: e.target.checked })}
-                />
-                <label htmlFor="includeProxyCredentials" className="text-sm text-iris-text">Include proxy credentials</label>
-              </div>
-              {exportOptions.includeProxyCredentials && (
-                <div>
-                  <label className="text-xs text-iris-text-dim mb-1 block">Passphrase for encryption</label>
-                  <input
-                    type="password"
-                    value={exportOptions.passphrase}
-                    onChange={(e) => setExportOptions({ ...exportOptions, passphrase: e.target.value })}
-                    placeholder="Enter passphrase"
-                    className="w-full px-3 py-2 bg-iris-bg-base border border-iris-border rounded text-iris-text focus:outline-none focus:border-iris-gold"
-                  />
-                </div>
-              )}
-              <div className="flex justify-end gap-2 pt-4">
-                <Button variant="ghost" onClick={() => setExportModalOpen(false)}>Cancel</Button>
-                <Button onClick={handleExportConfirm}>Export</Button>
-              </div>
+        <ModalShell title="Export profile" onClose={() => setExportModalOpen(false)}>
+          <div className="space-y-3">
+            <label className="flex items-center gap-2 text-[13px] text-iris-text">
+              <input
+                type="checkbox"
+                checked={exportOptions.includeCookies}
+                onChange={(event) => setExportOptions({ ...exportOptions, includeCookies: event.target.checked })}
+              />
+              Include cookies
+            </label>
+            <label className="flex items-center gap-2 text-[13px] text-iris-text">
+              <input
+                type="checkbox"
+                checked={exportOptions.includeProxyCredentials}
+                onChange={(event) =>
+                  setExportOptions({ ...exportOptions, includeProxyCredentials: event.target.checked })
+                }
+              />
+              Include proxy credentials
+            </label>
+            {exportOptions.includeProxyCredentials && (
+              <Input
+                label="Passphrase for encryption"
+                type="password"
+                value={exportOptions.passphrase}
+                onChange={(event) => setExportOptions({ ...exportOptions, passphrase: event.target.value })}
+                placeholder="Enter passphrase"
+              />
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="ghost" size="sm" onClick={() => setExportModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button size="sm" onClick={handleExportConfirm}>
+                Export
+              </Button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
+      {/* Import bundle */}
       {importModalOpen && importResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-md w-full">
-            <h2 className="text-lg font-medium text-iris-text mb-4">Import Profile</h2>
-            <div className="space-y-4">
+        <ModalShell title="Import profile" onClose={() => setImportModalOpen(false)}>
+          <div className="space-y-3">
+            <div>
+              <div className="text-[10px] uppercase tracking-wide text-iris-text-muted">Name</div>
+              <div className="text-[13px] text-iris-text">{importResult.manifest.profile.name}</div>
+            </div>
+            {importResult.manifest.profile.note && (
               <div>
-                <label className="text-xs text-iris-text-dim">Name</label>
-                <div className="text-sm text-iris-text">{importResult.manifest.profile.name}</div>
+                <div className="text-[10px] uppercase tracking-wide text-iris-text-muted">Note</div>
+                <div className="text-[13px] text-iris-text">{importResult.manifest.profile.note}</div>
               </div>
-              {importResult.manifest.profile.note && (
-                <div>
-                  <label className="text-xs text-iris-text-dim">Note</label>
-                  <div className="text-sm text-iris-text">{importResult.manifest.profile.note}</div>
-                </div>
-              )}
+            )}
+            <div>
+              <div className="text-[10px] uppercase tracking-wide text-iris-text-muted">Cookies</div>
+              <div className="text-[13px] text-iris-text">{importResult.manifest.cookieCount} cookies</div>
+            </div>
+            {importResult.manifest.proxy && (
               <div>
-                <label className="text-xs text-iris-text-dim">Cookies</label>
-                <div className="text-sm text-iris-text">{importResult.cookieCount} cookies</div>
+                <div className="text-[10px] uppercase tracking-wide text-iris-text-muted">Proxy</div>
+                <div className="text-[13px] text-iris-text">
+                  {importResult.manifest.proxy.label} ({importResult.manifest.proxy.host}:{importResult.manifest.proxy.port})
+                </div>
               </div>
-              {importResult.manifest.proxy && (
-                <div>
-                  <label className="text-xs text-iris-text-dim">Proxy</label>
-                  <div className="text-sm text-iris-text">{importResult.manifest.proxy.label} ({importResult.manifest.proxy.host}:{importResult.manifest.proxy.port})</div>
-                </div>
-              )}
-              {importResult.manifest.hasCredentials && (
-                <div>
-                  <label className="text-xs text-iris-text-dim mb-1 block">Passphrase for decryption</label>
-                  <input
-                    type="password"
-                    value={importPassphrase}
-                    onChange={(e) => setImportPassphrase(e.target.value)}
-                    placeholder="Enter passphrase"
-                    className="w-full px-3 py-2 bg-iris-bg-base border border-iris-border rounded text-iris-text focus:outline-none focus:border-iris-gold"
-                  />
-                </div>
-              )}
-              <div className="flex justify-end gap-2 pt-4">
-                <Button variant="ghost" onClick={() => {
+            )}
+            {importResult.manifest.hasCredentials && (
+              <Input
+                label="Passphrase for decryption"
+                type="password"
+                value={importPassphrase}
+                onChange={(event) => setImportPassphrase(event.target.value)}
+                placeholder="Enter passphrase"
+              />
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
                   setImportModalOpen(false);
                   setImportResult(null);
                   setImportPassphrase("");
-                }}>Cancel</Button>
-                <Button onClick={handleImportConfirm}>Import</Button>
-              </div>
+                }}
+              >
+                Cancel
+              </Button>
+              <Button size="sm" onClick={handleImportConfirm}>
+                Import
+              </Button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
+      {/* Irisport import */}
       {irisportModalOpen && irisportResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            <h2 className="text-lg font-medium text-iris-text mb-4">Import Remote Environment</h2>
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs text-iris-text-dim">Source Browser</label>
-                  <div className="text-sm text-iris-text">{irisportResult.manifest.sourceBrowser}</div>
-                </div>
-                <div>
-                  <label className="text-xs text-iris-text-dim">Source OS</label>
-                  <div className="text-sm text-iris-text">{irisportResult.manifest.sourceOS}</div>
-                </div>
-                <div>
-                  <label className="text-xs text-iris-text-dim">Profile Name</label>
-                  <div className="text-sm text-iris-text">{irisportResult.manifest.sourceProfileName}</div>
-                </div>
-                <div>
-                  <label className="text-xs text-iris-text-dim">Machine Hostname</label>
-                  <div className="text-sm text-iris-text">{irisportResult.manifest.machineHostname}</div>
-                </div>
+        <ModalShell title="Import remote environment" onClose={() => setIrisportModalOpen(false)} wide>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2 rounded border border-iris-border bg-iris-bg-inset/60 p-2.5 text-[11px]">
+              <div>
+                <div className="text-iris-text-muted">Source browser</div>
+                <div className="text-iris-text">{irisportResult.manifest.sourceBrowser}</div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs text-iris-text-dim">Cookies</label>
-                  <div className="text-sm text-iris-text">{irisportResult.cookies?.length || 0} cookies</div>
-                </div>
-                <div>
-                  <label className="text-xs text-iris-text-dim">LocalStorage Origins</label>
-                  <div className="text-sm text-iris-text">{irisportResult.localStorage?.length || 0} origins</div>
-                </div>
+              <div>
+                <div className="text-iris-text-muted">Source OS</div>
+                <div className="text-iris-text">{irisportResult.manifest.sourceOS}</div>
               </div>
-              {irisportResult.egress && (
-                <div className="bg-iris-bg-base border border-iris-border rounded p-3">
-                  <label className="text-xs text-iris-text-dim">Client Egress (at export time)</label>
-                  <div className="text-sm text-iris-text mt-1">
-                    {irisportResult.egress.city}, {irisportResult.egress.region}, {irisportResult.egress.country}
-                  </div>
-                  <div className="text-xs text-iris-text-dim mt-1">
-                    IP: {irisportResult.egress.observedPublicIp} • {irisportResult.egress.ipType} • {irisportResult.egress.sourceVpnDetected ? "VPN detected" : "Direct"}
-                  </div>
-                </div>
-              )}
-              {irisportResult.fingerprint && (
-                <div>
-                  <label className="text-xs text-iris-text-dim">Fingerprint Completeness</label>
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 h-2 bg-iris-bg-base rounded overflow-hidden">
-                      <div 
-                        className="h-full bg-iris-gold transition-all"
-                        style={{ width: `${irisportResult.fingerprint ? 75 : 0}%` }}
-                      />
-                    </div>
-                    <span className="text-sm text-iris-text">75%</span>
-                  </div>
-                  <div className="text-xs text-iris-text-dim mt-1">
-                    User-Agent, platform, screen, timezone seeded from client machine
-                  </div>
-                </div>
-              )}
-              {irisportResult.proxy && (
-                <div className="bg-iris-bg-base border border-iris-border rounded p-3">
-                  <label className="text-xs text-iris-text-dim">Proxy Hint (from client)</label>
-                  <div className="text-sm text-iris-text mt-1">
-                    {irisportResult.proxy.label} ({irisportResult.proxy.host}:{irisportResult.proxy.port})
-                  </div>
-                  <div className="text-xs text-iris-text-dim mt-1">
-                    Will be created as a proxy option
-                  </div>
-                </div>
-              )}
-              
-              {/* Egress Mode Selection */}
-              <div className="bg-iris-bg-base border border-iris-border rounded p-4">
-                <label className="text-xs text-iris-text-dim mb-3 block">Egress Mode</label>
-                <div className="space-y-3">
-                  <label className="flex items-start gap-3 cursor-pointer">
+              <div>
+                <div className="text-iris-text-muted">Profile name</div>
+                <div className="text-iris-text">{irisportResult.manifest.sourceProfileName}</div>
+              </div>
+              <div>
+                <div className="text-iris-text-muted">Cookies</div>
+                <div className="text-iris-text">{irisportResult.cookies?.length || 0}</div>
+              </div>
+            </div>
+            <div className="rounded border border-iris-border bg-iris-bg-inset/60 p-2.5">
+              <div className="mb-1.5 text-[11px] font-medium text-iris-text-dim">Egress mode</div>
+              <div className="space-y-1.5">
+                {(
+                  [
+                    ["proxy", "Use a proxy"],
+                    ["vpn", "Use my VPN"],
+                    ["direct", "Use my direct connection"]
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value} className="flex items-center gap-2 text-[12px] text-iris-text">
                     <input
                       type="radio"
                       name="egressMode"
-                      value="proxy"
-                      checked={egressMode === "proxy"}
-                      onChange={(e) => setEgressMode(e.target.value as any)}
-                      className="mt-1"
+                      value={value}
+                      checked={egressMode === value}
+                      onChange={() => setEgressMode(value)}
                     />
-                    <div>
-                      <div className="text-sm text-iris-text font-medium">Use a proxy</div>
-                      <div className="text-xs text-iris-text-dim">
-                        {irisportResult.egress 
-                          ? `Pre-fill from ${irisportResult.egress.city}, ${irisportResult.egress.country}`
-                          : "Select a proxy from your list"
-                        }
-                      </div>
-                    </div>
+                    {label}
                   </label>
-                  <label className="flex items-start gap-3 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="egressMode"
-                      value="vpn"
-                      checked={egressMode === "vpn"}
-                      onChange={(e) => setEgressMode(e.target.value as any)}
-                      className="mt-1"
-                    />
-                    <div>
-                      <div className="text-sm text-iris-text font-medium">Use my VPN</div>
-                      <div className="text-xs text-iris-text-dim">
-                        {irisportResult.egress 
-                          ? `Expected egress: ${irisportResult.egress.city}, ${irisportResult.egress.country} (${irisportResult.egress.timezone}). You'll need your system VPN connected to this location before launching.`
-                          : "Select a VPN exit location matching the client's geography"
-                        }
-                      </div>
-                    </div>
-                  </label>
-                  <label className="flex items-start gap-3 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="egressMode"
-                      value="direct"
-                      checked={egressMode === "direct"}
-                      onChange={(e) => setEgressMode(e.target.value as any)}
-                      className="mt-1"
-                    />
-                    <div>
-                      <div className="text-sm text-iris-text font-medium">Use my direct connection</div>
-                      <div className="text-xs text-iris-danger">
-                        This profile will use your real IP. Only use this if the client is in your region.
-                      </div>
-                    </div>
-                  </label>
-                </div>
+                ))}
               </div>
-
-              <div className="bg-iris-bg-base border border-iris-accent/30 rounded p-3">
-                <label className="text-xs text-iris-gold">⚠️ Draft Status</label>
-                <div className="text-sm text-iris-text mt-1">
-                  Profile will be created in "Draft" status. {egressMode === "proxy" ? "A proxy must be assigned before launch." : "Ensure your egress matches the expected geography before launch."}
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-4">
-                <Button variant="ghost" onClick={() => {
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
                   setIrisportModalOpen(false);
                   setIrisportResult(null);
                   setIrisportPassphrase("");
                   setEgressMode("proxy");
                   setExpectedGeo(null);
-                }}>Cancel</Button>
-                <Button onClick={handleIrisportConfirm}>Create Profile</Button>
-              </div>
+                }}
+              >
+                Cancel
+              </Button>
+              <Button size="sm" onClick={handleIrisportConfirm}>
+                Create profile
+              </Button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
+      {/* Discovery */}
       {discoveryModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto">
-            <h2 className="text-lg font-medium text-iris-text mb-4">Import from This Machine</h2>
-            
-            <div className="flex items-center gap-4 mb-4">
-              <div className="flex items-center gap-2 flex-1">
-                <Search className="w-4 h-4 text-iris-text-dim" />
+        <ModalShell title="Import from this machine" onClose={() => setDiscoveryModalOpen(false)} wide>
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-iris-text-muted" />
                 <Input
                   value={discoverySearch}
-                  onChange={(e) => setDiscoverySearch(e.target.value)}
-                  placeholder="Search profiles..."
-                  className="flex-1"
+                  onChange={(event) => setDiscoverySearch(event.target.value)}
+                  placeholder="Search discovered profiles..."
+                  className="pl-8"
                 />
               </div>
-              <select
+              <Select
                 value={discoveryBrowserFilter}
-                onChange={(e) => setDiscoveryBrowserFilter(e.target.value)}
-                className="bg-iris-bg-base border border-iris-border rounded px-3 py-1.5 text-sm text-iris-text"
-              >
-                <option value="all">All Browsers</option>
-                <option value="Chrome">Chrome</option>
-                <option value="Edge">Edge</option>
-                <option value="Brave">Brave</option>
-                <option value="Vivaldi">Vivaldi</option>
-                <option value="Opera">Opera</option>
-                <option value="Firefox">Firefox</option>
-              </select>
+                onChange={(event) => setDiscoveryBrowserFilter(event.target.value)}
+                options={[
+                  { value: "all", label: "All browsers" },
+                  { value: "Chrome", label: "Chrome" },
+                  { value: "Edge", label: "Edge" },
+                  { value: "Brave", label: "Brave" },
+                  { value: "Vivaldi", label: "Vivaldi" },
+                  { value: "Opera", label: "Opera" },
+                  { value: "Firefox", label: "Firefox" }
+                ]}
+                className="h-8 w-40 text-xs"
+                aria-label="Filter by browser"
+              />
             </div>
 
             {discovering ? (
-              <div className="text-center py-8 text-iris-text-dim">Scanning for browser profiles...</div>
+              <div className="py-10 text-center text-xs text-iris-text-dim">Scanning for browser profiles…</div>
             ) : (
               <>
-                <div className="max-h-96 overflow-y-auto border border-iris-border rounded mb-4">
-                  <table className="w-full text-sm">
-                    <thead className="bg-iris-bg-base sticky top-0">
-                      <tr>
-                        <th className="px-3 py-2 text-left text-iris-text-dim font-medium">
-                          <input
-                            type="checkbox"
-                            checked={selectedDiscoveredProfiles.size > 0}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                const filtered = discoveredProfiles.filter(p => 
-                                  (discoveryBrowserFilter === "all" || p.browser === discoveryBrowserFilter) &&
-                                  (discoverySearch === "" || p.displayName.toLowerCase().includes(discoverySearch.toLowerCase()))
-                                );
-                                const newSelection = new Set(selectedDiscoveredProfiles);
-                                for (const p of filtered) {
-                                  if (!p.isLocked) newSelection.add(p.profilePath);
-                                }
-                                setSelectedDiscoveredProfiles(newSelection);
-                              } else {
-                                setSelectedDiscoveredProfiles(new Set());
-                              }
-                            }}
-                          />
-                        </th>
-                        <th className="px-3 py-2 text-left text-iris-text-dim font-medium">Browser</th>
-                        <th className="px-3 py-2 text-left text-iris-text-dim font-medium">Profile</th>
-                        <th className="px-3 py-2 text-left text-iris-text-dim font-medium">Cookies</th>
-                        <th className="px-3 py-2 text-left text-iris-text-dim font-medium">Logins</th>
-                        <th className="px-3 py-2 text-left text-iris-text-dim font-medium">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {discoveredProfiles
-                        .filter(p => 
-                          (discoveryBrowserFilter === "all" || p.browser === discoveryBrowserFilter) &&
-                          (discoverySearch === "" || p.displayName.toLowerCase().includes(discoverySearch.toLowerCase()))
-                        )
-                        .map((profile) => (
-                          <tr key={profile.profilePath} className="border-t border-iris-border hover:bg-iris-bg-hover">
-                            <td className="px-3 py-2">
-                              <input
-                                type="checkbox"
-                                checked={selectedDiscoveredProfiles.has(profile.profilePath)}
-                                disabled={profile.isLocked}
-                                onChange={(e) => {
-                                  const newSelection = new Set(selectedDiscoveredProfiles);
-                                  if (e.target.checked) {
-                                    newSelection.add(profile.profilePath);
-                                  } else {
-                                    newSelection.delete(profile.profilePath);
-                                  }
-                                  setSelectedDiscoveredProfiles(newSelection);
-                                }}
-                              />
-                            </td>
-                            <td className="px-3 py-2 text-iris-text">{profile.browser}</td>
-                            <td className="px-3 py-2 text-iris-text">{profile.displayName}</td>
-                            <td className="px-3 py-2 text-iris-text">{profile.cookieCount}</td>
-                            <td className="px-3 py-2 text-iris-text">{profile.estimatedLogins}</td>
-                            <td className="px-3 py-2">
-                              {profile.isLocked ? (
-                                <Badge variant="danger">Locked</Badge>
-                              ) : (
-                                <Badge variant="success">Ready</Badge>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
+                <div className="iris-scroll max-h-80 overflow-auto rounded border border-iris-border">
+                  <Table
+                    columns={[
+                      { key: "select", label: "" },
+                      { key: "browser", label: "Browser" },
+                      { key: "profile", label: "Profile" },
+                      { key: "cookies", label: "Cookies" },
+                      { key: "logins", label: "Logins" },
+                      { key: "status", label: "Status" }
+                    ]}
+                    data={filteredDiscovered.map((profile) => ({
+                      select: (
+                        <input
+                          type="checkbox"
+                          checked={selectedDiscoveredProfiles.has(profile.profilePath)}
+                          disabled={profile.isLocked}
+                          onChange={(event) => {
+                            setSelectedDiscoveredProfiles((prev) => {
+                              const next = new Set(prev);
+                              if (event.target.checked) next.add(profile.profilePath);
+                              else next.delete(profile.profilePath);
+                              return next;
+                            });
+                          }}
+                        />
+                      ),
+                      browser: <span className="text-xs text-iris-text">{profile.browser}</span>,
+                      profile: <span className="text-xs text-iris-text">{profile.displayName}</span>,
+                      cookies: <span className="text-xs text-iris-text-dim">{profile.cookieCount}</span>,
+                      logins: <span className="text-xs text-iris-text-dim">{profile.estimatedLogins}</span>,
+                      status: profile.isLocked ? (
+                        <Badge variant="danger">Locked</Badge>
+                      ) : (
+                        <Badge variant="success">Ready</Badge>
+                      )
+                    }))}
+                  />
                 </div>
-
-                <div className="flex items-center justify-between text-sm text-iris-text-dim mb-4">
-                  <span>{selectedDiscoveredProfiles.size} profiles selected</span>
-                  <span>Total: {discoveredProfiles.length} profiles</span>
+                <div className="flex items-center justify-between text-[11px] text-iris-text-dim">
+                  <span>{selectedDiscoveredProfiles.size} selected</span>
+                  <span>Total: {discoveredProfiles.length}</span>
                 </div>
-
                 <div className="flex justify-end gap-2">
-                  <Button variant="ghost" onClick={() => {
-                    setDiscoveryModalOpen(false);
-                    setDiscoveredProfiles([]);
-                    setSelectedDiscoveredProfiles(new Set());
-                    setDiscoverySearch("");
-                    setDiscoveryBrowserFilter("all");
-                  }}>
+                  <Button variant="ghost" size="sm" onClick={() => setDiscoveryModalOpen(false)}>
                     Cancel
                   </Button>
-                  <Button 
-                    onClick={handleDiscoveryImport} 
+                  <Button
+                    size="sm"
+                    onClick={handleDiscoveryImport}
                     disabled={selectedDiscoveredProfiles.size === 0 || importingProfiles.size > 0}
                   >
-                    {importingProfiles.size > 0 ? `Importing (${importingProfiles.size}/${selectedDiscoveredProfiles.size})...` : 'Import Selected'}
+                    {importingProfiles.size > 0
+                      ? `Importing (${importingProfiles.size}/${selectedDiscoveredProfiles.size})…`
+                      : "Import selected"}
                   </Button>
                 </div>
               </>
             )}
           </div>
-        </div>
+        </ModalShell>
+      )}
+
+      {/* Fingerprint validation */}
+      {consistencyIssues.length > 0 && (
+        <ModalShell title="Fingerprint validation errors" onClose={() => setConsistencyIssues([])}>
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-[12px] text-iris-danger">
+              <AlertCircle className="h-4 w-4" />
+              Resolve these before launching or saving.
+            </div>
+            <div className="iris-scroll max-h-64 space-y-1.5 overflow-auto">
+              {consistencyIssues.map((issue, index) => (
+                <div
+                  key={index}
+                  className={cn(
+                    "rounded border p-2 text-[11px]",
+                    issue.severity === "error"
+                      ? "border-iris-danger/40 bg-iris-danger-soft"
+                      : "border-iris-warn/40 bg-iris-warn-soft"
+                  )}
+                >
+                  <div className="font-medium text-iris-text">{issue.field}</div>
+                  <div className="text-iris-text-dim">{issue.message}</div>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setConsistencyIssues([])}>
+                Cancel
+              </Button>
+              <Button size="sm" onClick={() => setConsistencyIssues([])}>
+                Override &amp; continue
+              </Button>
+            </div>
+          </div>
+        </ModalShell>
+      )}
+
+      {/* Verifier report */}
+      {verifierReport && (
+        <ModalShell title="Fingerprint verification" onClose={() => setVerifierReport(null)} wide>
+          <div className="space-y-3">
+            <div className="text-center">
+              <div
+                className={cn(
+                  "text-3xl font-bold",
+                  verifierReport.score >= 90
+                    ? "text-iris-success"
+                    : verifierReport.score >= 70
+                      ? "text-iris-warn"
+                      : "text-iris-danger"
+                )}
+              >
+                {verifierReport.score}/100
+              </div>
+              <div className="text-[11px] text-iris-text-muted">Consistency score</div>
+            </div>
+            <div className="iris-scroll max-h-72 space-y-1.5 overflow-auto">
+              {verifierReport.results.map((result, index) => (
+                <div
+                  key={index}
+                  className={cn(
+                    "rounded border p-2",
+                    result.pass ? "border-iris-success/40 bg-iris-success-soft" : "border-iris-danger/40 bg-iris-danger-soft"
+                  )}
+                >
+                  <div className="flex items-center gap-1.5 text-[12px] font-medium text-iris-text">
+                    {result.pass ? (
+                      <CheckCircle className="h-3.5 w-3.5 text-iris-success" />
+                    ) : (
+                      <XCircle className="h-3.5 w-3.5 text-iris-danger" />
+                    )}
+                    {result.name}
+                  </div>
+                  <div className="mt-0.5 text-[10px] text-iris-text-dim">
+                    Expected: {result.expected} · Actual: {result.actual}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end">
+              <Button size="sm" onClick={() => setVerifierReport(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        </ModalShell>
+      )}
+
+      {robotProfileId && (
+        <CookieRobotDialog
+          isOpen
+          onClose={() => setRobotProfileId(null)}
+          profileId={robotProfileId}
+          profileName={profiles.find((profile) => profile.id === robotProfileId)?.name}
+          isRunning={robotRunning}
+          onLaunchProfile={async () => {
+            await launchProfile(robotProfileId);
+          }}
+          onFinished={() => reload()}
+        />
       )}
 
       <ProfilePanel
@@ -1430,5 +1913,44 @@ export function Profiles() {
         consistencyIssues={consistencyIssues}
       />
     </>
+  );
+}
+
+function ModalShell({
+  title,
+  onClose,
+  children,
+  wide
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+  wide?: boolean;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(16,24,40,0.45)] p-4"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div
+        className={cn(
+          "iris-animate-in max-h-[90vh] w-full overflow-auto rounded-lg border border-iris-border bg-iris-bg-raised shadow-pop",
+          wide ? "max-w-2xl" : "max-w-md"
+        )}
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-iris-border px-4 py-2.5">
+          <h2 className="truncate text-[13px] font-semibold text-iris-text">{title}</h2>
+          <IconButton label="Close" variant="ghost" size="sm" onClick={onClose}>
+            <XCircle className="h-4 w-4" />
+          </IconButton>
+        </div>
+        <div className="px-4 py-3">{children}</div>
+      </div>
+    </div>
   );
 }

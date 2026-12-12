@@ -114,7 +114,13 @@ export class FingerprintGenerator {
   generateInjectionScript(fingerprint: Fingerprint): string {
     const template = fs.readFileSync(this.templatePath, "utf-8");
     const fingerprintJson = JSON.stringify(fingerprint);
-    return template.replace(/\/\*\{\{\{PLACEHOLDERS\}\}\}\*\/\s*const FINGERPRINT = \/\/\*\{\{\{FINGERPRINT\}\}\}\*\//g, `const FINGERPRINT = ${fingerprintJson};`);
+    // The template contains: const FINGERPRINT = /*{{{FINGERPRINT}}}*/ {};
+    // Replace that exact declaration regardless of surrounding whitespace.
+    const marker = /const FINGERPRINT = \/\*\{\{\{FINGERPRINT\}\}\}\*\/\s*\{\};/;
+    if (!marker.test(template)) {
+      throw new Error("Fingerprint injection template is missing the FINGERPRINT marker");
+    }
+    return template.replace(marker, `const FINGERPRINT = ${fingerprintJson};`);
   }
 
   getPresets(): FingerprintPreset[] {

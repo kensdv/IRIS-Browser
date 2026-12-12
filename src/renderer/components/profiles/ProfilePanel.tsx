@@ -1,29 +1,140 @@
-import React, { useState, useEffect } from "react";
-import { X, Save, Eye, EyeOff, AlertCircle, CheckCircle, Upload, Download, Trash2, Search, FileText } from "lucide-react";
-import { Input, Select, Button, Textarea, Table, Badge } from "../ui";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  AlertCircle,
+  Cookie,
+  Fingerprint as FingerprintIcon,
+  History,
+  Loader2,
+  Puzzle,
+  Save,
+  Shield,
+  User,
+  X
+} from "lucide-react";
+import { Button, StatusDot } from "../ui";
 import { cn } from "../../lib/utils";
-import type { Profile, Folder, Tag, Proxy, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, ParsedCookie, ImportResult, Cookie } from "../../../shared/ipc";
+import type {
+  Profile,
+  Folder,
+  Tag,
+  Proxy,
+  Fingerprint,
+  FingerprintPreset,
+  FingerprintMode,
+  ConsistencyIssue,
+  Template,
+  Extension
+} from "../../../shared/ipc";
+import { ProfileIconBadge } from "./editor/IconPicker";
+import { GeneralTab } from "./editor/GeneralTab";
+import { FingerprintTab, type FingerprintDraft, createBaseFingerprint } from "./editor/FingerprintTab";
+import { CookiesTab } from "./editor/CookiesTab";
+import { ExtensionsTab } from "./editor/ExtensionsTab";
+import { SecurityTab } from "./editor/SecurityTab";
+import { DEFAULT_STORAGE, type StorageSettings } from "./editor/StorageTab";
+import { ProfileHistory } from "./ProfileHistory";
 
-interface ProfilePanelProps {
+export interface ProfileSavePayload {
+  name: string;
+  note?: string;
+  folder_id?: string;
+  tag_ids: string[];
+  proxy_id?: string;
+  start_url?: string;
+  fingerprint_mode: FingerprintMode;
+  fingerprint_preset_id?: string;
+  fingerprint_json?: string;
+  icon?: string;
+  start_urls_json?: string;
+  bookmarks_json?: string;
+  storage_json?: string;
+  dns?: string;
+  flags?: string;
+  disable_images_kb?: number;
+  local_cache?: 0 | 1;
+  protect_api_delete?: 0 | 1;
+  password_hash?: string;
+  password_protected?: 0 | 1;
+  template_id?: string;
+  pinned_tag_id?: string;
+  extensions_json?: string;
+}
+
+export interface ProfilePanelProps {
   isOpen: boolean;
   onClose: () => void;
   profile?: Profile;
   folders: Folder[];
   tags: Tag[];
   proxies: Proxy[];
-  onSave: (data: {
-    name: string;
-    note?: string;
-    folder_id?: string;
-    tag_ids: string[];
-    proxy_id?: string;
-    start_url?: string;
-    fingerprint_mode: FingerprintMode;
-    fingerprint_preset_id?: string;
-    fingerprint_json?: string;
-  }) => void;
+  onSave: (data: ProfileSavePayload) => void;
   consistencyIssues?: ConsistencyIssue[];
 }
+
+type PanelTab = "general" | "fingerprint" | "cookies" | "extensions" | "security" | "history";
+
+interface BookmarkEntry {
+  name: string;
+  url: string;
+}
+
+function parseStringArray(value?: string): string[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseBookmarks(value?: string): BookmarkEntry[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((item) => {
+        if (typeof item === "string") {
+          const [name, url] = item.split("::");
+          return { name: (name || url || "").trim(), url: (url || name || "").trim() };
+        }
+        if (item && typeof item === "object") {
+          return {
+            name: String((item as { name?: string }).name || "").trim(),
+            url: String((item as { url?: string }).url || "").trim()
+          };
+        }
+        return null;
+      })
+      .filter((entry): entry is BookmarkEntry => Boolean(entry && entry.url));
+  } catch {
+    return [];
+  }
+}
+
+function parseStorage(value?: string): StorageSettings {
+  if (!value) return { ...DEFAULT_STORAGE };
+  try {
+    const parsed = JSON.parse(value) as Partial<StorageSettings>;
+    return { ...DEFAULT_STORAGE, ...parsed };
+  } catch {
+    return { ...DEFAULT_STORAGE };
+  }
+}
+
+function storageFromTemplate(value?: string): StorageSettings {
+  return parseStorage(value);
+}
+
+const TABS: { id: PanelTab; label: string; icon: React.ReactNode }[] = [
+  { id: "general", label: "General", icon: <User className="h-4 w-4" /> },
+  { id: "fingerprint", label: "Fingerprint", icon: <FingerprintIcon className="h-4 w-4" /> },
+  { id: "cookies", label: "Cookies", icon: <Cookie className="h-4 w-4" /> },
+  { id: "extensions", label: "Extensions", icon: <Puzzle className="h-4 w-4" /> },
+  { id: "security", label: "Security", icon: <Shield className="h-4 w-4" /> },
+  { id: "history", label: "History", icon: <History className="h-4 w-4" /> }
+];
 
 export function ProfilePanel({
   isOpen,
@@ -35,583 +146,593 @@ export function ProfilePanel({
   onSave,
   consistencyIssues = []
 }: ProfilePanelProps) {
+  const [activeTab, setActiveTab] = useState<PanelTab>("general");
+
+  const [icon, setIcon] = useState("");
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
-  const [folderId, setFolderId] = useState<string>("");
+  const [folderId, setFolderId] = useState("");
+  const [templateId, setTemplateId] = useState("");
+  const [proxyId, setProxyId] = useState("");
   const [selectedTagIds, setSelectedTagIds] = useState<Set<string>>(new Set());
-  const [proxyId, setProxyId] = useState<string>("");
-  const [startUrl, setStartUrl] = useState("");
-  const [proxyCheckResult, setProxyCheckResult] = useState<"working" | "not_working" | "unknown" | null>(null);
-  const [checkingProxy, setCheckingProxy] = useState(false);
-  
-  const [activeTab, setActiveTab] = useState<"basic" | "fingerprint" | "cookies">("basic");
-  const [fingerprintMode, setFingerprintMode] = useState<FingerprintMode>("preset");
-  const [fingerprintPresetId, setFingerprintPresetId] = useState<string>("");
-  const [presets, setPresets] = useState<FingerprintPreset[]>([]);
-  const [manualFingerprint, setManualFingerprint] = useState<Fingerprint | null>(null);
-  const [showJsonPreview, setShowJsonPreview] = useState(false);
-  const [jsonPreview, setJsonPreview] = useState("");
+  const [pinnedTagId, setPinnedTagId] = useState("");
+  const [startUrls, setStartUrls] = useState("");
+  const [bookmarks, setBookmarks] = useState("");
+  const [storage, setStorage] = useState<StorageSettings>({ ...DEFAULT_STORAGE });
+  const [dns, setDns] = useState("");
+  const [flags, setFlags] = useState("");
+  const [disableImagesKb, setDisableImagesKb] = useState(0);
+  const [localCache, setLocalCache] = useState(true);
+  const [protectApiDelete, setProtectApiDelete] = useState(false);
+  const [passwordHash, setPasswordHash] = useState("");
+  const [passwordProtected, setPasswordProtected] = useState(false);
 
-  const [cookies, setCookies] = useState<Cookie[]>([]);
-  const [cookieSearch, setCookieSearch] = useState("");
-  const [importModalOpen, setImportModalOpen] = useState(false);
-  const [importText, setImportText] = useState("");
-  const [importPreview, setImportPreview] = useState<ImportResult | null>(null);
-  const [importConflictPolicy, setImportConflictPolicy] = useState<"skip" | "overwrite" | "keep_both">("overwrite");
-  const [selectedCookieIds, setSelectedCookieIds] = useState<Set<string>>(new Set());
+  const [fp, setFp] = useState<FingerprintDraft>(() => createBaseFingerprint());
+  const [fpMode, setFpMode] = useState<FingerprintMode>("random");
+  const [fpPresetId, setFpPresetId] = useState("");
+  const [fpIssues, setFpIssues] = useState<ConsistencyIssue[]>([]);
+  const [generatingFp, setGeneratingFp] = useState(false);
+
+  const [localFolders, setLocalFolders] = useState<Folder[]>(folders);
+  const [localTags, setLocalTags] = useState<Tag[]>(tags);
+  const [localProxies, setLocalProxies] = useState<Proxy[]>(proxies);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [presets, setPresets] = useState<FingerprintPreset[]>([]);
+  const [extensions, setExtensions] = useState<Extension[]>([]);
+  const [selectedExtensionIds, setSelectedExtensionIds] = useState<Set<string>>(new Set());
+
+  const [nameError, setNameError] = useState<string | undefined>();
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => setLocalFolders(folders), [folders]);
+  useEffect(() => setLocalTags(tags), [tags]);
+  useEffect(() => setLocalProxies(proxies), [proxies]);
 
   useEffect(() => {
-    if (profile) {
-      setName(profile.name);
-      setNote(profile.note || "");
-      setFolderId(profile.folder_id || "");
-      setProxyId(profile.proxy_id || "");
-      setStartUrl(profile.start_url || "");
-      setFingerprintMode((profile.fingerprint_mode as FingerprintMode) || "preset");
-      setFingerprintPresetId(profile.fingerprint_preset_id || "");
-      loadCookies();
-    } else {
+    if (!isOpen) return;
+    let cancelled = false;
+    Promise.all([
+      window.iris.templates.list().catch(() => [] as Template[]),
+      window.iris.fingerprint.getPresets().catch(() => [] as FingerprintPreset[]),
+      window.iris.extensions.list().catch(() => [] as Extension[])
+    ]).then(([templateList, presetList, extensionList]) => {
+      if (cancelled) return;
+      setTemplates(templateList);
+      setPresets(presetList);
+      setExtensions(extensionList);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+
+    setActiveTab("general");
+    setNameError(undefined);
+    setFpIssues([]);
+
+    if (!profile) {
+      setIcon("");
       setName("");
       setNote("");
       setFolderId("");
-      setSelectedTagIds(new Set());
+      setTemplateId("");
       setProxyId("");
-      setStartUrl("");
-      setFingerprintMode("preset");
-      setFingerprintPresetId("");
-      setManualFingerprint(null);
-      setCookies([]);
+      setSelectedTagIds(new Set());
+      setPinnedTagId("");
+      setStartUrls("");
+      setBookmarks("");
+      setStorage({ ...DEFAULT_STORAGE });
+      setDns("");
+      setFlags("");
+      setDisableImagesKb(0);
+      setLocalCache(true);
+      setProtectApiDelete(false);
+      setPasswordHash("");
+      setPasswordProtected(false);
+      setSelectedExtensionIds(new Set());
+      setFpMode("random");
+      setFpPresetId("");
+      setFp(createBaseFingerprint());
+
+      (async () => {
+        try {
+          const generated = (await window.iris.fingerprint.generate("random")) as FingerprintDraft;
+          if (!cancelled) setFp(generated);
+        } catch {
+          /* keep base fingerprint */
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
     }
+
+    setIcon(profile.icon || "");
+    setName(profile.name);
+    setNote(profile.note || "");
+    setFolderId(profile.folder_id || "");
+    setTemplateId(profile.template_id || "");
+    setProxyId(profile.proxy_id || "");
+    setPinnedTagId(profile.pinned_tag_id || "");
+    setStorage(parseStorage(profile.storage_json));
+    setDns(profile.dns || "");
+    setFlags(profile.flags || "");
+    setDisableImagesKb(profile.disable_images_kb ?? 0);
+    setLocalCache(profile.local_cache !== 0);
+    setProtectApiDelete(profile.protect_api_delete === 1);
+    setPasswordHash(profile.password_hash || "");
+    setPasswordProtected(profile.password_protected === 1);
+
+    const urls = parseStringArray(profile.start_urls_json);
+    setStartUrls((urls.length ? urls : profile.start_url ? [profile.start_url] : []).join("\n"));
+    const bookmarkEntries = parseBookmarks(profile.bookmarks_json);
+    setBookmarks(bookmarkEntries.map((entry) => `${entry.name}::${entry.url}`).join("\n"));
+
+    window.iris.profiles
+      .getTags(profile.id)
+      .then((profileTags) => {
+        if (!cancelled) setSelectedTagIds(new Set(profileTags.map((tag) => tag.id)));
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedTagIds(new Set());
+      });
+
+    const extensionsJson = parseStringArray(profile.extensions_json);
+    window.iris.extensions
+      .assignmentsForProfile(profile.id)
+      .then((assignments) => {
+        if (cancelled) return;
+        const ids = assignments.filter((item) => item.enabled !== 0).map((item) => item.extension_id);
+        setSelectedExtensionIds(new Set(ids.length ? ids : extensionsJson));
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedExtensionIds(new Set(extensionsJson));
+      });
+
+    setFpMode((profile.fingerprint_mode as FingerprintMode) || "preset");
+    setFpPresetId(profile.fingerprint_preset_id || "");
+
+    (async () => {
+      let draft: FingerprintDraft | null = null;
+      if (profile.fingerprint_json) {
+        try {
+          draft = JSON.parse(profile.fingerprint_json) as FingerprintDraft;
+        } catch {
+          draft = null;
+        }
+      }
+      if (!draft) {
+        const mode = (profile.fingerprint_mode as FingerprintMode) || "preset";
+        try {
+          draft = (await window.iris.fingerprint.generate(
+            mode,
+            profile.fingerprint_preset_id || undefined
+          )) as FingerprintDraft;
+        } catch {
+          draft = createBaseFingerprint();
+        }
+      }
+      if (cancelled) return;
+      setFp(draft);
+      try {
+        const issues = await window.iris.fingerprint.validate(draft as Fingerprint);
+        if (!cancelled) setFpIssues(issues);
+      } catch {
+        /* ignore validation failures on load */
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [profile, isOpen]);
 
-  useEffect(() => {
-    window.iris.fingerprint.getPresets().then(setPresets);
-  }, []);
-
-  const loadCookies = async () => {
-    if (profile) {
-      setCookies(await window.iris.cookies.list(profile.id));
-    }
-  };
-
-  useEffect(() => {
-    const updatePreview = async () => {
-      if (fingerprintMode === "manual" && manualFingerprint) {
-        setJsonPreview(JSON.stringify(manualFingerprint, null, 2));
-      } else if (fingerprintMode === "preset" && fingerprintPresetId) {
-        const generated = await window.iris.fingerprint.generate("preset", fingerprintPresetId);
-        setJsonPreview(JSON.stringify(generated, null, 2));
-      } else if (fingerprintMode === "random") {
-        const generated = await window.iris.fingerprint.generate("random");
-        setJsonPreview(JSON.stringify(generated, null, 2));
-      } else {
-        setJsonPreview("");
-      }
-    };
-    updatePreview();
-  }, [fingerprintMode, fingerprintPresetId, manualFingerprint]);
-
-  const handleSave = () => {
-    onSave({
-      name,
-      note: note || undefined,
-      folder_id: folderId || undefined,
-      tag_ids: Array.from(selectedTagIds),
-      proxy_id: proxyId || undefined,
-      start_url: startUrl || undefined,
-      fingerprint_mode,
-      fingerprint_preset_id: fingerprintMode === "preset" ? fingerprintPresetId : undefined,
-      fingerprint_json: fingerprintMode === "manual" ? JSON.stringify(manualFingerprint) : undefined
-    });
-  };
-
-  const toggleTag = (tagId: string) => {
-    setSelectedTagIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(tagId)) {
-        next.delete(tagId);
-      } else {
-        next.add(tagId);
-      }
-      return next;
-    });
-  };
-
-  const handleTestProxy = async () => {
-    if (!proxyId) return;
-    setCheckingProxy(true);
+  const handlePresetChange = async (id: string) => {
+    setFpPresetId(id);
+    if (!id) return;
+    setGeneratingFp(true);
     try {
-      const result = await window.iris.proxies.check(proxyId);
-      setProxyCheckResult(result.success ? "working" : "not_working");
-    } catch (error) {
-      setProxyCheckResult("not_working");
+      const generated = (await window.iris.fingerprint.generate("preset", id)) as FingerprintDraft;
+      setFp(generated);
+      const issues = await window.iris.fingerprint.validate(generated as Fingerprint);
+      setFpIssues(issues);
+    } catch {
+      /* keep current */
     } finally {
-      setCheckingProxy(false);
+      setGeneratingFp(false);
     }
   };
 
-  const handleParseImport = async () => {
+  const handleTemplateChange = async (id: string) => {
+    setTemplateId(id);
+    if (!id) return;
+    const template = templates.find((item) => item.id === id) || (await window.iris.templates.getById(id));
+    if (!template) return;
+
+    if (template.icon !== undefined) setIcon(template.icon || "");
+    if (template.note !== undefined) setNote(template.note || "");
+    if (template.folder_id !== undefined) setFolderId(template.folder_id || "");
+    if (template.proxy_id !== undefined) setProxyId(template.proxy_id || "");
+    if (template.start_urls_json !== undefined) {
+      setStartUrls(parseStringArray(template.start_urls_json).join("\n"));
+    }
+    if (template.bookmarks_json !== undefined) {
+      setBookmarks(parseBookmarks(template.bookmarks_json).map((entry) => `${entry.name}::${entry.url}`).join("\n"));
+    }
+    if (template.storage_json !== undefined) setStorage(storageFromTemplate(template.storage_json));
+    if (template.dns !== undefined) setDns(template.dns || "");
+    if (template.flags !== undefined) setFlags(template.flags || "");
+    if (template.disable_images_kb !== undefined) setDisableImagesKb(template.disable_images_kb ?? 0);
+    if (template.local_cache !== undefined) setLocalCache(template.local_cache !== 0);
+    if (template.protect_api_delete !== undefined) setProtectApiDelete(template.protect_api_delete === 1);
+    if (template.password_hash !== undefined) {
+      setPasswordHash(template.password_hash || "");
+      setPasswordProtected(Boolean(template.password_hash));
+    }
+    if (template.tag_ids_json !== undefined) {
+      setSelectedTagIds(new Set(parseStringArray(template.tag_ids_json)));
+    }
+    if (template.extensions_json !== undefined) {
+      setSelectedExtensionIds(new Set(parseStringArray(template.extensions_json)));
+    }
+
+    if (template.fingerprint_mode) {
+      setFpMode(template.fingerprint_mode);
+    }
+    if (template.fingerprint_preset_id !== undefined) {
+      setFpPresetId(template.fingerprint_preset_id || "");
+    }
+    if (template.fingerprint_json) {
+      try {
+        setFp(JSON.parse(template.fingerprint_json) as FingerprintDraft);
+      } catch {
+        /* ignore malformed template fingerprint */
+      }
+    } else if (template.fingerprint_mode === "preset" && template.fingerprint_preset_id) {
+      try {
+        const generated = (await window.iris.fingerprint.generate(
+          "preset",
+          template.fingerprint_preset_id
+        )) as FingerprintDraft;
+        setFp(generated);
+      } catch {
+        /* ignore */
+      }
+    } else if (template.fingerprint_mode === "random") {
+      try {
+        const generated = (await window.iris.fingerprint.generate("random")) as FingerprintDraft;
+        setFp(generated);
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
+  const handleCreateFolder = async (folderName: string): Promise<Folder | null> => {
     try {
-      const result = await window.iris.cookies.parseImport(importText);
-      setImportPreview(result);
-    } catch (error) {
-      alert(`Failed to parse cookies: ${(error as Error).message}`);
+      const folder = await window.iris.folders.create({ name: folderName });
+      setLocalFolders((prev) => [...prev, folder]);
+      return folder;
+    } catch (err) {
+      alert(`Failed to create folder: ${(err as Error).message}`);
+      return null;
     }
   };
 
-  const handleImportCookies = async () => {
-    if (!profile || !importPreview) return;
-    const result = await window.iris.cookies.import(profile.id, importPreview.cookies, importConflictPolicy);
-    setImportModalOpen(false);
-    setImportText("");
-    setImportPreview(null);
-    loadCookies();
-    alert(`Imported ${result.added} cookies, skipped ${result.skipped}, updated ${result.updated}`);
-  };
-
-  const handleDeleteCookie = async (id: string) => {
-    await window.iris.cookies.delete(id);
-    loadCookies();
-  };
-
-  const handleExportCookies = async (format: "netscape" | "json" | "playwright") => {
-    if (!profile) return;
-    let content = "";
-    let filename = "";
-    
-    if (format === "netscape") {
-      content = await window.iris.cookies.exportNetscape(profile.id);
-      filename = "cookies.txt";
-    } else if (format === "json") {
-      content = await window.iris.cookies.exportJSON(profile.id);
-      filename = "cookies.json";
-    } else {
-      content = await window.iris.cookies.exportPlaywright(profile.id);
-      filename = "storage-state.json";
-    }
-
-    const blob = new Blob([content], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleCookieSearch = async () => {
-    if (!profile) return;
-    if (cookieSearch) {
-      setCookies(await window.iris.cookies.search(profile.id, cookieSearch));
-    } else {
-      setCookies(await window.iris.cookies.list(profile.id));
+  const handleCreateTag = async (tagName: string, color: string): Promise<Tag | null> => {
+    try {
+      const tag = await window.iris.tags.create({ name: tagName, color });
+      setLocalTags((prev) => [...prev, tag]);
+      return tag;
+    } catch (err) {
+      alert(`Failed to create tag: ${(err as Error).message}`);
+      return null;
     }
   };
 
-  const maskValue = (value: string) => {
-    if (!value) return "";
-    if (value.length <= 4) return "****";
-    return value.substring(0, 2) + "..." + value.substring(value.length - 2);
+  const handleProxyCreated = (proxy: Proxy) => {
+    setLocalProxies((prev) => (prev.some((item) => item.id === proxy.id) ? prev : [...prev, proxy]));
+  };
+
+  const parsedStartUrls = useMemo(
+    () =>
+      startUrls
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    [startUrls]
+  );
+
+  const parsedBookmarks = useMemo<BookmarkEntry[]>(() => {
+    return bookmarks
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const separator = line.indexOf("::");
+        if (separator === -1) return { name: line, url: line };
+        return { name: line.slice(0, separator).trim(), url: line.slice(separator + 2).trim() };
+      })
+      .filter((entry) => entry.url);
+  }, [bookmarks]);
+
+  const handleSave = async () => {
+    if (!name.trim()) {
+      setNameError("Profile name is required.");
+      setActiveTab("general");
+      return;
+    }
+    setNameError(undefined);
+
+    const limitedStartUrls = parsedStartUrls.slice(0, 20);
+    const limitedBookmarks = parsedBookmarks.slice(0, 100);
+
+    setSaving(true);
+    try {
+      try {
+        const issues = await window.iris.fingerprint.validate(fp as Fingerprint);
+        setFpIssues(issues);
+        if (issues.some((issue) => issue.severity === "error")) {
+          setActiveTab("fingerprint");
+          setSaving(false);
+          return;
+        }
+      } catch {
+        /* validation is best-effort */
+      }
+
+      if (profile) {
+        try {
+          await window.iris.extensions.setAssignments(profile.id, Array.from(selectedExtensionIds));
+        } catch {
+          /* assignment persistence is best-effort */
+        }
+      }
+
+      const effectiveMode: FingerprintMode = fpMode === "preset" && !fpPresetId ? "manual" : fpMode;
+
+      const payload: ProfileSavePayload = {
+        name: name.trim(),
+        note: note || undefined,
+        folder_id: folderId || undefined,
+        tag_ids: Array.from(selectedTagIds),
+        proxy_id: proxyId || undefined,
+        start_url: limitedStartUrls[0] || undefined,
+        fingerprint_mode: effectiveMode,
+        fingerprint_preset_id: effectiveMode === "preset" ? fpPresetId : undefined,
+        fingerprint_json: JSON.stringify(fp),
+        icon: icon || undefined,
+        start_urls_json: JSON.stringify(limitedStartUrls),
+        bookmarks_json: JSON.stringify(limitedBookmarks),
+        storage_json: JSON.stringify(storage),
+        dns: dns || undefined,
+        flags: flags || undefined,
+        disable_images_kb: Math.min(10240, Math.max(0, disableImagesKb || 0)),
+        local_cache: localCache ? 1 : 0,
+        protect_api_delete: protectApiDelete ? 1 : 0,
+        password_hash: passwordHash || undefined,
+        password_protected: passwordProtected ? 1 : 0,
+        template_id: templateId || undefined,
+        pinned_tag_id: pinnedTagId || undefined,
+        extensions_json: JSON.stringify(Array.from(selectedExtensionIds))
+      };
+
+      await Promise.resolve(onSave(payload));
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (!isOpen) return null;
 
+  const displayName = name.trim() || profile?.name || "New profile";
+
   return (
-    <div className="fixed inset-0 z-40 flex">
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative ml-auto w-full max-w-3xl h-full bg-iris-bg-raised border-l border-iris-border flex flex-col">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-iris-border">
-          <h2 className="text-base font-medium text-iris-text">
-            {profile ? "Edit Profile" : "New Profile"}
-          </h2>
-          <button
-            onClick={onClose}
-            className="p-1 text-iris-text-dim hover:text-iris-text transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold rounded"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <div className="fixed inset-0 z-40 flex justify-end">
+      <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={onClose} />
+
+      <aside className="iris-slide-in relative flex h-full w-full max-w-[1000px] flex-col border-l border-iris-border bg-iris-bg-base shadow-pop">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-iris-border px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-3">
+            <ProfileIconBadge icon={icon} size="lg" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="truncate text-base font-semibold text-iris-text">{displayName}</h2>
+                {profile && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-iris-border bg-iris-bg-raised px-2 py-0.5 text-[10px] uppercase tracking-wide text-iris-text-dim">
+                    <StatusDot
+                      tone={
+                        profile.status === "active"
+                          ? "success"
+                          : profile.status === "error"
+                          ? "danger"
+                          : profile.status === "draft"
+                          ? "warn"
+                          : "idle"
+                      }
+                    />
+                    {profile.status}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs text-iris-text-dim">
+                {profile ? "Full profile settings" : "Configure a new browser identity"}
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={handleSave} disabled={saving || !name.trim()}>
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              Save
+            </Button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close panel"
+              title="Close"
+              className="grid h-8 w-8 place-items-center rounded-md text-iris-text-dim transition-colors hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {consistencyIssues.length > 0 && (
-          <div className="px-4 py-2 bg-iris-danger/20 border-b border-iris-danger">
+          <div className="shrink-0 border-b border-iris-danger/40 bg-iris-danger-soft px-5 py-2.5">
             <div className="flex items-center gap-2 text-iris-danger">
-              <AlertCircle className="w-4 h-4" />
-              <span className="text-sm font-medium">Validation Errors</span>
+              <AlertCircle className="h-4 w-4" />
+              <span className="text-sm font-medium">Validation errors</span>
             </div>
-            <div className="mt-1 text-xs text-iris-text-dim">
-              {consistencyIssues.map((issue, i) => (
-                <div key={i}>• {issue.message}</div>
+            <div className="mt-1 space-y-0.5 text-xs text-iris-text-dim">
+              {consistencyIssues.map((issue, index) => (
+                <div key={index}>• {issue.message}</div>
               ))}
             </div>
           </div>
         )}
 
-        <div className="flex border-b border-iris-border">
-          <button
-            onClick={() => setActiveTab("basic")}
-            className={`px-4 py-2 text-sm font-medium transition-colors ${
-              activeTab === "basic"
-                ? "text-iris-text border-b-2 border-iris-accent bg-iris-bg-raised"
-                : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-            }`}
-          >
-            Basic
-          </button>
-          <button
-            onClick={() => setActiveTab("fingerprint")}
-            className={`px-4 py-2 text-sm font-medium transition-colors ${
-              activeTab === "fingerprint"
-                ? "text-iris-text border-b-2 border-iris-accent bg-iris-bg-raised"
-                : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-            }`}
-          >
-            Fingerprint
-          </button>
-          <button
-            onClick={() => setActiveTab("cookies")}
-            className={`px-4 py-2 text-sm font-medium transition-colors ${
-              activeTab === "cookies"
-                ? "text-iris-text border-b-2 border-iris-accent bg-iris-bg-raised"
-                : "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover"
-            }`}
-          >
-            Cookies
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto">
-          {activeTab === "basic" ? (
-            <div className="p-4 space-y-4">
-              <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Profile name" />
-              <Textarea label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note" rows={3} />
-              
-              <Select
-                label="Folder"
-                value={folderId}
-                onChange={(e) => setFolderId(e.target.value)}
-                options={[
-                  { value: "", label: "No folder" },
-                  ...folders.map((f) => ({ value: f.id, label: f.name }))
-                ]}
-              />
-
-              <div>
-                <label className="block text-xs font-medium text-iris-text-dim mb-2">Tags</label>
-                <div className="flex flex-wrap gap-2">
-                  {tags.map((tag) => (
-                    <button
-                      key={tag.id}
-                      onClick={() => toggleTag(tag.id)}
-                      className={cn(
-                        "px-2 py-1 text-xs rounded-full border transition-colors",
-                        selectedTagIds.has(tag.id)
-                          ? "bg-iris-accent text-iris-text border-iris-accent"
-                          : "bg-iris-bg-base text-iris-text-dim border-iris-border hover:border-iris-accent"
-                      )}
-                    >
-                      {tag.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <Select
-                    label="Proxy"
-                    value={proxyId}
-                    onChange={(e) => setProxyId(e.target.value)}
-                    options={[
-                      { value: "", label: "None" },
-                      ...proxies.map((p) => ({ value: p.id, label: p.label }))
-                    ]}
-                  />
-                </div>
-                {proxyId && (
-                  <div className="flex items-end">
-                    <Button variant="secondary" size="sm" onClick={handleTestProxy} disabled={checkingProxy}>
-                      {checkingProxy ? "Testing..." : "Test"}
-                    </Button>
-                  </div>
+        <div className="flex min-h-0 flex-1">
+          <nav className="flex w-44 shrink-0 flex-col gap-0.5 border-r border-iris-border bg-iris-bg-subtle px-2 py-3">
+            {TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                aria-current={activeTab === tab.id}
+                className={cn(
+                  "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold",
+                  activeTab === tab.id
+                    ? "bg-iris-accent-soft text-iris-text shadow-sm"
+                    : "text-iris-text-dim hover:bg-iris-bg-hover hover:text-iris-text"
                 )}
-              </div>
-              {proxyCheckResult && (
-                <div className="flex items-center gap-2 text-xs">
-                  {proxyCheckResult === "working" ? (
-                    <CheckCircle className="w-4 h-4 text-iris-success" />
-                  ) : (
-                    <XCircle className="w-4 h-4 text-iris-danger" />
-                  )}
-                  <span className={proxyCheckResult === "working" ? "text-iris-success" : "text-iris-danger"}>
-                    {proxyCheckResult === "working" ? "Proxy is working" : "Proxy check failed"}
-                  </span>
-                </div>
-              )}
-
-              <Input label="Start URL" value={startUrl} onChange={(e) => setStartUrl(e.target.value)} placeholder="https://example.com" />
-            </div>
-          ) : activeTab === "fingerprint" ? (
-            <div className="p-4 space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-iris-text-dim mb-2">Fingerprint Mode</label>
-                <Select
-                  value={fingerprintMode}
-                  onChange={(e) => setFingerprintMode(e.target.value as FingerprintMode)}
-                  options={[
-                    { value: "preset", label: "Preset" },
-                    { value: "random", label: "Random" },
-                    { value: "manual", label: "Manual" }
-                  ]}
-                />
-              </div>
-
-              {fingerprintMode === "preset" && (
-                <div>
-                  <label className="block text-xs font-medium text-iris-text-dim mb-2">Preset</label>
-                  <Select
-                    value={fingerprintPresetId}
-                    onChange={(e) => setFingerprintPresetId(e.target.value)}
-                    options={[
-                      { value: "", label: "Select a preset..." },
-                      ...presets.map((p) => ({ value: p.id, label: `${p.name} - ${p.description}` }))
-                    ]}
-                  />
-                </div>
-              )}
-
-              {fingerprintMode === "manual" && (
-                <div>
-                  <label className="block text-xs font-medium text-iris-text-dim mb-2">Manual Fingerprint (JSON)</label>
-                  <Textarea
-                    value={manualFingerprint ? JSON.stringify(manualFingerprint, null, 2) : ""}
-                    onChange={(e) => {
-                      try {
-                        setManualFingerprint(JSON.parse(e.target.value));
-                      } catch {
-                        // Invalid JSON, ignore
-                      }
-                    }}
-                    placeholder='{"userAgent": "...", ...}'
-                    rows={10}
-                    className="font-mono text-xs"
-                  />
-                </div>
-              )}
-
-              <div className="pt-4 border-t border-iris-border">
-                <button
-                  onClick={() => setShowJsonPreview(!showJsonPreview)}
-                  className="flex items-center gap-2 text-xs text-iris-text-dim hover:text-iris-text transition-colors"
-                >
-                  {showJsonPreview ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  {showJsonPreview ? "Hide" : "Show"} JSON Preview
-                </button>
-                {showJsonPreview && (
-                  <pre className="mt-2 p-3 bg-iris-bg-deep rounded text-xs text-iris-text-dim overflow-auto max-h-64">
-                    {jsonPreview}
-                  </pre>
+              >
+                <span className={activeTab === tab.id ? "text-iris-gold" : "text-iris-text-muted"}>{tab.icon}</span>
+                {tab.label}
+                {tab.id === "fingerprint" && fpIssues.some((issue) => issue.severity === "error") && (
+                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-iris-danger" />
                 )}
-              </div>
-            </div>
-          ) : (
-            <div className="p-4 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex gap-2">
-                  <Button variant="secondary" size="sm" onClick={() => setImportModalOpen(true)}>
-                    <Upload className="w-4 h-4 mr-2" />
-                    Import
-                  </Button>
-                  <div className="relative">
-                    <Button variant="secondary" size="sm">
-                      <Download className="w-4 h-4 mr-2" />
-                      Export
-                    </Button>
-                    <div className="absolute top-full right-0 mt-1 bg-iris-bg-raised border border-iris-border rounded shadow-lg z-10">
-                      <button onClick={() => handleExportCookies("netscape")} className="block w-full text-left px-3 py-2 text-sm text-iris-text hover:bg-iris-bg-hover">Netscape .txt</button>
-                      <button onClick={() => handleExportCookies("json")} className="block w-full text-left px-3 py-2 text-sm text-iris-text hover:bg-iris-bg-hover">JSON (EditThisCookie)</button>
-                      <button onClick={() => handleExportCookies("playwright")} className="block w-full text-left px-3 py-2 text-sm text-iris-text hover:bg-iris-bg-hover">Playwright</button>
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Search className="w-4 h-4 text-iris-text-dim" />
-                  <Input
-                    value={cookieSearch}
-                    onChange={(e) => setCookieSearch(e.target.value)}
-                    placeholder="Search cookies..."
-                    className="w-48 h-8"
-                    onKeyUp={(e) => e.key === "Enter" && handleCookieSearch()}
-                  />
-                </div>
-              </div>
-
-              {cookies.length === 0 ? (
-                <div className="text-center py-8 text-iris-text-dim">
-                  <FileText className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                  <p>No cookies imported yet</p>
-                  <p className="text-xs mt-1">Import cookies to maintain session state</p>
-                </div>
-              ) : (
-                <Table
-                  columns={[
-                    { key: "select", label: "" },
-                    { key: "domain", label: "Domain" },
-                    { key: "name", label: "Name" },
-                    { key: "value", label: "Value" },
-                    { key: "expires", label: "Expires" },
-                    { key: "flags", label: "Flags" },
-                    { key: "actions", label: "" }
-                  ]}
-                  data={cookies.map((cookie) => ({
-                    select: (
-                      <input
-                        type="checkbox"
-                        checked={selectedCookieIds.has(cookie.id)}
-                        onChange={(e) => setSelectedCookieIds((prev) => {
-                          const next = new Set(prev);
-                          if (e.target.checked) next.add(cookie.id);
-                          else next.delete(cookie.id);
-                          return next;
-                        })}
-                      />
-                    ),
-                    domain: <span className="text-sm text-iris-text">{cookie.domain}</span>,
-                    name: <span className="text-sm text-iris-text">{cookie.name}</span>,
-                    value: <span className="text-sm text-iris-text-dim font-mono">{maskValue(cookie.value || "")}</span>,
-                    expires: (
-                      <span className="text-xs text-iris-text-dim">
-                        {cookie.expires ? new Date(cookie.expires).toLocaleDateString() : "Session"}
-                      </span>
-                    ),
-                    flags: (
-                      <div className="flex gap-1">
-                        {cookie.http_only && <Badge variant="default" className="text-xs">H</Badge>}
-                        {cookie.secure && <Badge variant="gold" className="text-xs">S</Badge>}
-                      </div>
-                    ),
-                    actions: (
-                      <button
-                        onClick={() => handleDeleteCookie(cookie.id)}
-                        className="p-1 text-iris-text-dim hover:text-iris-danger hover:bg-iris-bg-hover rounded transition-colors"
-                        title="Delete"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )
-                  }))}
-                />
-              )}
-
-              {cookies.length > 0 && (
-                <div className="flex items-center justify-between pt-2 border-t border-iris-border">
-                  <span className="text-xs text-iris-text-dim">{cookies.length} cookies</span>
-                  <Button variant="ghost" size="sm" onClick={async () => {
-                    if (profile) {
-                      await window.iris.cookies.clear(profile.id);
-                      loadCookies();
-                    }
-                  }}>
-                    Clear All
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-iris-border">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={handleSave}>
-            <Save className="w-4 h-4 mr-2" />
-            Save
-          </Button>
-        </div>
-      </div>
-
-      {importModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-6 max-w-2xl w-full max-h-[80vh] overflow-auto">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-medium text-iris-text">Import Cookies</h2>
-              <button onClick={() => setImportModalOpen(false)} className="p-1 text-iris-text-dim hover:text-iris-text">
-                <X className="w-4 h-4" />
               </button>
-            </div>
+            ))}
+          </nav>
 
-            <div className="space-y-4">
-              <Textarea
-                value={importText}
-                onChange={(e) => setImportText(e.target.value)}
-                placeholder="Paste cookie data here (Netscape format, JSON, or document.cookie string)"
-                rows={10}
-                className="font-mono text-xs"
+          <div className="iris-scroll min-w-0 flex-1 overflow-y-auto px-5 py-5">
+            {activeTab === "general" && (
+              <GeneralTab
+                icon={icon}
+                onIconChange={setIcon}
+                name={name}
+                onNameChange={(value) => {
+                  setName(value);
+                  if (nameError) setNameError(undefined);
+                }}
+                nameError={nameError}
+                note={note}
+                onNoteChange={setNote}
+                templates={templates}
+                templateId={templateId}
+                onTemplateChange={handleTemplateChange}
+                folders={localFolders}
+                folderId={folderId}
+                onFolderChange={setFolderId}
+                onCreateFolder={handleCreateFolder}
+                proxies={localProxies}
+                proxyId={proxyId}
+                onProxyChange={setProxyId}
+                onProxyCreated={handleProxyCreated}
+                tags={localTags}
+                selectedTagIds={selectedTagIds}
+                pinnedTagId={pinnedTagId}
+                onTagIdsChange={setSelectedTagIds}
+                onPinTagChange={setPinnedTagId}
+                onCreateTag={handleCreateTag}
+                startUrls={startUrls}
+                onStartUrlsChange={setStartUrls}
+                bookmarks={bookmarks}
+                onBookmarksChange={setBookmarks}
+                storage={storage}
+                onStorageChange={setStorage}
+                dns={dns}
+                flags={flags}
+                disableImagesKb={disableImagesKb}
+                localCache={localCache}
+                protectApiDelete={protectApiDelete}
+                onDnsChange={setDns}
+                onFlagsChange={setFlags}
+                onDisableImagesChange={setDisableImagesKb}
+                onLocalCacheChange={setLocalCache}
+                onProtectApiDeleteChange={setProtectApiDelete}
               />
-              
-              <div className="flex gap-2">
-                <Button onClick={handleParseImport}>Parse</Button>
-                <Button variant="ghost" onClick={() => setImportModalOpen(false)}>Cancel</Button>
+            )}
+
+            {activeTab === "fingerprint" && (
+              <div className="space-y-3">
+                {generatingFp && (
+                  <div className="flex items-center gap-2 text-xs text-iris-text-dim">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Generating fingerprint...
+                  </div>
+                )}
+                <FingerprintTab
+                  fp={fp}
+                  onChange={setFp}
+                  mode={fpMode}
+                  onModeChange={setFpMode}
+                  presets={presets}
+                  presetId={fpPresetId}
+                  onPresetChange={handlePresetChange}
+                  issues={fpIssues}
+                />
               </div>
+            )}
 
-              {importPreview && (
-                <>
-                  <div className="pt-4 border-t border-iris-border">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm text-iris-text">
-                        Found {importPreview.cookies.length} cookies ({importPreview.format})
-                      </span>
-                      {importPreview.skipped > 0 && (
-                        <span className="text-xs text-iris-warn">{importPreview.skipped} skipped</span>
-                      )}
-                    </div>
+            {activeTab === "cookies" && <CookiesTab profileId={profile?.id} />}
 
-                    {importPreview.conflicts > 0 && (
-                      <div className="mb-4">
-                        <label className="block text-xs text-iris-text-dim mb-2">Conflict Policy</label>
-                        <Select
-                          value={importConflictPolicy}
-                          onChange={(e) => setImportConflictPolicy(e.target.value as "skip" | "overwrite" | "keep_both")}
-                          options={[
-                            { value: "skip", label: "Skip conflicting" },
-                            { value: "overwrite", label: "Overwrite existing" },
-                            { value: "keep_both", label: "Keep both" }
-                          ]}
-                        />
-                      </div>
-                    )}
+            {activeTab === "extensions" && (
+              <ExtensionsTab
+                extensions={extensions}
+                selectedIds={selectedExtensionIds}
+                onChange={setSelectedExtensionIds}
+                profileId={profile?.id}
+              />
+            )}
 
-                    <div className="max-h-48 overflow-auto">
-                      <Table
-                        columns={[
-                          { key: "domain", label: "Domain" },
-                          { key: "name", label: "Name" },
-                          { key: "value", label: "Value" }
-                        ]}
-                        data={importPreview.cookies.slice(0, 20).map((cookie) => ({
-                          domain: <span className="text-sm text-iris-text">{cookie.domain}</span>,
-                          name: <span className="text-sm text-iris-text">{cookie.name}</span>,
-                          value: <span className="text-sm text-iris-text-dim font-mono">{maskValue(cookie.value)}</span>
-                        }))}
-                      />
-                      {importPreview.cookies.length > 20 && (
-                        <div className="text-xs text-iris-text-dim text-center mt-2">
-                          ... and {importPreview.cookies.length - 20} more
-                        </div>
-                      )}
-                    </div>
-                  </div>
+            {activeTab === "security" && (
+              <SecurityTab
+                passwordProtected={passwordProtected}
+                passwordHash={passwordHash}
+                onChange={(hash, protectedFlag) => {
+                  setPasswordHash(hash);
+                  setPasswordProtected(protectedFlag);
+                }}
+              />
+            )}
 
-                  <div className="flex justify-end gap-2 pt-4 border-t border-iris-border">
-                    <Button variant="ghost" onClick={() => setImportModalOpen(false)}>Cancel</Button>
-                    <Button onClick={handleImportCookies}>Import {importPreview.cookies.length} Cookies</Button>
-                  </div>
-                </>
-              )}
-            </div>
+            {activeTab === "history" && <ProfileHistory profileId={profile?.id} />}
           </div>
         </div>
-      )}
+
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-iris-border bg-iris-bg-base px-5 py-3">
+          <span className="text-[11px] text-iris-text-muted">
+            {profile ? `ID ${profile.id.slice(0, 8)}` : "Unsaved profile"}
+          </span>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={handleSave} disabled={saving || !name.trim()}>
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              Save profile
+            </Button>
+          </div>
+        </div>
+      </aside>
     </div>
   );
 }

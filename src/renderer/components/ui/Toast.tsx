@@ -13,10 +13,10 @@ interface ToastProps {
 }
 
 const variantStyles: Record<ToastVariant, string> = {
-  success: "border-iris-success bg-iris-bg-base",
-  error: "border-iris-danger bg-iris-bg-base",
-  warning: "border-iris-warn bg-iris-bg-base",
-  info: "border-iris-accent bg-iris-bg-base"
+  success: "border-iris-border",
+  error: "border-iris-border",
+  warning: "border-iris-border",
+  info: "border-iris-border"
 };
 
 const icons: Record<ToastVariant, React.ReactNode> = {
@@ -42,21 +42,21 @@ export function Toast({ variant = "info", message, onClose, duration = 3000, cla
   return (
     <div
       className={cn(
-        "fixed bottom-4 right-4 flex items-center gap-3 px-4 py-3 border rounded-lg shadow-lg transition-all duration-300",
+        "iris-animate-in fixed bottom-4 right-4 flex items-center gap-3 rounded-lg border bg-iris-bg-raised px-3.5 py-2.5 shadow-pop transition-all duration-300",
         variantStyles[variant],
         className
       )}
     >
       {icons[variant]}
-      <span className="text-sm text-iris-text">{message}</span>
+      <span className="text-[13px] text-iris-text">{message}</span>
       <button
         onClick={() => {
           setIsVisible(false);
           setTimeout(onClose, 300);
         }}
-        className="p-1 text-iris-text-dim hover:text-iris-text transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold rounded"
+        className="rounded p-1 text-iris-text-muted transition-colors hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent/35"
       >
-        <X className="w-4 h-4" />
+        <X className="w-3.5 h-3.5" />
       </button>
     </div>
   );

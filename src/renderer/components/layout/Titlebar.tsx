@@ -1,53 +1,57 @@
-import React, { useState, useEffect } from "react";
-import { Minus, Square, X, Maximize2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Copy, Minus, Square, X } from "lucide-react";
 
 export function Titlebar() {
   const [isMaximized, setIsMaximized] = useState(false);
 
   useEffect(() => {
-    window.iris.window.isMaximized().then(setIsMaximized);
+    window.iris.window.isMaximized().then(setIsMaximized).catch(() => undefined);
   }, []);
 
   const handleMinimize = () => window.iris.window.minimize();
-  const handleMaximize = () => window.iris.window.maximize();
+  const handleMaximize = () => {
+    window.iris.window.maximize();
+    setIsMaximized((value) => !value);
+  };
   const handleClose = () => window.iris.window.close();
 
   return (
-    <div className="h-8 flex items-center justify-between px-2 bg-iris-bg-raised/80 backdrop-blur border-b border-iris-border-light select-none">
-      {/* Draggable region */}
-      <div className="flex-1 flex items-center gap-2 h-full app-region-drag">
-        <img
-          src="/assets/branding/iris-logo-mono.svg"
-          alt="IRIS"
-          className="w-5 h-5"
-        />
-        <span className="text-xs font-semibold tracking-widest text-iris-text">IRIS</span>
+    <header className="flex h-8 shrink-0 items-center bg-iris-bg-deep pr-1">
+      <div className="iris-drag flex h-full flex-1 select-none items-center pl-3">
+        <span className="text-[10px] font-medium uppercase tracking-[0.18em] text-iris-text-muted">
+          IRIS Browser
+        </span>
       </div>
 
-      {/* Window controls */}
-      <div className="flex items-center gap-1">
+      <div className="iris-no-drag flex items-center gap-0.5">
         <button
+          type="button"
           onClick={handleMinimize}
-          className="p-1.5 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold rounded"
+          className="grid h-7 w-9 place-items-center text-iris-text-dim transition-colors hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent"
           aria-label="Minimize"
+          title="Minimize"
         >
-          <Minus className="w-3.5 h-3.5" />
+          <Minus className="h-3.5 w-3.5" />
         </button>
         <button
+          type="button"
           onClick={handleMaximize}
-          className="p-1.5 text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold rounded"
+          className="grid h-7 w-9 place-items-center text-iris-text-dim transition-colors hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent"
           aria-label={isMaximized ? "Restore" : "Maximize"}
+          title={isMaximized ? "Restore" : "Maximize"}
         >
-          {isMaximized ? <Square className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          {isMaximized ? <Copy className="h-3 w-3" /> : <Square className="h-3 w-3" />}
         </button>
         <button
+          type="button"
           onClick={handleClose}
-          className="p-1.5 text-iris-text-dim hover:text-iris-text hover:bg-iris-danger transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold rounded"
+          className="grid h-7 w-9 place-items-center text-iris-text-dim transition-colors hover:bg-iris-danger hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent"
           aria-label="Close"
+          title="Close"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="h-3.5 w-3.5" />
         </button>
       </div>
-    </div>
+    </header>
   );
 }

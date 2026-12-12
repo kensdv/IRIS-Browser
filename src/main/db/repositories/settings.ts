@@ -13,74 +13,210 @@ export interface Settings {
   language?: string;
   onboardingCompleted?: boolean;
   usePatchedEngine?: boolean;
+  /* Octo-parity preferences */
+  theme?: "light" | "dark" | "system";
+  compactDensity?: boolean;
+  autoSignOut30Days?: boolean;
+  workspaceEmail?: string;
+  workspaceLabel?: string;
+}
+
+// The canonical settings table (migration 001) is a key/value store:
+//   settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)
+// Older installs may still have the legacy single-row table created by
+// migration 005: settings(id, api_token, api_port, ...). Both are supported.
+type SettingsColumn =
+  | "api_token"
+  | "api_port"
+  | "api_enabled"
+  | "start_minimized"
+  | "launch_at_login"
+  | "preferred_binary"
+  | "custom_chromium_path"
+  | "default_start_url"
+  | "language"
+  | "onboarding_completed"
+  | "use_patched_engine"
+  | "theme"
+  | "compact_density"
+  | "auto_sign_out_30_days"
+  | "workspace_email"
+  | "workspace_label";
+
+const FIELD_TO_COLUMN: Record<keyof Settings, SettingsColumn> = {
+  apiToken: "api_token",
+  apiPort: "api_port",
+  apiEnabled: "api_enabled",
+  startMinimized: "start_minimized",
+  launchAtLogin: "launch_at_login",
+  preferredBinary: "preferred_binary",
+  customChromiumPath: "custom_chromium_path",
+  defaultStartUrl: "default_start_url",
+  language: "language",
+  onboardingCompleted: "onboarding_completed",
+  usePatchedEngine: "use_patched_engine",
+  theme: "theme",
+  compactDensity: "compact_density",
+  autoSignOut30Days: "auto_sign_out_30_days",
+  workspaceEmail: "workspace_email",
+  workspaceLabel: "workspace_label"
+};
+
+const BOOLEAN_FIELDS: (keyof Settings)[] = [
+  "apiEnabled",
+  "startMinimized",
+  "launchAtLogin",
+  "onboardingCompleted",
+  "usePatchedEngine",
+  "compactDensity",
+  "autoSignOut30Days"
+];
+
+const NUMBER_FIELDS: (keyof Settings)[] = ["apiPort"];
+
+interface TableInfo {
+  name: string;
+}
+
+function getTableColumns(db: ReturnType<typeof getDatabase>): string[] | null {
+  try {
+    const table = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'settings'")
+      .get() as { name?: string } | undefined;
+    if (!table) return null;
+    const cols = db.prepare("PRAGMA table_info(settings)").all() as TableInfo[];
+    return cols.map((c) => c.name);
+  } catch {
+    return null;
+  }
+}
+
+function encodeValue(value: unknown): string {
+  // Store scalars as JSON so booleans/numbers round-trip, strings stay readable.
+  return JSON.stringify(value);
+}
+
+function decodeValue(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function coerce(field: keyof Settings, value: unknown): any {
+  if (value === undefined || value === null) return undefined;
+  if (BOOLEAN_FIELDS.includes(field)) {
+    if (typeof value === "boolean") return value;
+    if (typeof value === "number") return value === 1;
+    if (typeof value === "string") return value === "1" || value.toLowerCase() === "true";
+    return Boolean(value);
+  }
+  if (NUMBER_FIELDS.includes(field)) {
+    const n = typeof value === "number" ? value : Number(value);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  if (field === "preferredBinary") {
+    return value === "system" || value === "bundled" ? value : undefined;
+  }
+  return typeof value === "string" ? value : String(value);
+}
+
+function readKeyValue(db: ReturnType<typeof getDatabase>): Settings {
+  const rows = db.prepare("SELECT key, value FROM settings").all() as { key: string; value: string }[];
+  const settings: Settings = {};
+  for (const row of rows) {
+    const field = row.key as keyof Settings;
+    if (!(field in FIELD_TO_COLUMN)) continue;
+    const decoded = coerce(field, decodeValue(row.value));
+    if (decoded !== undefined) {
+      (settings as any)[field] = decoded;
+    }
+  }
+  return settings;
+}
+
+function readLegacyRow(db: ReturnType<typeof getDatabase>): Settings {
+  const row = db.prepare("SELECT * FROM settings WHERE id = 1").get() as Record<string, any> | undefined;
+  if (!row) return {};
+  const settings: Settings = {};
+  for (const [field, column] of Object.entries(FIELD_TO_COLUMN) as [keyof Settings, SettingsColumn][]) {
+    const decoded = coerce(field, row[column]);
+    if (decoded !== undefined) {
+      (settings as any)[field] = decoded;
+    }
+  }
+  return settings;
+}
+
+function writeKeyValue(db: ReturnType<typeof getDatabase>, settings: Partial<Settings>): void {
+  const stmt = db.prepare(
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+  );
+  for (const [field, value] of Object.entries(settings) as [keyof Settings, unknown][]) {
+    if (value === undefined) continue;
+    if (!(field in FIELD_TO_COLUMN)) continue;
+    stmt.run(field, encodeValue(value));
+  }
+}
+
+function writeLegacyRow(db: ReturnType<typeof getDatabase>, settings: Partial<Settings>): void {
+  const existing = db.prepare("SELECT id FROM settings WHERE id = 1").get() as { id?: number } | undefined;
+  const available = new Set(getTableColumns(db) || []);
+  const columns: string[] = [];
+  const values: unknown[] = [];
+
+  for (const [field, value] of Object.entries(settings) as [keyof Settings, unknown][]) {
+    if (value === undefined) continue;
+    if (!(field in FIELD_TO_COLUMN)) continue;
+    const column = FIELD_TO_COLUMN[field];
+    if (!available.has(column)) continue;
+    columns.push(column);
+    if (BOOLEAN_FIELDS.includes(field)) {
+      values.push(value ? 1 : 0);
+    } else {
+      values.push(value);
+    }
+  }
+
+  if (columns.length === 0) return;
+
+  if (existing) {
+    const assignments = columns.map((c) => `${c} = ?`).join(", ");
+    db.prepare(`UPDATE settings SET ${assignments} WHERE id = 1`).run(...values);
+  } else {
+    const placeholders = columns.map(() => "?").join(", ");
+    db.prepare(`INSERT INTO settings (id, ${columns.join(", ")}) VALUES (1, ${placeholders})`).run(...values);
+  }
 }
 
 export const settingsRepository = {
   get: (): Settings => {
     const db = getDatabase();
-    const row = db.prepare("SELECT * FROM settings WHERE id = 1").get() as any;
-    if (!row) {
+    const columns = getTableColumns(db);
+    if (!columns) {
       return {};
     }
-    return {
-      apiToken: row.api_token,
-      apiPort: row.api_port,
-      apiEnabled: row.api_enabled === 1,
-      startMinimized: row.start_minimized === 1,
-      launchAtLogin: row.launch_at_login === 1,
-      preferredBinary: row.preferred_binary,
-      customChromiumPath: row.custom_chromium_path,
-      defaultStartUrl: row.default_start_url,
-      language: row.language,
-      onboardingCompleted: row.onboarding_completed === 1,
-      usePatchedEngine: row.use_patched_engine === 1
-    };
+    if (columns.includes("key")) {
+      return readKeyValue(db);
+    }
+    if (columns.includes("id")) {
+      return readLegacyRow(db);
+    }
+    return {};
   },
 
   set: (settings: Partial<Settings>): void => {
     const db = getDatabase();
-    const existing = db.prepare("SELECT * FROM settings WHERE id = 1").get();
-    
-    if (existing) {
-      const stmt = db.prepare(`
-        UPDATE settings SET 
-          api_token = ?, api_port = ?, api_enabled = ?, 
-          start_minimized = ?, launch_at_login = ?,
-          preferred_binary = ?, custom_chromium_path = ?, default_start_url = ?,
-          language = ?, onboarding_completed = ?, use_patched_engine = ?
-        WHERE id = 1
-      `);
-      stmt.run(
-        settings.apiToken || null,
-        settings.apiPort || null,
-        settings.apiEnabled === true ? 1 : 0,
-        settings.startMinimized === true ? 1 : 0,
-        settings.launchAtLogin === true ? 1 : 0,
-        settings.preferredBinary || null,
-        settings.customChromiumPath || null,
-        settings.defaultStartUrl || null,
-        settings.language || null,
-        settings.onboardingCompleted === true ? 1 : 0,
-        settings.usePatchedEngine === true ? 1 : 0
-      );
-    } else {
-      const stmt = db.prepare(`
-        INSERT INTO settings (id, api_token, api_port, api_enabled, start_minimized, launch_at_login, preferred_binary, custom_chromium_path, default_start_url, language, onboarding_completed, use_patched_engine)
-        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-      stmt.run(
-        settings.apiToken || null,
-        settings.apiPort || null,
-        settings.apiEnabled === true ? 1 : 0,
-        settings.startMinimized === true ? 1 : 0,
-        settings.launchAtLogin === true ? 1 : 0,
-        settings.preferredBinary || null,
-        settings.customChromiumPath || null,
-        settings.defaultStartUrl || null,
-        settings.language || null,
-        settings.onboardingCompleted === true ? 1 : 0,
-        settings.usePatchedEngine === true ? 1 : 0
-      );
+    const columns = getTableColumns(db);
+    if (!columns) return;
+    if (columns.includes("key")) {
+      writeKeyValue(db, settings);
+      return;
+    }
+    if (columns.includes("id")) {
+      writeLegacyRow(db, settings);
     }
   },
 

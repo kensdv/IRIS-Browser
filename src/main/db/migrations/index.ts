@@ -7,6 +7,8 @@ import { migration004 } from "./004_cookie_id";
 import { migration as migration005 } from "./005_settings";
 import { migration as migration006 } from "./006_remote_import";
 import { migration as migration007 } from "./007_egress";
+import { migration as migration008 } from "./008_cookies_unique";
+import { migration as migration009 } from "./009_octo_features";
 
 const migrations = [
   { version: 1, sql: migration001 },
@@ -15,7 +17,9 @@ const migrations = [
   { version: 4, sql: migration004 },
   { version: 5, migration: migration005 },
   { version: 6, migration: migration006 },
-  { version: 7, migration: migration007 }
+  { version: 7, migration: migration007 },
+  { version: 8, migration: migration008 },
+  { version: 9, migration: migration009 }
 ];
 
 export function getDatabasePath(userDataPath: string): string {
@@ -38,10 +42,16 @@ export function runMigrations(db: Database.Database): void {
   for (const migration of migrations) {
     if (!appliedVersions.has(migration.version)) {
       console.log(`[IRIS] Running migration ${migration.version}`);
-      if (migration.sql) {
-        db.exec(migration.sql);
-      } else if (migration.migration) {
-        migration.migration.up(db);
+      try {
+        if (migration.sql) {
+          db.exec(migration.sql);
+        } else if (migration.migration) {
+          migration.migration.up(db);
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`[IRIS] Migration ${migration.version} failed: ${message}`);
+        throw new Error(`Migration ${migration.version} failed: ${message}`, { cause: error });
       }
       db.prepare("INSERT INTO _migrations (version, applied_at) VALUES (?, ?)").run(
         migration.version,

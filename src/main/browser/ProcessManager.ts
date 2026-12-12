@@ -1,5 +1,6 @@
 import { EventEmitter } from "events";
-import { spawn, ChildProcess } from "child_process";
+import { spawn, execSync, ChildProcess } from "child_process";
+import http from "http";
 import { app } from "electron";
 import path from "path";
 import fs from "fs";
@@ -41,9 +42,31 @@ export class ProcessManager extends EventEmitter {
     this.cookieService = new CookieService();
   }
 
+  private getListeningPorts(): Set<number> {
+    const ports = new Set<number>();
+    try {
+      const command =
+        process.platform === "win32"
+          ? "netstat -ano -p tcp"
+          : process.platform === "darwin"
+            ? "lsof -nP -iTCP -sTCP:LISTEN"
+            : "ss -ltn";
+      const output = execSync(command, { encoding: "utf-8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"] });
+      const matches = output.match(/:(\d{2,5})\b/g) || [];
+      for (const match of matches) {
+        const value = Number(match.slice(1));
+        if (Number.isFinite(value)) ports.add(value);
+      }
+    } catch {
+      // Port probing is best-effort; fall back to the pool check only.
+    }
+    return ports;
+  }
+
   private getNextPort(): number {
+    const inUse = this.getListeningPorts();
     let port = this.basePort;
-    while (this.portPool.has(port)) {
+    while (this.portPool.has(port) || inUse.has(port)) {
       port++;
     }
     this.portPool.add(port);
@@ -137,44 +160,66 @@ export class ProcessManager extends EventEmitter {
     this.instances.set(profileId, instance);
 
     childProcess.on("spawn", async () => {
-      instance.status = "running";
-      
+      // Wait until the CDP endpoint is actually accepting connections before
+      // injecting. Injecting on 'spawn' is too early and silently fails.
+      const cdpReady = await this.waitForCdp(port, 10000);
+      if (!cdpReady) {
+        console.warn(`[IRIS] CDP endpoint for ${profileId} not ready after 10s; continuing`);
+      }
+
       try {
         // Inject fingerprint first
         if (injectionScript) {
-          await this.fingerprintInjector.inject("127.0.0.1", port, injectionScript);
+          try {
+            await this.fingerprintInjector.inject("127.0.0.1", port, injectionScript);
+          } catch (error) {
+            console.error(`[IRIS] Fingerprint injection failed for ${profileId}:`, error);
+          }
         }
-        
+
         // Setup proxy auth if needed
         if (proxy && proxy.username) {
-          await this.setupProxyAuth(port, proxy);
+          try {
+            await this.setupProxyAuth(port, proxy);
+          } catch (error) {
+            console.error(`[IRIS] Proxy auth setup failed for ${profileId}:`, error);
+          }
         }
 
         // Apply cookies via CDP
-        const cookies = cookiesRepository.list(profileId);
-        if (cookies.length > 0) {
-          const result = await this.cookieService.applyCookiesViaCDP(port, cookies, 50);
-          console.log(`[IRIS] Applied ${result.success} cookies for ${profileId}, ${result.failed} failed`);
+        try {
+          const cookies = cookiesRepository.list(profileId);
+          if (cookies.length > 0) {
+            const result = await this.cookieService.applyCookiesViaCDP(port, cookies, 50);
+            console.log(`[IRIS] Applied ${result.success} cookies for ${profileId}, ${result.failed} failed`);
+          }
+        } catch (error) {
+          console.error(`[IRIS] Cookie injection failed for ${profileId}:`, error);
         }
 
         // Apply localStorage if present (from remote import)
-        const profile = (await import("../db/repositories")).profilesRepository.getById(profileId);
-        if (profile && profile.note) {
-          const localStorageMatch = profile.note.match(/LocalStorage: (\[.*\])/s);
-          if (localStorageMatch) {
-            try {
-              const localStorageData = JSON.parse(localStorageMatch[1]);
-              await this.applyLocalStorageViaCDP(port, localStorageData);
-              console.log(`[IRIS] Applied localStorage for ${profileId}`);
-            } catch (error) {
-              console.error(`[IRIS] Failed to apply localStorage:`, error);
+        try {
+          const profile = (await import("../db/repositories")).profilesRepository.getById(profileId);
+          if (profile && profile.note) {
+            const localStorageMatch = profile.note.match(/LocalStorage: (\[.*\])/s);
+            if (localStorageMatch) {
+              try {
+                const localStorageData = JSON.parse(localStorageMatch[1]);
+                await this.applyLocalStorageViaCDP(port, localStorageData);
+                console.log(`[IRIS] Applied localStorage for ${profileId}`);
+              } catch (error) {
+                console.error(`[IRIS] Failed to apply localStorage:`, error);
+              }
             }
           }
+        } catch (error) {
+          console.error(`[IRIS] localStorage setup failed for ${profileId}:`, error);
         }
       } catch (error) {
         console.error(`[IRIS] Error during launch setup for ${profileId}:`, error);
       }
       
+      instance.status = "running";
       this.emit("status", {
         profileId,
         status: "running",
@@ -185,6 +230,7 @@ export class ProcessManager extends EventEmitter {
 
     childProcess.on("exit", (code, signal) => {
       instance.status = code === 0 ? "stopped" : "crashed";
+      void this.fingerprintInjector.release(port);
       this.releasePort(port);
       this.instances.delete(profileId);
       this.emit("status", {
@@ -212,6 +258,41 @@ export class ProcessManager extends EventEmitter {
     } as InstanceStatusEvent);
 
     return instance;
+  }
+
+  private waitForCdp(port: number, timeoutMs: number = 10000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+
+    return new Promise((resolve) => {
+      const retry = () => {
+        if (Date.now() >= deadline) {
+          resolve(false);
+          return;
+        }
+        setTimeout(attempt, 250);
+      };
+
+      const attempt = () => {
+        const req = http.get(
+          { host: "127.0.0.1", port, path: "/json/version", timeout: 1000 },
+          (res) => {
+            res.resume();
+            if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
+              resolve(true);
+            } else {
+              retry();
+            }
+          }
+        );
+        req.on("error", retry);
+        req.on("timeout", () => {
+          req.destroy();
+          retry();
+        });
+      };
+
+      attempt();
+    });
   }
 
   private async setupProxyAuth(port: number, proxy: Proxy): Promise<void> {

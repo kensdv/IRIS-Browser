@@ -10,13 +10,13 @@ interface TableProps {
 export function Table({ columns, data, className }: TableProps) {
   return (
     <div className={cn("overflow-x-auto", className)}>
-      <table className="w-full text-sm text-left">
+      <table className="w-full text-left text-[13px]">
         <thead>
-          <tr className="border-b border-iris-border">
+          <tr className="border-b border-iris-border bg-iris-bg-subtle">
             {columns.map((column) => (
               <th
                 key={column.key}
-                className="px-4 py-2 font-medium text-iris-text-dim bg-iris-bg-base"
+                className="sticky top-0 z-10 whitespace-nowrap bg-iris-bg-subtle px-3 py-2 text-[11px] font-medium uppercase tracking-[0.04em] text-iris-text-muted"
               >
                 {column.label}
               </th>
@@ -27,10 +27,10 @@ export function Table({ columns, data, className }: TableProps) {
           {data.map((row, index) => (
             <tr
               key={index}
-              className="border-b border-iris-border hover:bg-iris-bg-hover transition-colors"
+              className="h-10 border-b border-iris-border transition-colors last:border-b-0 hover:bg-iris-bg-hover"
             >
               {columns.map((column) => (
-                <td key={column.key} className="px-4 py-2 text-iris-text">
+                <td key={column.key} className="px-3 py-2 align-middle text-iris-text">
                   {row[column.key]}
                 </td>
               ))}

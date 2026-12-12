@@ -29,7 +29,7 @@ export function Tooltip({ content, children, position = "top" }: TooltipProps) {
       {isVisible && (
         <div
           className={cn(
-            "absolute z-50 px-2 py-1 text-xs text-iris-text bg-iris-bg-deep border border-iris-border rounded whitespace-nowrap",
+            "pointer-events-none absolute z-50 whitespace-nowrap rounded-md border border-iris-border bg-iris-bg-raised px-2 py-1 text-[11px] font-medium text-iris-text shadow-pop",
             positionStyles[position]
           )}
         >

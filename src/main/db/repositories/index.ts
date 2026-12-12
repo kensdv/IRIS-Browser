@@ -5,3 +5,8 @@ export { proxiesRepository } from "./proxies";
 export { cookiesRepository } from "./cookies";
 export { logRepository } from "./log";
 export { settingsRepository } from "./settings";
+export { templatesRepository } from "./templates";
+export { tasksRepository } from "./tasks";
+export { extensionsRepository } from "./extensions";
+export { apiTokensRepository } from "./apiTokens";
+export { teamRepository } from "./team";

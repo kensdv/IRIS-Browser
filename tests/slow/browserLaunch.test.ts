@@ -36,10 +36,17 @@ describe('Browser Launch (@slow)', () => {
     }
   });
 
-  afterAll(() => {
-    // Clean up temp directory
+  afterAll(async () => {
+    // Give Chromium a moment to release its profile locks, then retry cleanup.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
     if (fs.existsSync(tempUserDataDir)) {
-      fs.rmSync(tempUserDataDir, { recursive: true, force: true });
+      try {
+        fs.rmSync(tempUserDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      } catch (error) {
+        // A lingering Chromium handle can still lock the directory on Windows.
+        // This is cleanup only, so warn instead of failing the suite.
+        console.warn(`Could not remove temp profile directory: ${(error as Error).message}`);
+      }
     }
   });
 

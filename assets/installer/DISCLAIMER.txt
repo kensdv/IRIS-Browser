@@ -1,0 +1,23 @@
+IRIS Browser - Disclaimer and Terms of Use
+
+Please read this notice before installing IRIS Browser. By clicking "I Accept"
+below, you agree to the points described here. If you do not agree, click
+"Decline" to exit the installer without installing the software.
+
+IRIS Browser is an anti-detect browser. It helps you create and manage
+separate browser profiles, each with its own cookies, storage and settings.
+
+- Profiles are isolated browser sessions. Data saved in one profile is kept
+  separate from other profiles on the same computer.
+- Fingerprint and proxy spoofing features are provided "as is". They may not
+  work with every website, and results can vary between sites and over time.
+- You are responsible for complying with the terms of service, rules and laws
+  that apply to the websites and services you use through IRIS Browser.
+- IRIS Browser is provided without warranty of any kind, express or implied,
+  including fitness for a particular purpose or non-infringement.
+- Your profiles and settings are stored locally on this computer. You are
+  responsible for backing them up. Uninstalling may remove local data.
+- Use IRIS Browser at your own risk. The authors are not liable for any loss,
+  account action, or damages arising from its use.
+
+Click "I Accept" to continue with the installation, or "Decline" to exit.

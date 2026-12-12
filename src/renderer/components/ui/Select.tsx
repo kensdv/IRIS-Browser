@@ -9,14 +9,21 @@ interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
 
 export function Select({ label, error, options, className, ...props }: SelectProps) {
   const baseStyles =
-    "w-full px-3 py-2 text-sm bg-iris-bg-base text-iris-text border border-iris-border rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold focus-visible:border-iris-gold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer";
+    "h-[34px] w-full cursor-pointer rounded-md border border-iris-border bg-iris-bg-raised px-2.5 text-[13px] text-iris-text transition-colors hover:border-iris-border-light focus-visible:border-iris-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent/20 disabled:cursor-not-allowed disabled:opacity-50";
 
   return (
     <div className="flex flex-col gap-1.5">
       {label && (
         <label className="text-xs font-medium text-iris-text-dim">{label}</label>
       )}
-      <select className={cn(baseStyles, error && "border-iris-danger focus-visible:ring-iris-danger", className)} {...props}>
+      <select
+        className={cn(
+          baseStyles,
+          error && "border-iris-danger focus-visible:border-iris-danger focus-visible:ring-iris-danger/20",
+          className
+        )}
+        {...props}
+      >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}

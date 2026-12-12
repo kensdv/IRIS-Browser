@@ -9,7 +9,17 @@ import type {
   CreateTag,
   UpdateTag,
   ActionLog,
-  Cookie
+  Cookie,
+  Template,
+  CreateTemplate,
+  ProfileTask,
+  CreateTask,
+  Extension,
+  CreateExtension,
+  ApiToken,
+  CreateApiToken,
+  TeamMember,
+  Workspace
 } from "./database";
 import type { RunningInstance, InstanceStatusEvent } from "./browser";
 import type { Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport } from "./fingerprint";
@@ -18,7 +28,7 @@ import type { ParsedCookie, ImportResult } from "./cookies";
 import type { BundleManifest, BundleExportOptions, BundleImportResult } from "./bundles";
 import type { IrisportImportResult } from "./irisport";
 
-export type { UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, BundleManifest, BundleExportOptions, BundleImportResult, IrisportImportResult };
+export type { Profile, CreateProfile, Folder, CreateFolder, Tag, CreateTag, ActionLog, UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, BundleManifest, BundleExportOptions, BundleImportResult, IrisportImportResult, Template, CreateTemplate, ProfileTask, CreateTask, Extension, CreateExtension, ApiToken, CreateApiToken, TeamMember, Workspace };
 
 export interface DiscoveredProfile {
   browser: string;
@@ -54,6 +64,9 @@ export interface ProfilesIPC {
   batchRemoveTag: (profileIds: string[], tagId: string) => Promise<void>;
   batchSoftDelete: (profileIds: string[]) => Promise<void>;
   batchPurge: (profileIds: string[]) => Promise<void>;
+  batchCreate: (data: CreateProfile[], tagIds?: string[][]) => Promise<Profile[]>;
+  clone: (id: string, count?: number) => Promise<Profile[]>;
+  getTaskCounts: () => Promise<Record<string, { upcoming: number; triggered: number; resolved: number }>>;
 }
 
 export interface FingerprintIPC {
@@ -102,6 +115,41 @@ export interface CookiesIPC {
   exportNetscape: (profileId: string) => Promise<string>;
   exportJSON: (profileId: string) => Promise<string>;
   exportPlaywright: (profileId: string) => Promise<string>;
+  exportRunning: (profileId: string) => Promise<ParsedCookie[]>;
+  importRunning: (profileId: string, cookies: ParsedCookie[]) => Promise<{ imported: number }>;
+}
+
+export interface CookieRobotStatus {
+  running: boolean;
+  profileId: string;
+  total: number;
+  visited: number;
+  currentUrl: string | null;
+  visitedUrls: string[];
+  urls: string[];
+  startedAt?: number;
+}
+
+export interface CookieRobotStartResult {
+  started: boolean;
+  total: number;
+  visited: number;
+}
+
+export interface RobotIPC {
+  start: (profileId: string, urls: string[]) => Promise<CookieRobotStartResult>;
+  stop: (profileId: string) => Promise<boolean>;
+  status: (profileId: string) => Promise<CookieRobotStatus>;
+}
+
+export interface HumanTypeResult {
+  typed: number;
+  total: number;
+  truncated: boolean;
+}
+
+export interface HumanIPC {
+  type: (profileId: string, text: string) => Promise<HumanTypeResult>;
 }
 
 export interface BundlesIPC {
@@ -166,6 +214,53 @@ export interface DiscoveryIPC {
   importProfile: (profilePath: string, profileName: string, folderId: string | null) => Promise<Profile>;
 }
 
+export interface TemplatesIPC {
+  list: () => Promise<Template[]>;
+  getById: (id: string) => Promise<Template | undefined>;
+  getActive: () => Promise<Template | undefined>;
+  create: (data: CreateTemplate) => Promise<Template>;
+  update: (id: string, data: Partial<CreateTemplate>) => Promise<Template | undefined>;
+  setActive: (id: string, active: boolean) => Promise<void>;
+  delete: (id: string) => Promise<void>;
+}
+
+export interface TasksIPC {
+  list: (profileId?: string) => Promise<ProfileTask[]>;
+  create: (data: CreateTask) => Promise<ProfileTask>;
+  update: (id: string, data: Partial<CreateTask> & { status?: ProfileTask["status"] }) => Promise<ProfileTask | undefined>;
+  resolve: (id: string) => Promise<void>;
+  delete: (id: string) => Promise<void>;
+  counts: () => Promise<Record<string, { upcoming: number; triggered: number; resolved: number }>>;
+}
+
+export interface ExtensionsIPC {
+  list: () => Promise<Extension[]>;
+  create: (data: CreateExtension) => Promise<Extension>;
+  update: (id: string, data: Partial<CreateExtension>) => Promise<Extension | undefined>;
+  delete: (id: string) => Promise<void>;
+  assignmentsForProfile: (profileId: string) => Promise<{ extension_id: string; enabled: number }[]>;
+  setAssignments: (profileId: string, extensionIds: string[]) => Promise<void>;
+  batchSetAssignments: (profileIds: string[], extensionIds: string[]) => Promise<void>;
+}
+
+export interface TeamIPC {
+  listMembers: () => Promise<TeamMember[]>;
+  createMember: (data: { email: string; role?: "master" | "member"; status?: TeamMember["status"]; folder_ids_json?: string; permissions_json?: string }) => Promise<TeamMember>;
+  updateMember: (id: string, data: Partial<TeamMember>) => Promise<TeamMember | undefined>;
+  deleteMember: (id: string) => Promise<void>;
+  listWorkspaces: () => Promise<Workspace[]>;
+  createWorkspace: (data: { email: string; label: string; active?: boolean }) => Promise<Workspace>;
+  activateWorkspace: (id: string) => Promise<void>;
+  deleteWorkspace: (id: string) => Promise<void>;
+}
+
+export interface ApiTokensIPC {
+  list: () => Promise<ApiToken[]>;
+  create: (data: CreateApiToken) => Promise<ApiToken>;
+  regenerate: (id: string) => Promise<ApiToken | undefined>;
+  delete: (id: string) => Promise<void>;
+}
+
 export interface IpcApi {
   getVersion: () => Promise<string>;
   window: {
@@ -189,4 +284,11 @@ export interface IpcApi {
   api: ApiIPC;
   settings: SettingsIPC;
   discovery: DiscoveryIPC;
+  templates: TemplatesIPC;
+  tasks: TasksIPC;
+  extensions: ExtensionsIPC;
+  team: TeamIPC;
+  apiTokens: ApiTokensIPC;
+  robot: RobotIPC;
+  human: HumanIPC;
 }

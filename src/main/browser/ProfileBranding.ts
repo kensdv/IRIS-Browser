@@ -1,0 +1,272 @@
+import fs from "fs";
+import path from "path";
+import crypto from "crypto";
+import { app } from "electron";
+
+/**
+ * Branding for launched browser profiles.
+ *
+ * A launched profile is a Chromium process, so its taskbar/window icon comes
+ * from the executable. To show IRIS branding instead of the Chrome logo, we
+ * build a hard-linked mirror of the browser installation once, copy its
+ * executable per profile, replace the icon group with the IRIS logo plus the
+ * profile's tag (emoji/letter badge), and update the version strings.
+ */
+
+export interface BrandingProfile {
+  id: string;
+  name?: string;
+  icon?: string;
+}
+
+const ICON_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256];
+const BADGE_COLORS = ["#2E6BE6", "#7C3AED", "#DB2777", "#DC2626", "#D97706", "#059669", "#0891B2", "#4F46E5"];
+
+function shortHash(value: string): string {
+  return crypto.createHash("sha1").update(value).digest("hex").slice(0, 10);
+}
+
+function safeName(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "profile";
+}
+
+function badgeColor(profile: BrandingProfile): string {
+  const key = profile.icon || profile.name || profile.id;
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  return BADGE_COLORS[hash % BADGE_COLORS.length];
+}
+
+function readLogoInner(): string {
+  const candidates = [
+    path.join(app.getAppPath(), "assets", "branding", "iris-logo-icon.svg"),
+    path.join(process.resourcesPath, "app.asar", "assets", "branding", "iris-logo-icon.svg"),
+    path.join(process.resourcesPath, "assets", "branding", "iris-logo-icon.svg")
+  ];
+  for (const candidate of candidates) {
+    try {
+      const raw = fs.readFileSync(candidate, "utf8");
+      const inner = raw.replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>[\s\S]*$/, "");
+      if (inner.trim()) return inner;
+    } catch {
+      // Try the next location.
+    }
+  }
+  // Minimal fallback: burgundy ring with a gold accent.
+  return `
+    <circle cx="32" cy="32" r="28" fill="#4A0E1A"/>
+    <circle cx="32" cy="32" r="22" fill="#8B2E3E"/>
+    <path d="M 32 4 A 28 28 0 0 1 56.25 46 L 51 43 A 22 22 0 0 0 32 10 Z" fill="#D4AF37"/>
+    <circle cx="32" cy="32" r="16" fill="#4A0E1A"/>
+    <circle cx="32" cy="32" r="10" fill="#2A0A10"/>
+    <circle cx="29" cy="29" r="3" fill="#F5F5F5"/>`;
+}
+
+function escapeXml(value: string): string {
+  return value.replace(/[<>&"']/g, (ch) => {
+    switch (ch) {
+      case "<": return "&lt;";
+      case ">": return "&gt;";
+      case "&": return "&amp;";
+      case '"': return "&quot;";
+      default: return "&apos;";
+    }
+  });
+}
+
+/** Build the SVG for one profile tag (emoji, or the profile initial). */
+function buildIconSvg(profile: BrandingProfile): string {
+  const logo = readLogoInner();
+  const color = badgeColor(profile);
+  const raw = (profile.icon || "").trim();
+  // A single emoji is drawn as a glyph; anything else uses the first letter.
+  const isSingleGlyph = raw.length > 0 && Array.from(raw).length <= 2;
+  const glyph = isSingleGlyph
+    ? escapeXml(raw)
+    : escapeXml((profile.name || "IRIS").trim().charAt(0).toUpperCase() || "I");
+  const fontSize = isSingleGlyph ? 54 : 60;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+    <g transform="scale(4)">${logo}</g>
+    <circle cx="196" cy="196" r="56" fill="#ffffff"/>
+    <circle cx="196" cy="196" r="47" fill="${color}"/>
+    <text x="196" y="${196 + fontSize * 0.36}" font-family="Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, Segoe UI, Arial, sans-serif" font-size="${fontSize}" font-weight="600" fill="#ffffff" text-anchor="middle">${glyph}</text>
+  </svg>`;
+}
+
+function packIco(images: { width: number; height: number; data: Buffer }[]): Buffer {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(images.length, 4);
+  const entries = Buffer.alloc(16 * images.length);
+  let offset = 6 + entries.length;
+  images.forEach((image, index) => {
+    const entry = index * 16;
+    entries.writeUInt8(image.width >= 256 ? 0 : image.width, entry);
+    entries.writeUInt8(image.height >= 256 ? 0 : image.height, entry + 1);
+    entries.writeUInt8(0, entry + 2);
+    entries.writeUInt8(0, entry + 3);
+    entries.writeUInt16LE(1, entry + 4);
+    entries.writeUInt16LE(32, entry + 6);
+    entries.writeUInt32LE(image.data.length, entry + 8);
+    entries.writeUInt32LE(offset, entry + 12);
+    offset += image.data.length;
+  });
+  return Buffer.concat([header, entries, ...images.map((image) => image.data)]);
+}
+
+async function buildIco(profile: BrandingProfile, target: string): Promise<void> {
+  const sharp = require("sharp");
+  const svg = Buffer.from(buildIconSvg(profile));
+  const images: { width: number; height: number; data: Buffer }[] = [];
+  for (const size of ICON_SIZES) {
+    images.push({
+      width: size,
+      height: size,
+      data: await sharp(svg).resize(size, size).png().toBuffer()
+    });
+  }
+  fs.writeFileSync(target, packIco(images));
+}
+
+function mirrorDirectory(source: string, target: string): void {
+  fs.mkdirSync(target, { recursive: true });
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    const from = path.join(source, entry.name);
+    const to = path.join(target, entry.name);
+    if (entry.isDirectory()) {
+      mirrorDirectory(from, to);
+    } else if (entry.isFile()) {
+      if (fs.existsSync(to)) continue;
+      try {
+        fs.linkSync(from, to);
+      } catch {
+        fs.copyFileSync(from, to);
+      }
+    }
+  }
+}
+
+function ensureEngineMirror(sourceExe: string): string {
+  const sourceDir = path.dirname(sourceExe);
+  const version = path.basename(sourceDir).match(/^\d+\.\d+/) ? path.basename(sourceDir) : shortHash(sourceDir);
+  const engineRoot = path.join(app.getPath("userData"), "engines");
+  const engineDir = path.join(engineRoot, `chrome-${version}`);
+  const marker = path.join(engineDir, ".iris-engine.json");
+
+  if (!fs.existsSync(marker)) {
+    mirrorDirectory(sourceDir, engineDir);
+    fs.writeFileSync(
+      marker,
+      JSON.stringify({ source: sourceExe, mirroredAt: Date.now(), version }, null, 2)
+    );
+  }
+
+  // Remove other engine versions to bound disk usage (hard links keep the
+  // current one cheap while the source installation still exists).
+  try {
+    for (const entry of fs.readdirSync(engineRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const candidate = path.join(engineRoot, entry.name);
+      if (candidate === engineDir) continue;
+      fs.rmSync(candidate, { recursive: true, force: true });
+    }
+  } catch {
+    // Cleanup is best effort.
+  }
+
+  const exeName = path.basename(sourceExe);
+  const mirroredExe = path.join(engineDir, exeName);
+  return fs.existsSync(mirroredExe) ? mirroredExe : sourceExe;
+}
+
+function patchExecutable(exePath: string, icoPath: string, profile: BrandingProfile): Buffer {
+  const ResEdit = require("resedit");
+  const original = fs.readFileSync(exePath);
+  const exe = ResEdit.NtExecutable.from(original, { ignoreCert: true });
+  const resources = ResEdit.NtExecutableResource.from(exe);
+
+  const iconFile = ResEdit.Data.IconFile.from(fs.readFileSync(icoPath));
+  const iconData = iconFile.icons.map((icon: { data: Buffer }) => icon.data);
+  for (const group of resources.entries.filter((entry: { type: number }) => entry.type === 14)) {
+    ResEdit.Resource.IconGroupEntry.replaceIconsForResource(
+      resources.entries,
+      group.id,
+      group.lang,
+      iconData
+    );
+  }
+
+  try {
+    const versionInfos = ResEdit.Resource.VersionInfo.fromEntries(resources.entries);
+    if (versionInfos.length > 0) {
+      const info = versionInfos[0];
+      const description = `IRIS Browser — ${profile.name || "Profile"}`.slice(0, 120);
+      info.setStringValues(
+        { lang: 1033, codepage: 1200 },
+        {
+          ProductName: "IRIS Browser",
+          FileDescription: description,
+          CompanyName: "IRIS",
+          LegalCopyright: "IRIS Browser",
+          OriginalFilename: "IRIS Browser.exe",
+          InternalName: "IRIS Browser"
+        }
+      );
+      info.outputToResourceEntries(resources.entries);
+    }
+  } catch {
+    // Version info is cosmetic; keep the icon even if this fails.
+  }
+
+  resources.outputResource(exe);
+  return Buffer.from(exe.generate());
+}
+
+/**
+ * Return an executable for the profile: an IRIS-branded copy of the browser
+ * binary when branding succeeds, otherwise the original binary.
+ */
+export async function getBrandedBrowserBinary(
+  sourceExe: string,
+  profile: BrandingProfile
+): Promise<string> {
+  try {
+    if (process.platform !== "win32") return sourceExe;
+    if (!fs.existsSync(sourceExe)) return sourceExe;
+
+    const engineDir = path.dirname(ensureEngineMirror(sourceExe));
+    const tag = shortHash(`${profile.icon || ""}|${profile.name || ""}`);
+    const fileName = `iris-${safeName(profile.id).slice(0, 12)}-${tag}.exe`;
+    const brandedExe = path.join(engineDir, fileName);
+    if (fs.existsSync(brandedExe)) return brandedExe;
+
+    const iconRoot = path.join(app.getPath("userData"), "engines", "profile-icons");
+    fs.mkdirSync(iconRoot, { recursive: true });
+    const icoPath = path.join(iconRoot, `${tag}.ico`);
+    if (!fs.existsSync(icoPath)) {
+      await buildIco(profile, icoPath);
+    }
+
+    const mirroredExe = path.join(engineDir, path.basename(sourceExe));
+    const patched = patchExecutable(mirroredExe, icoPath, profile);
+    fs.writeFileSync(brandedExe, patched);
+
+    // Drop previous branded copies for this profile (old icon/tag).
+    try {
+      const prefix = `iris-${safeName(profile.id).slice(0, 12)}-`;
+      for (const entry of fs.readdirSync(engineDir)) {
+        if (entry.startsWith(prefix) && entry !== fileName) {
+          fs.rmSync(path.join(engineDir, entry), { force: true });
+        }
+      }
+    } catch {
+      // Best effort.
+    }
+
+    return brandedExe;
+  } catch (error) {
+    console.warn("[IRIS] Profile browser branding failed; using the original binary:", (error as Error).message);
+    return sourceExe;
+  }
+}

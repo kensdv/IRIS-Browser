@@ -4,6 +4,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    include: ['tests/unit/**/*.test.ts', 'tests/slow/**/*.test.ts'],
+    exclude: ['tests/e2e/**', 'node_modules/**', 'dist/**', 'release/**'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

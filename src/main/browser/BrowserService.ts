@@ -1,7 +1,9 @@
 import { EventEmitter } from "events";
 import { ProcessManager, RunningInstance, InstanceStatusEvent } from "./ProcessManager";
 import { BinarySelector } from "./BinarySelector";
+import { getBrandedBrowserBinary } from "./ProfileBranding";
 import { FingerprintGenerator } from "../fingerprint";
+import { profilesRepository } from "../db/repositories";
 import type { Fingerprint, FingerprintMode } from "@shared/fingerprint";
 import type { Proxy } from "@shared/proxy";
 
@@ -22,16 +24,31 @@ export class BrowserService extends EventEmitter {
     });
   }
 
-  launch(
+  async launch(
     profileId: string,
     fingerprintMode: FingerprintMode = "preset",
     fingerprintPresetId?: string,
     manualFingerprint?: Fingerprint,
     startUrl?: string,
     proxy?: Proxy
-  ): RunningInstance {
-    const binaryPath = this.binarySelector.resolve();
-    
+  ): Promise<RunningInstance> {
+    let binaryPath = this.binarySelector.resolve();
+
+    // Give the launched window IRIS branding with a per-profile tag instead of
+    // the stock Chrome icon. Falls back to the original binary on any error.
+    try {
+      const profile = profilesRepository.getById(profileId);
+      if (profile) {
+        binaryPath = await getBrandedBrowserBinary(binaryPath, {
+          id: profile.id,
+          name: profile.name,
+          icon: profile.icon
+        });
+      }
+    } catch (error) {
+      console.warn("[IRIS] Could not brand the profile browser:", (error as Error).message);
+    }
+
     // Generate fingerprint
     const fingerprint = this.fingerprintGenerator.generate(
       fingerprintMode,

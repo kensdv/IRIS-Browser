@@ -1,44 +1,21 @@
 import React from "react";
 import { Titlebar } from "./Titlebar";
 import { Sidebar } from "./Sidebar";
-import { Toolbar } from "./Toolbar";
 import { cn } from "../../lib/utils";
 
 interface LayoutProps {
   children: React.ReactNode;
-  breadcrumb?: React.ReactNode;
-  searchPlaceholder?: string;
-  primaryAction?: React.ReactNode;
-  showToolbar?: boolean;
   className?: string;
 }
 
-export function Layout({
-  children,
-  breadcrumb,
-  searchPlaceholder,
-  primaryAction,
-  showToolbar = true,
-  className
-}: LayoutProps) {
+export function Layout({ children, className }: LayoutProps) {
   return (
-    <div className="h-screen w-screen flex flex-col text-iris-text overflow-hidden">
+    <div className="flex h-screen w-screen flex-col overflow-hidden text-iris-text">
       <Titlebar />
-      <div className="flex-1 flex overflow-hidden">
-        <Sidebar />
-        <main className="flex-1 flex flex-col overflow-hidden">
-          {showToolbar && (
-            <Toolbar
-              breadcrumb={breadcrumb}
-              searchPlaceholder={searchPlaceholder}
-              primaryAction={primaryAction}
-            />
-          )}
-          <div className={cn("flex-1 overflow-auto", className)}>
-            {children}
-          </div>
-        </main>
-      </div>
+      <Sidebar />
+      <main className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", className)}>
+        {children}
+      </main>
     </div>
   );
 }

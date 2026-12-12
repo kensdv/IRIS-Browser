@@ -10,6 +10,8 @@ import { IrisportService } from "./irisport";
 import { EgressService } from "./egress";
 import { HealthScoreService } from "./health";
 import { DiscoveryService } from "./discovery";
+import { CookieRobot } from "./robot/cookieRobot";
+import { typeText } from "./human/humanPaste";
 import type { IpcApi } from "../shared/ipc";
 
 let _browserService: BrowserService | null = null;
@@ -19,10 +21,25 @@ let _fingerprintVerifier: FingerprintVerifier | null = null;
 let _proxyService: ProxyService | null = null;
 let _cookieParser: CookieParser | null = null;
 let _bundleService: BundleService | null = null;
+let _cookieRobot: CookieRobot | null = null;
 
-function getBrowserService(): BrowserService {
+export function getBrowserService(): BrowserService {
   if (!_browserService) _browserService = new BrowserService();
   return _browserService;
+}
+
+// RunningInstance holds a ChildProcess which cannot be structured-cloned across
+// the Electron IPC boundary, so strip it before returning to the renderer.
+function toSerializableInstance(instance: any) {
+  if (!instance) return instance;
+  return {
+    profileId: instance.profileId,
+    pid: instance.pid,
+    port: instance.port,
+    startedAt: instance.startedAt,
+    status: instance.status,
+    proxy: instance.proxy
+  };
 }
 
 function getFingerprintGenerator(): FingerprintGenerator {
@@ -55,10 +72,29 @@ function getBundleService(): BundleService {
   return _bundleService;
 }
 
+function getCookieRobot(): CookieRobot {
+  if (!_cookieRobot) _cookieRobot = new CookieRobot();
+  return _cookieRobot;
+}
+
+function normalizeSameSite(value: unknown): "strict" | "lax" | "none" {
+  const normalized = String(value ?? "").toLowerCase();
+  if (normalized === "strict") return "strict";
+  if (normalized === "none") return "none";
+  return "lax";
+}
+
+function toCdpSameSite(value: unknown): "Strict" | "Lax" | "None" {
+  const normalized = String(value ?? "").toLowerCase();
+  if (normalized === "strict") return "Strict";
+  if (normalized === "none") return "None";
+  return "Lax";
+}
+
 export function runStartupTasks(): void {
-  const purged = repositories.profilesRepository.autoPurgeOld(30);
+  const purged = repositories.profilesRepository.autoPurgeOld(72);
   if (purged > 0) {
-    console.log(`[IRIS] Auto-purged ${purged} profiles older than 30 days from trash`);
+    console.log(`[IRIS] Auto-purged ${purged} profiles older than 72 hours from trash`);
   }
 }
 
@@ -85,8 +121,9 @@ export function registerIpcHandlers(): void {
     repositories.logRepository.add(id, "profile_restored", "Profile restored from trash");
   });
   ipcMain.handle("profiles:purge", async (_, id: string) => {
+    const profile = repositories.profilesRepository.getById(id);
+    repositories.logRepository.add(null, "profile_purged", `Profile permanently deleted: ${profile?.name || id}`);
     repositories.profilesRepository.purge(id);
-    repositories.logRepository.add(id, "profile_purged", "Profile permanently deleted");
   });
   ipcMain.handle("profiles:updateLastLaunched", async (_, id: string) => repositories.profilesRepository.updateLastLaunched(id));
   ipcMain.handle("profiles:updateStatus", async (_, id: string, status) => repositories.profilesRepository.updateStatus(id, status));
@@ -111,6 +148,23 @@ export function registerIpcHandlers(): void {
     repositories.profilesRepository.batchPurge(profileIds);
     repositories.logRepository.add(null, "profiles_purged", `Permanently deleted ${profileIds.length} profiles`);
   });
+  ipcMain.handle("profiles:batchCreate", async (_, data: any[], tagIds?: string[][]) => {
+    const created = data.map((item, index) => {
+      const profile = repositories.profilesRepository.create(item);
+      for (const tagId of tagIds?.[index] || []) {
+        repositories.profilesRepository.addTag(profile.id, tagId);
+      }
+      return profile;
+    });
+    repositories.logRepository.add(null, "profiles_created", `Bulk-created ${created.length} profiles`);
+    return created;
+  });
+  ipcMain.handle("profiles:clone", async (_, id: string, count?: number) => {
+    const clones = repositories.profilesRepository.clone(id, count || 1);
+    repositories.logRepository.add(id, "profile_cloned", `Cloned profile ${clones.length} time(s)`);
+    return clones;
+  });
+  ipcMain.handle("profiles:getTaskCounts", async () => repositories.tasksRepository.countsByProfile());
 
   // Fingerprint
   ipcMain.handle("fingerprint:getPresets", async () => getFingerprintGenerator().getPresets());
@@ -165,6 +219,19 @@ export function registerIpcHandlers(): void {
     if (!proxy) throw new Error("Proxy not found");
     const result = await getProxyService().checkProxy(proxy);
     repositories.proxiesRepository.updateStatus(id, result.success ? "working" : "not_working");
+    if (result.success) {
+      repositories.proxiesRepository.updateGeo(id, {
+        ip: result.ip,
+        country: result.country,
+        country_code: result.country_code,
+        city: result.city,
+        isp: result.isp,
+        connection_type: result.connection_type,
+        timezone: result.timezone,
+        network_fingerprint: result.network_fingerprint,
+        udp: result.udp ? 1 : 0
+      });
+    }
     return result;
   });
   ipcMain.handle("proxies:checkAll", async () => {
@@ -173,6 +240,19 @@ export function registerIpcHandlers(): void {
       proxies.map(async (proxy) => {
         const result = await getProxyService().checkProxy(proxy);
         repositories.proxiesRepository.updateStatus(proxy.id, result.success ? "working" : "not_working");
+        if (result.success) {
+          repositories.proxiesRepository.updateGeo(proxy.id, {
+            ip: result.ip,
+            country: result.country,
+            country_code: result.country_code,
+            city: result.city,
+            isp: result.isp,
+            connection_type: result.connection_type,
+            timezone: result.timezone,
+            network_fingerprint: result.network_fingerprint,
+            udp: result.udp ? 1 : 0
+          });
+        }
         return result;
       })
     );
@@ -400,7 +480,14 @@ export function registerIpcHandlers(): void {
   });
 
   // Egress
-  ipcMain.handle("egress:getCurrent", async () => EgressService.getEgressStatus());
+  ipcMain.handle("egress:getCurrent", async () => {
+    try {
+      await EgressService.getCurrentEgress();
+    } catch (error) {
+      console.warn("[IRIS] Egress lookup failed:", (error as Error).message);
+    }
+    return EgressService.getEgressStatus();
+  });
   ipcMain.handle("egress:checkProfile", async (_, profileId: string) => {
     const profile = repositories.profilesRepository.getById(profileId);
     if (!profile) {
@@ -488,38 +575,49 @@ export function registerIpcHandlers(): void {
       }
     }
 
-    // Egress pre-flight check
     const profile = repositories.profilesRepository.getById(profileId);
-    if (profile) {
-      let proxy = undefined;
-      if (profile.proxy_id) {
-        proxy = repositories.proxiesRepository.getById(profile.proxy_id);
-      }
 
-      const egressCheck = await EgressService.checkEgressMatch(
-        profileId,
-        profile.egress_mode || "proxy",
-        proxy,
-        profile.expected_geo_json
-      );
-
-      if (!egressCheck.passed) {
-        throw new Error(`Egress check failed: ${egressCheck.mismatches.join("; ")}`);
-      }
-
-      if (egressCheck.warnings.length > 0) {
-        console.warn("[IRIS] Egress warnings:", egressCheck.warnings);
-      }
-    }
-
+    // Resolve the proxy from the explicit argument first, then fall back to the
+    // profile's own proxy assignment.
     let proxy = undefined;
     if (proxyId) {
       proxy = repositories.proxiesRepository.getById(proxyId);
+    } else if (profile?.proxy_id) {
+      proxy = repositories.proxiesRepository.getById(profile.proxy_id);
     }
 
-    const instance = getBrowserService().launch(profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, proxy);
+    // Egress pre-flight is only meaningful when an expected geography is set,
+    // and network/geolocation failures must not block the launch.
+    if (profile && profile.expected_geo_json) {
+      let egressCheck: Awaited<ReturnType<typeof EgressService.checkEgressMatch>> | null = null;
+      try {
+        egressCheck = await EgressService.checkEgressMatch(
+          profileId,
+          profile.egress_mode || "proxy",
+          proxy,
+          profile.expected_geo_json
+        );
+      } catch (error) {
+        // Network / geolocation failures must not block the launch.
+        console.warn(
+          `[IRIS] Egress pre-flight skipped for ${profileId}:`,
+          (error as Error).message
+        );
+      }
+
+      if (egressCheck) {
+        if (!egressCheck.passed) {
+          throw new Error(`Egress check failed: ${egressCheck.mismatches.join("; ")}`);
+        }
+        if (egressCheck.warnings.length > 0) {
+          console.warn("[IRIS] Egress warnings:", egressCheck.warnings);
+        }
+      }
+    }
+
+    const instance = await getBrowserService().launch(profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, proxy);
     repositories.logRepository.add(profileId, "profile_launched", `Profile launched with ${fingerprintMode} fingerprint`);
-    return instance;
+    return toSerializableInstance(instance);
   });
 
   ipcMain.handle("browser:stop", async (_, profileId: string) => {
@@ -529,11 +627,11 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle("browser:getInstance", async (_, profileId: string) => {
-    return getBrowserService().getInstance(profileId);
+    return toSerializableInstance(getBrowserService().getInstance(profileId));
   });
 
   ipcMain.handle("browser:getAllInstances", async () => {
-    return getBrowserService().getAllInstances();
+    return getBrowserService().getAllInstances().map(toSerializableInstance);
   });
 
   ipcMain.handle("browser:stopAll", async () => {
@@ -606,10 +704,171 @@ export function registerIpcHandlers(): void {
     repositories.logRepository.add(profile.id, "profile_imported", `Imported from local browser: ${profilePath}`);
     return profile;
   });
+
+  // Templates
+  ipcMain.handle("templates:list", async () => repositories.templatesRepository.list());
+  ipcMain.handle("templates:getById", async (_, id: string) => repositories.templatesRepository.getById(id));
+  ipcMain.handle("templates:getActive", async () => repositories.templatesRepository.getActive());
+  ipcMain.handle("templates:create", async (_, data) => repositories.templatesRepository.create(data));
+  ipcMain.handle("templates:update", async (_, id: string, data) => repositories.templatesRepository.update(id, data));
+  ipcMain.handle("templates:setActive", async (_, id: string, active: boolean) => repositories.templatesRepository.setActive(id, active));
+  ipcMain.handle("templates:delete", async (_, id: string) => repositories.templatesRepository.delete(id));
+
+  // Tasks
+  ipcMain.handle("tasks:list", async (_, profileId?: string) => repositories.tasksRepository.list(profileId));
+  ipcMain.handle("tasks:create", async (_, data) => repositories.tasksRepository.create(data));
+  ipcMain.handle("tasks:update", async (_, id: string, data) => repositories.tasksRepository.update(id, data));
+  ipcMain.handle("tasks:resolve", async (_, id: string) => repositories.tasksRepository.resolve(id));
+  ipcMain.handle("tasks:delete", async (_, id: string) => repositories.tasksRepository.delete(id));
+  ipcMain.handle("tasks:counts", async () => repositories.tasksRepository.countsByProfile());
+
+  // Extensions
+  ipcMain.handle("extensions:list", async () => repositories.extensionsRepository.list());
+  ipcMain.handle("extensions:create", async (_, data) => repositories.extensionsRepository.create(data));
+  ipcMain.handle("extensions:update", async (_, id: string, data) => repositories.extensionsRepository.update(id, data));
+  ipcMain.handle("extensions:delete", async (_, id: string) => repositories.extensionsRepository.delete(id));
+  ipcMain.handle("extensions:assignmentsForProfile", async (_, profileId: string) => repositories.extensionsRepository.assignmentsForProfile(profileId));
+  ipcMain.handle("extensions:setAssignments", async (_, profileId: string, extensionIds: string[]) => repositories.extensionsRepository.setAssignments(profileId, extensionIds));
+  ipcMain.handle("extensions:batchSetAssignments", async (_, profileIds: string[], extensionIds: string[]) => repositories.extensionsRepository.batchSetAssignments(profileIds, extensionIds));
+
+  // Team & workspaces
+  ipcMain.handle("team:listMembers", async () => repositories.teamRepository.listMembers());
+  ipcMain.handle("team:createMember", async (_, data) => repositories.teamRepository.createMember(data));
+  ipcMain.handle("team:updateMember", async (_, id: string, data) => repositories.teamRepository.updateMember(id, data));
+  ipcMain.handle("team:deleteMember", async (_, id: string) => repositories.teamRepository.deleteMember(id));
+  ipcMain.handle("team:listWorkspaces", async () => repositories.teamRepository.listWorkspaces());
+  ipcMain.handle("team:createWorkspace", async (_, data) => repositories.teamRepository.createWorkspace(data));
+  ipcMain.handle("team:activateWorkspace", async (_, id: string) => repositories.teamRepository.activateWorkspace(id));
+  ipcMain.handle("team:deleteWorkspace", async (_, id: string) => repositories.teamRepository.deleteWorkspace(id));
+
+  // API tokens
+  ipcMain.handle("apiTokens:list", async () => repositories.apiTokensRepository.list());
+  ipcMain.handle("apiTokens:create", async (_, data) => repositories.apiTokensRepository.create(data));
+  ipcMain.handle("apiTokens:regenerate", async (_, id: string) => repositories.apiTokensRepository.regenerate(id));
+  ipcMain.handle("apiTokens:delete", async (_, id: string) => repositories.apiTokensRepository.delete(id));
+
+  // Cookies from a running browser (CDP)
+  ipcMain.handle("cookies:exportRunning", async (_, profileId: string) => {
+    const instance = getBrowserService().getInstance(profileId);
+    if (!instance || instance.status !== "running") {
+      throw new Error("Profile is not running");
+    }
+
+    const CDP = require("chrome-remote-interface");
+    const client = await CDP({ port: instance.port });
+    try {
+      await client.Network.enable();
+      const { cookies } = await client.Network.getAllCookies();
+      const parsed = (cookies || []).map((cookie: any) => ({
+        domain: cookie.domain,
+        name: cookie.name,
+        value: cookie.value ?? "",
+        path: cookie.path || "/",
+        expires: cookie.expires && cookie.expires > 0 ? Math.floor(cookie.expires * 1000) : undefined,
+        httpOnly: !!cookie.httpOnly,
+        secure: !!cookie.secure,
+        sameSite: normalizeSameSite(cookie.sameSite)
+      }));
+
+      if (parsed.length > 0) {
+        repositories.cookiesRepository.batchUpsert(profileId, parsed, "overwrite");
+      }
+      repositories.logRepository.add(
+        profileId,
+        "cookies_exported_running",
+        `Exported ${parsed.length} cookies from running browser`
+      );
+      return parsed;
+    } finally {
+      await client.close();
+    }
+  });
+
+  ipcMain.handle("cookies:importRunning", async (_, profileId: string, cookies: any[]) => {
+    const instance = getBrowserService().getInstance(profileId);
+    if (!instance || instance.status !== "running") {
+      throw new Error("Profile is not running");
+    }
+
+    const CDP = require("chrome-remote-interface");
+    const client = await CDP({ port: instance.port });
+    try {
+      await client.Network.enable();
+      const params = (cookies || []).map((cookie: any) => ({
+        name: cookie.name,
+        value: cookie.value ?? "",
+        domain: cookie.domain,
+        path: cookie.path || "/",
+        expires: cookie.expires && cookie.expires > 0 ? Math.floor(cookie.expires / 1000) : undefined,
+        httpOnly: !!cookie.httpOnly,
+        secure: !!cookie.secure,
+        sameSite: toCdpSameSite(cookie.sameSite)
+      }));
+
+      if (params.length > 0) {
+        await client.Network.setCookies({ cookies: params });
+      }
+      repositories.logRepository.add(
+        profileId,
+        "cookies_imported_running",
+        `Imported ${params.length} cookies into running browser`
+      );
+      return { imported: params.length };
+    } finally {
+      await client.close();
+    }
+  });
+
+  // Cookie Robot
+  ipcMain.handle("robot:start", async (_, profileId: string, urls: string[]) => {
+    const instance = getBrowserService().getInstance(profileId);
+    if (!instance || instance.status !== "running") {
+      throw new Error("Profile must be running to start the Cookie Robot");
+    }
+
+    const validUrls = (urls || [])
+      .map((url) => String(url).trim())
+      .filter((url) => /^https?:\/\//i.test(url));
+    if (validUrls.length === 0) {
+      throw new Error("No valid http(s) URLs provided");
+    }
+
+    const result = await getCookieRobot().start(profileId, instance.port, validUrls);
+    repositories.logRepository.add(
+      profileId,
+      "robot_started",
+      `Cookie Robot visited ${result.visited}/${result.total} URLs`
+    );
+    return result;
+  });
+
+  ipcMain.handle("robot:stop", async (_, profileId: string) => {
+    const stopped = getCookieRobot().stop(profileId);
+    if (stopped) {
+      repositories.logRepository.add(profileId, "robot_stopped", "Cookie Robot stopped");
+    }
+    return stopped;
+  });
+
+  ipcMain.handle("robot:status", async (_, profileId: string) => getCookieRobot().status(profileId));
+
+  // Human typing simulation
+  ipcMain.handle("human:type", async (_, profileId: string, text: string) => {
+    const instance = getBrowserService().getInstance(profileId);
+    if (!instance || instance.status !== "running") {
+      throw new Error("Profile must be running to type into it");
+    }
+
+    const result = await typeText(instance.port, text);
+    repositories.logRepository.add(
+      profileId,
+      "human_typed",
+      `Typed ${result.typed} characters${result.truncated ? " (truncated)" : ""}`
+    );
+    return result;
+  });
 }
 
 export function stopAllBrowsers(): void {
-  const { BrowserService } = require("./browser");
-  const service = new BrowserService();
-  service.stopAll();
+  getBrowserService().stopAll();
 }

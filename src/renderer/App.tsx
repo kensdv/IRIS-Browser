@@ -1,99 +1,212 @@
-import React, { useState, useEffect } from "react";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { HashRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { ThemeProvider } from "./components/ThemeProvider";
 import { ToastProvider } from "./components/ToastHost";
 import { ModalProvider } from "./components/ModalHost";
 import { Layout } from "./components/layout/Layout";
-import { Button } from "./components/ui";
 import { Profiles } from "./pages/Profiles";
 import { Proxies } from "./pages/Proxies";
 import { Templates } from "./pages/Templates";
+import { Extensions } from "./pages/Extensions";
 import { Trash } from "./pages/Trash";
+import { Tasks } from "./pages/Tasks";
+import { Team } from "./pages/Team";
 import { Log } from "./pages/Log";
 import { Settings } from "./pages/Settings";
 import { Styleguide } from "./pages/Styleguide";
 import { Onboarding } from "./components/Onboarding";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { Logo } from "./components/brand";
+
+function dispatchIris(name: string) {
+  window.dispatchEvent(new CustomEvent(name));
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+}
+
+function focusSearch() {
+  dispatchIris("iris:focus-search");
+  const searchInput = document.querySelector(
+    "input[placeholder*='Search' i], input[type='search']"
+  ) as HTMLInputElement | null;
+  searchInput?.focus();
+  searchInput?.select?.();
+}
 
 function AppContent() {
-  const location = useLocation();
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const navigate = useNavigate();
 
   useEffect(() => {
     const checkOnboarding = async () => {
-      const completed = await window.iris.settings.isOnboardingCompleted();
-      setShowOnboarding(!completed);
-      setIsLoading(false);
+      try {
+        const completed = await window.iris.settings.isOnboardingCompleted();
+        setShowOnboarding(!completed);
+      } catch {
+        setShowOnboarding(false);
+      } finally {
+        setIsLoading(false);
+      }
     };
     checkOnboarding();
   }, []);
 
-  // Keyboard shortcuts
+  // Global hotkeys (Octo-compatible)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMac = navigator.platform.toUpperCase().indexOf("MAC") >= 0;
       const modifier = isMac ? e.metaKey : e.ctrlKey;
 
-      if (modifier) {
+      if (e.key === "Escape") {
+        dispatchIris("iris:close-drawer");
+        return;
+      }
+
+      const typing = isEditableTarget(e.target);
+      const shiftDigit = e.shiftKey && !modifier && !e.altKey && /^Digit[1-6]$/.test(e.code);
+      const altCombo = e.altKey && !modifier && !e.shiftKey;
+
+      // While typing, only Alt combos and Shift+digit combos are allowed through.
+      if (typing && !shiftDigit && !altCombo) return;
+
+      // Ctrl/Cmd combinations
+      if (modifier && !e.shiftKey && !e.altKey) {
         switch (e.key.toLowerCase()) {
           case "n":
             e.preventDefault();
-            window.location.hash = "#/profiles";
-            window.dispatchEvent(new CustomEvent("iris:create-profile"));
-            break;
+            navigate("/profiles");
+            dispatchIris("iris:create-profile");
+            return;
           case "f":
             e.preventDefault();
-            const searchInput = document.querySelector("input[placeholder*='Search']") as HTMLInputElement;
-            if (searchInput) searchInput.focus();
-            break;
+            focusSearch();
+            return;
           case "enter":
             e.preventDefault();
-            window.dispatchEvent(new CustomEvent("iris:launch-selected"));
-            break;
+            dispatchIris("iris:launch-selected");
+            return;
         }
       }
 
-      if (e.key === "Escape") {
-        window.dispatchEvent(new CustomEvent("iris:close-drawer"));
+      // Alt combinations
+      if (altCombo) {
+        switch (e.code) {
+          case "KeyQ":
+            e.preventDefault();
+            dispatchIris("iris:quick-profile");
+            return;
+          case "KeyA":
+            e.preventDefault();
+            dispatchIris("iris:toggle-tags");
+            return;
+          case "KeyW":
+            e.preventDefault();
+            dispatchIris("iris:launch-selected");
+            return;
+          case "KeyE":
+            e.preventDefault();
+            dispatchIris("iris:stop-selected");
+            return;
+          case "KeyD":
+            e.preventDefault();
+            dispatchIris("iris:delete-selected");
+            return;
+          case "KeyR":
+            e.preventDefault();
+            dispatchIris("iris:set-proxy");
+            return;
+          case "KeyC":
+            e.preventDefault();
+            dispatchIris("iris:set-tags");
+            return;
+          case "KeyX":
+            e.preventDefault();
+            dispatchIris("iris:export-selected");
+            return;
+        }
+      }
+
+      // Shift combinations
+      if (e.shiftKey && !modifier && !e.altKey) {
+        switch (e.code) {
+          case "Digit1":
+            e.preventDefault();
+            navigate("/profiles");
+            return;
+          case "Digit2":
+            e.preventDefault();
+            navigate("/profiles");
+            dispatchIris("iris:create-profile");
+            return;
+          case "Digit3":
+            e.preventDefault();
+            navigate("/settings");
+            return;
+          case "Digit4":
+            e.preventDefault();
+            navigate("/proxies");
+            return;
+          case "Digit5":
+            e.preventDefault();
+            navigate("/templates");
+            return;
+          case "Digit6":
+            e.preventDefault();
+            navigate("/templates");
+            dispatchIris("iris:create-template");
+            return;
+          case "KeyR":
+            e.preventDefault();
+            dispatchIris("iris:refresh");
+            return;
+          case "KeyA":
+            e.preventDefault();
+            dispatchIris("iris:select-all");
+            return;
+          case "KeyL":
+            e.preventDefault();
+            dispatchIris("iris:language");
+            return;
+        }
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [navigate]);
 
   if (isLoading) {
     return (
-      <div className="h-full flex items-center justify-center bg-iris-bg-base">
-        <div className="w-8 h-8 border-2 border-iris-gold border-t-transparent rounded-full animate-spin" />
+      <div className="flex h-full items-center justify-center bg-iris-bg-deep">
+        <div className="flex flex-col items-center gap-3">
+          <Logo size={44} className="animate-pulse" />
+          <div className="h-1 w-24 overflow-hidden rounded-full bg-iris-bg-hover">
+            <div className="h-full w-1/2 animate-[iris-fade-in_1s_ease-in-out_infinite_alternate] rounded-full bg-iris-accent" />
+          </div>
+        </div>
       </div>
     );
   }
 
-  const breadcrumb = location.pathname === "/styleguide" ? "Styleguide" : undefined;
-  const primaryAction = location.pathname === "/profiles" ? (
-    <Button size="sm">Create Profile</Button>
-  ) : location.pathname === "/proxies" ? (
-    <Button size="sm">Add Proxy</Button>
-  ) : location.pathname === "/templates" ? (
-    <Button size="sm">Create Template</Button>
-  ) : undefined;
-
   return (
     <>
       {showOnboarding && <Onboarding onComplete={() => setShowOnboarding(false)} />}
-      <Layout
-        breadcrumb={breadcrumb}
-        primaryAction={primaryAction}
-        showToolbar={location.pathname !== "/styleguide"}
-      >
+      <Layout>
         <Routes>
           <Route path="/" element={<Profiles />} />
           <Route path="/profiles" element={<Profiles />} />
           <Route path="/proxies" element={<Proxies />} />
           <Route path="/templates" element={<Templates />} />
+          <Route path="/extensions" element={<Extensions />} />
           <Route path="/trash" element={<Trash />} />
+          <Route path="/tasks" element={<Tasks />} />
+          <Route path="/team" element={<Team />} />
           <Route path="/log" element={<Log />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/styleguide" element={<Styleguide />} />
@@ -109,9 +222,9 @@ const App: React.FC = () => {
       <ThemeProvider>
         <ToastProvider>
           <ModalProvider>
-            <BrowserRouter>
+            <HashRouter>
               <AppContent />
-            </BrowserRouter>
+            </HashRouter>
           </ModalProvider>
         </ToastProvider>
       </ThemeProvider>

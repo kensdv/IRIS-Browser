@@ -2,4 +2,9 @@ node_modules/
 dist/
 release/
 *.log
+*.out
 .DS_Store
+.openchamber/
+playwright-report/
+test-results/
+ui-shots/
