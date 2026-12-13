@@ -30,122 +30,204 @@
   const canvasRng = new SeededRandom(FINGERPRINT.canvasNoiseSeed);
   const audioRng = new SeededRandom(FINGERPRINT.audioNoiseSeed);
 
-  // User Agent spoofing
-  Object.defineProperty(navigator, 'userAgent', {
-    get: () => FINGERPRINT.userAgent,
-    configurable: false
-  });
+  // User Agent spoofing.
+  //
+  // Native values are accessors on the prototype, not own properties of the
+  // instance. Defining them on `navigator` leaves an own property behind, and
+  // bot checks such as lodash `_.has(navigator, "webdriver")` detect exactly
+  // that. Patch the prototypes so the shape matches a real browser.
+  const defineGetter = (target, name, getter) => {
+    Object.defineProperty(target, name, {
+      get: getter,
+      configurable: true,
+      enumerable: true
+    });
+  };
 
-  Object.defineProperty(navigator, 'appVersion', {
-    get: () => FINGERPRINT.appVersion,
-    configurable: false
-  });
-
-  Object.defineProperty(navigator, 'platform', {
-    get: () => FINGERPRINT.platform,
-    configurable: false
-  });
-
-  Object.defineProperty(navigator, 'vendor', {
-    get: () => FINGERPRINT.vendor,
-    configurable: false
-  });
+  defineGetter(Navigator.prototype, 'userAgent', () => FINGERPRINT.userAgent);
+  defineGetter(Navigator.prototype, 'appVersion', () => FINGERPRINT.appVersion);
+  defineGetter(Navigator.prototype, 'platform', () => FINGERPRINT.platform);
+  defineGetter(Navigator.prototype, 'vendor', () => FINGERPRINT.vendor);
 
   // Language spoofing
-  Object.defineProperty(navigator, 'language', {
-    get: () => FINGERPRINT.language,
-    configurable: false
-  });
-
-  Object.defineProperty(navigator, 'languages', {
-    get: () => FINGERPRINT.languages,
-    configurable: false
-  });
+  defineGetter(Navigator.prototype, 'language', () => FINGERPRINT.language);
+  defineGetter(Navigator.prototype, 'languages', () => FINGERPRINT.languages.slice());
 
   // Hardware spoofing
-  Object.defineProperty(navigator, 'hardwareConcurrency', {
-    get: () => FINGERPRINT.hardware.hardwareConcurrency,
-    configurable: false
-  });
-
-  Object.defineProperty(navigator, 'deviceMemory', {
-    get: () => FINGERPRINT.hardware.deviceMemory,
-    configurable: false
-  });
+  defineGetter(Navigator.prototype, 'hardwareConcurrency', () => FINGERPRINT.hardware.hardwareConcurrency);
+  defineGetter(Navigator.prototype, 'deviceMemory', () => FINGERPRINT.hardware.deviceMemory);
 
   // Screen spoofing
-  Object.defineProperty(screen, 'width', {
-    get: () => FINGERPRINT.screen.width,
-    configurable: false
-  });
-  Object.defineProperty(screen, 'height', {
-    get: () => FINGERPRINT.screen.height,
-    configurable: false
-  });
-  Object.defineProperty(screen, 'availWidth', {
-    get: () => FINGERPRINT.screen.availWidth,
-    configurable: false
-  });
-  Object.defineProperty(screen, 'availHeight', {
-    get: () => FINGERPRINT.screen.availHeight,
-    configurable: false
-  });
-  Object.defineProperty(screen, 'colorDepth', {
-    get: () => FINGERPRINT.screen.colorDepth,
-    configurable: false
-  });
+  defineGetter(Screen.prototype, 'width', () => FINGERPRINT.screen.width);
+  defineGetter(Screen.prototype, 'height', () => FINGERPRINT.screen.height);
+  defineGetter(Screen.prototype, 'availWidth', () => FINGERPRINT.screen.availWidth);
+  defineGetter(Screen.prototype, 'availHeight', () => FINGERPRINT.screen.availHeight);
+  defineGetter(Screen.prototype, 'colorDepth', () => FINGERPRINT.screen.colorDepth);
 
-  // Device pixel ratio spoofing
-  Object.defineProperty(window, 'devicePixelRatio', {
-    get: () => FINGERPRINT.screen.pixelRatio,
-    configurable: false
-  });
+  // Device pixel ratio is natively an own property of window (not on
+  // Window.prototype), so it must be defined on the instance.
+  defineGetter(window, 'devicePixelRatio', () => FINGERPRINT.screen.pixelRatio);
 
-  // Timezone spoofing via Intl.DateTimeFormat
-  const originalDateTimeFormat = Intl.DateTimeFormat;
+  // Locale and timezone spoofing.
+  //
+  // Default locales matter here: analyzers compare navigator.language(s),
+  // Intl resolved locales and date/number formatting. Leaving Intl on the
+  // real UI locale makes those disagree with the spoofed navigator values.
   const timezone = FINGERPRINT.timezone;
-  
-  Intl.DateTimeFormat = function(...args) {
-    const options = args[1] || {};
+  const defaultLocale = FINGERPRINT.locale || FINGERPRINT.language || 'en-US';
+  const defaultLocales = (Array.isArray(FINGERPRINT.languages) && FINGERPRINT.languages.length)
+    ? FINGERPRINT.languages.slice()
+    : [defaultLocale];
+
+  const originalDateTimeFormat = Intl.DateTimeFormat;
+  const IRISDateTimeFormat = function(...args) {
+    let locales = args[0];
+    const options = Object.assign({}, args[1] || {});
+    if (locales === undefined || locales === null) {
+      locales = defaultLocale;
+    } else if (Array.isArray(locales) && locales.length === 0) {
+      locales = defaultLocales.slice();
+    }
     options.timeZone = options.timeZone || timezone;
-    return new originalDateTimeFormat(args[0], options);
+    return new originalDateTimeFormat(locales, options);
   };
-  Object.defineProperty(Intl.DateTimeFormat, 'name', {
+  IRISDateTimeFormat.prototype = originalDateTimeFormat.prototype;
+  IRISDateTimeFormat.supportedLocalesOf = originalDateTimeFormat.supportedLocalesOf.bind(originalDateTimeFormat);
+  Object.defineProperty(IRISDateTimeFormat, 'name', {
     value: originalDateTimeFormat.name
   });
+  Intl.DateTimeFormat = IRISDateTimeFormat;
 
-  // Timezone offset spoofing via Date
-  const originalGetTimezoneOffset = Date.prototype.getTimezoneOffset;
-  Date.prototype.getTimezoneOffset = function() {
-    const timezoneOffsets = {
-      'America/New_York': -300,
-      'America/Chicago': -360,
-      'America/Denver': -420,
-      'America/Los_Angeles': -480,
-      'Europe/London': 0,
-      'Europe/Paris': 60,
-      'Europe/Berlin': 60,
-      'Asia/Tokyo': 540,
-      'Asia/Shanghai': 480,
-      'Australia/Sydney': 600
-    };
-    return (timezoneOffsets[timezone] || 0) * 60000;
-  };
-
-  // Locale spoofing
-  const originalResolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
-  Intl.DateTimeFormat.prototype.resolvedOptions = function() {
+  // resolvedOptions must agree with the constructor default. This patches the
+  // real prototype, so instances created before the wrapper are covered too.
+  const originalResolvedOptions = originalDateTimeFormat.prototype.resolvedOptions;
+  originalDateTimeFormat.prototype.resolvedOptions = function() {
     const options = originalResolvedOptions.call(this);
-    options.locale = FINGERPRINT.locale;
-    options.timeZone = FINGERPRINT.timezone;
+    options.locale = defaultLocale;
+    options.timeZone = timezone;
     return options;
   };
 
-  // Navigator.webdriver: real Chrome reports false when it is not automated.
-  Object.defineProperty(navigator, 'webdriver', {
-    get: () => false,
-    configurable: false
+  // Other Intl constructors also default to the browser UI locale.
+  ['NumberFormat', 'Collator', 'PluralRules', 'RelativeTimeFormat', 'ListFormat', 'DisplayNames', 'Segmenter'].forEach((name) => {
+    const Original = Intl[name];
+    if (typeof Original !== 'function') return;
+    const Patched = function(...args) {
+      let locales = args[0];
+      if (locales === undefined || locales === null) {
+        locales = defaultLocale;
+      } else if (Array.isArray(locales) && locales.length === 0) {
+        locales = defaultLocales.slice();
+      }
+      args[0] = locales;
+      return new Original(...args);
+    };
+    Patched.prototype = Original.prototype;
+    if (typeof Original.supportedLocalesOf === 'function') {
+      Patched.supportedLocalesOf = Original.supportedLocalesOf.bind(Original);
+    }
+    Object.defineProperty(Patched, 'name', { value: Original.name });
+    Intl[name] = Patched;
   });
+
+  // toLocale* methods use the UI locale when no locale is passed.
+  const patchLocaleMethod = (proto, name) => {
+    const original = proto && proto[name];
+    if (typeof original !== 'function') return;
+    proto[name] = function(...args) {
+      if (args[0] === undefined || args[0] === null) args[0] = defaultLocale;
+      return original.apply(this, args);
+    };
+  };
+  patchLocaleMethod(Number.prototype, 'toLocaleString');
+  patchLocaleMethod(BigInt.prototype, 'toLocaleString');
+  patchLocaleMethod(String.prototype, 'localeCompare');
+  patchLocaleMethod(Array.prototype, 'toLocaleString');
+
+  // Date formatting must use the spoofed timezone too. Date.toString() uses
+  // the real system zone natively, so a spoofed Intl + getTimezoneOffset
+  // without this produced "GMT-0800 (PST)" next to "America/Chicago".
+  const timezoneParts = (date, options) => {
+    const parts = {};
+    const formatter = new originalDateTimeFormat(
+      'en-US',
+      Object.assign({ timeZone: timezone }, options)
+    );
+    for (const part of formatter.formatToParts(date)) {
+      parts[part.type] = part.value;
+    }
+    return parts;
+  };
+
+  const timezoneOffsetMinutes = (date) => {
+    try {
+      const name = timezoneParts(date, { timeZoneName: 'longOffset' }).timeZoneName || 'GMT';
+      const match = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(name);
+      if (!match) return 0;
+      const sign = match[1] === '-' ? -1 : 1;
+      return sign * (parseInt(match[2], 10) * 60 + parseInt(match[3] || '0', 10));
+    } catch (e) {
+      return 0;
+    }
+  };
+
+  const pad2 = (value) => String(value).padStart(2, '0');
+  const dateFields = (date) => timezoneParts(date, {
+    weekday: 'short',
+    month: 'short',
+    day: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  });
+  const gmtString = (date) => {
+    const offset = timezoneOffsetMinutes(date);
+    const abs = Math.abs(offset);
+    return `GMT${offset < 0 ? '-' : '+'}${pad2(Math.floor(abs / 60))}${pad2(abs % 60)}`;
+  };
+  const zoneName = (date) => timezoneParts(date, { timeZoneName: 'long' }).timeZoneName || '';
+
+  Date.prototype.getTimezoneOffset = function() {
+    return -timezoneOffsetMinutes(this);
+  };
+  Date.prototype.toString = function() {
+    if (isNaN(this.getTime())) return 'Invalid Date';
+    const f = dateFields(this);
+    return `${f.weekday} ${f.month} ${f.day} ${f.year} ${f.hour}:${f.minute}:${f.second} ${gmtString(this)} (${zoneName(this)})`;
+  };
+  Date.prototype.toTimeString = function() {
+    if (isNaN(this.getTime())) return 'Invalid Date';
+    const f = dateFields(this);
+    return `${f.hour}:${f.minute}:${f.second} ${gmtString(this)} (${zoneName(this)})`;
+  };
+  Date.prototype.toDateString = function() {
+    if (isNaN(this.getTime())) return 'Invalid Date';
+    const f = dateFields(this);
+    return `${f.weekday} ${f.month} ${f.day} ${f.year}`;
+  };
+
+  const patchDateLocaleMethod = (name) => {
+    const original = Date.prototype[name];
+    if (typeof original !== 'function') return;
+    Date.prototype[name] = function(...args) {
+      if (args[0] === undefined || args[0] === null) args[0] = defaultLocale;
+      const options = args[1] && typeof args[1] === 'object'
+        ? Object.assign({}, args[1])
+        : {};
+      if (!options.timeZone) options.timeZone = timezone;
+      args[1] = options;
+      return original.apply(this, args);
+    };
+  };
+  patchDateLocaleMethod('toLocaleString');
+  patchDateLocaleMethod('toLocaleDateString');
+  patchDateLocaleMethod('toLocaleTimeString');
+
+  // Navigator.webdriver: real Chrome reports false when it is not automated.
+  // Defined on the prototype so `_.has(navigator, "webdriver")` stays false.
+  defineGetter(Navigator.prototype, 'webdriver', () => false);
 
   // Canvas spoofing - seed-based perturbation
   try {
@@ -194,35 +276,24 @@
     console.log('[IRIS] Canvas spoofing error:', e);
   }
 
-  // WebGL spoofing
+  // WebGL spoofing.
+  //
+  // CreepJS and others read the renderer from a WebGL2 context. Patching only
+  // WebGLRenderingContext left the real Windows GPU visible through WebGL2.
   try {
-    const getParameter = WebGLRenderingContext.prototype.getParameter;
-    const getParameterWrapper = function(param) {
-      if (param === 37445) { // UNMASKED_VENDOR_WEBGL
-        return FINGERPRINT.webgl.vendor;
-      }
-      if (param === 37446) { // UNMASKED_RENDERER_WEBGL
-        return FINGERPRINT.webgl.renderer;
-      }
-      return getParameter.call(this, param);
-    };
-    WebGLRenderingContext.prototype.getParameter = getParameterWrapper;
-
-    const originalGetExtension = WebGLRenderingContext.prototype.getExtension;
-    WebGLRenderingContext.prototype.getExtension = function(name) {
-      const allowed = ['WEBGL_debug_renderer_info', 'EXT_texture_filter_anisotropic'];
-      if (allowed.includes(name)) {
-        return originalGetExtension.call(this, name);
-      }
-      return null;
-    };
-
-    const originalGetSupportedExtensions = WebGLRenderingContext.prototype.getSupportedExtensions;
-    WebGLRenderingContext.prototype.getSupportedExtensions = function() {
-      const extensions = originalGetSupportedExtensions.call(this) || [];
-      const allowed = ['WEBGL_debug_renderer_info', 'EXT_texture_filter_anisotropic', 'OES_texture_float', 'OES_texture_float_linear'];
-      return extensions.filter(ext => allowed.includes(ext));
-    };
+    const contexts = [window.WebGLRenderingContext, window.WebGL2RenderingContext].filter(Boolean);
+    for (const Context of contexts) {
+      const getParameter = Context.prototype.getParameter;
+      Context.prototype.getParameter = function(param) {
+        if (param === 37445) { // UNMASKED_VENDOR_WEBGL
+          return FINGERPRINT.webgl.vendor;
+        }
+        if (param === 37446) { // UNMASKED_RENDERER_WEBGL
+          return FINGERPRINT.webgl.renderer;
+        }
+        return getParameter.call(this, param);
+      };
+    }
   } catch (e) {
     console.log('[IRIS] WebGL spoofing error:', e);
   }
@@ -417,30 +488,32 @@
     if (navigator.userAgentData && FINGERPRINT.platform) {
       const platform = FINGERPRINT.platform;
       const isMac = platform === 'MacIntel';
-      const isLinux = platform.indexOf('Linux') === 0;
-      const platformName = isMac ? 'macOS' : isLinux ? 'Linux' : 'Windows';
-      const platformVersion = isMac ? '14.0.0' : isLinux ? '6.5.0' : '10.0.0';
+      const isAndroid = platform === 'Linux armv8l';
+      const isLinux = !isMac && !isAndroid && platform.indexOf('Linux') === 0;
+      const platformName = isMac ? 'macOS' : isAndroid ? 'Android' : isLinux ? 'Linux' : 'Windows';
+      const platformVersion = isMac ? '14.0.0' : isAndroid ? '14.0.0' : isLinux ? '6.5.0' : '10.0.0';
       const uaVersion = (FINGERPRINT.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '131';
+      const fullVersion = FINGERPRINT.engineVersion || `${uaVersion}.0.0.0`;
       const brands = [
         { brand: 'Chromium', version: uaVersion },
-        { brand: 'Google Chrome', version: uaVersion },
-        { brand: 'Not_A Brand', version: '24' }
+        { brand: 'Not.A/Brand', version: '24' },
+        { brand: 'Google Chrome', version: uaVersion }
       ];
       const uaData = {
         brands,
-        mobile: false,
+        mobile: isAndroid,
         platform: platformName,
         getHighEntropyValues: async (hints) => {
           const values = {
-            architecture: isMac ? 'arm' : 'x86',
+            architecture: isMac || isAndroid ? 'arm' : 'x86',
             bitness: '64',
             brands,
-            fullVersionList: brands.map((b) => ({ brand: b.brand, version: `${uaVersion}.0.0.0` })),
-            mobile: false,
+            fullVersionList: brands.map((b) => ({ brand: b.brand, version: fullVersion })),
+            mobile: isAndroid,
             model: '',
             platform: platformName,
             platformVersion,
-            uaFullVersion: `${uaVersion}.0.0.0`
+            uaFullVersion: fullVersion
           };
           const result = {};
           for (const hint of hints || []) {
@@ -448,12 +521,9 @@
           }
           return result;
         },
-        toJSON: () => ({ brands, mobile: false, platform: platformName })
+        toJSON: () => ({ brands, mobile: isAndroid, platform: platformName })
       };
-      Object.defineProperty(navigator, 'userAgentData', {
-        get: () => uaData,
-        configurable: false
-      });
+      defineGetter(Navigator.prototype, 'userAgentData', () => uaData);
     }
   } catch (e) {
     console.log('[IRIS] Client Hints spoofing error:', e);

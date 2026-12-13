@@ -4,7 +4,9 @@ import http from "http";
 import { app } from "electron";
 import path from "path";
 import fs from "fs";
-import { FingerprintInjector } from "../fingerprint";
+import { FingerprintGenerator, FingerprintInjector } from "../fingerprint";
+import type { UserAgentOverride } from "../fingerprint";
+import type { Fingerprint } from "@shared/fingerprint";
 import { ProxyService, startProxyRelay, ProxyRelay } from "../proxy";
 import { CookieService } from "../cookies";
 import { cookiesRepository, extensionsRepository, profilesRepository } from "../db/repositories";
@@ -38,12 +40,14 @@ export class ProcessManager extends EventEmitter {
   private portPool: Set<number> = new Set();
   private basePort = 9222;
   private fingerprintInjector: FingerprintInjector;
+  private fingerprintGenerator: FingerprintGenerator;
   private proxyService: ProxyService;
   private cookieService: CookieService;
 
   constructor() {
     super();
     this.fingerprintInjector = new FingerprintInjector();
+    this.fingerprintGenerator = new FingerprintGenerator();
     this.proxyService = new ProxyService();
     this.cookieService = new CookieService();
   }
@@ -146,51 +150,88 @@ export class ProcessManager extends EventEmitter {
     return tabs.slice(0, 30);
   }
 
-  /** Reopen the tabs that were saved when the profile was last closed. */
-  private async restoreTabs(port: number, urls: string[]): Promise<void> {
+  /**
+   * Reopen the tabs that were saved when the profile was last closed.
+   *
+   * Tabs are created blank first and navigated only after `beforeNavigate`
+   * runs. Creating them with their real URL meant the first request left
+   * before the fingerprint override was attached, so restored tabs sent the
+   * native platform in Client Hints while the UA claimed another OS.
+   */
+  private async restoreTabs(
+    port: number,
+    urls: string[],
+    beforeNavigate?: () => Promise<void>
+  ): Promise<void> {
     const tabs = Array.from(new Set(urls)).slice(0, 30);
     if (tabs.length === 0) return;
 
     const targets = await this.getJson(port, "/json/list");
-    const page =
+    const blank =
       targets.find((target: any) => target.type === "page" && target.url === "about:blank") ||
       targets.find((target: any) => target.type === "page");
 
-    if (page) {
-      const CDP = require("chrome-remote-interface");
-      const client = await CDP({ target: page.webSocketDebuggerUrl });
-      try {
-        await client.Page.enable();
-        await client.Page.navigate({ url: tabs[0] });
-      } finally {
-        await client.close();
-      }
+    const opened: Array<{ url: string; target: any }> = [];
+    if (blank) opened.push({ url: tabs[0], target: blank });
+
+    for (const url of tabs.slice(1)) {
+      const target = await this.createBlankTab(port);
+      if (target) opened.push({ url, target });
     }
 
-    // Chrome 111+ only accepts PUT for /json/new.
-    for (const url of tabs.slice(1)) {
-      await new Promise<void>((resolve) => {
-        const request = http.request(
-          {
-            host: "127.0.0.1",
-            port,
-            path: `/json/new?${encodeURIComponent(url)}`,
-            method: "PUT",
-            timeout: 3000
-          },
-          (response) => {
-            response.resume();
-            response.on("end", () => resolve());
-          }
-        );
-        request.on("error", () => resolve());
-        request.on("timeout", () => {
-          request.destroy();
-          resolve();
-        });
-        request.end();
-      });
+    if (beforeNavigate) {
+      await beforeNavigate();
     }
+
+    const CDP = require("chrome-remote-interface");
+    for (const entry of opened) {
+      try {
+        const client = await CDP({ target: entry.target.webSocketDebuggerUrl });
+        try {
+          await client.Page.enable();
+          await client.Page.navigate({ url: entry.url });
+        } finally {
+          await client.close();
+        }
+      } catch (error) {
+        console.warn(
+          `[IRIS] Could not restore tab ${entry.url}:`,
+          (error as Error).message
+        );
+      }
+    }
+  }
+
+  /** Create an about:blank tab. Chrome 111+ only accepts PUT for /json/new. */
+  private createBlankTab(port: number): Promise<any | undefined> {
+    return new Promise((resolve) => {
+      const request = http.request(
+        {
+          host: "127.0.0.1",
+          port,
+          path: "/json/new?about:blank",
+          method: "PUT",
+          timeout: 3000
+        },
+        (response) => {
+          let body = "";
+          response.on("data", (chunk) => (body += chunk));
+          response.on("end", () => {
+            try {
+              resolve(JSON.parse(body));
+            } catch {
+              resolve(undefined);
+            }
+          });
+        }
+      );
+      request.on("error", () => resolve(undefined));
+      request.on("timeout", () => {
+        request.destroy();
+        resolve(undefined);
+      });
+      request.end();
+    });
   }
 
   private killOrphanedBrowsers(userDataDir: string): void {
@@ -257,7 +298,8 @@ export class ProcessManager extends EventEmitter {
     startUrl?: string,
     injectionScript?: string,
     proxy?: Proxy,
-    iconPath?: string
+    iconPath?: string,
+    fingerprint?: Fingerprint
   ): Promise<RunningInstance> {
     if (this.instances.has(profileId)) {
       throw new Error(`Profile ${profileId} is already running`);
@@ -275,6 +317,13 @@ export class ProcessManager extends EventEmitter {
     // navigate. Starting at the real URL raced all of that setup.
     const requestedUrl = startUrl && startUrl !== "about:blank" && startUrl !== "chrome://newtab/"
       ? startUrl
+      : undefined;
+
+    // Read the engine version before launch so the command-line UA, the
+    // injected values and Client Hints all name the version actually running.
+    const engineVersion = fingerprint ? this.getBinaryVersion(binaryPath) : undefined;
+    const alignedFingerprint = fingerprint
+      ? this.fingerprintGenerator.normalize(fingerprint, engineVersion)
       : undefined;
 
     const args = [
@@ -315,6 +364,30 @@ export class ProcessManager extends EventEmitter {
       args.push("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
     }
 
+    // Language flags make the very first HTTP request agree with the spoofed
+    // navigator values. The UA flag covers the first request too; CDP then
+    // aligns Client Hints once the engine version is known.
+    if (alignedFingerprint) {
+      const language = (alignedFingerprint.language || "").trim();
+      const acceptLanguage = alignedFingerprint.languages?.length
+        ? alignedFingerprint.languages.join(",")
+        : language;
+      if (language) args.push(`--lang=${language}`);
+      if (acceptLanguage) args.push(`--accept-lang=${acceptLanguage}`);
+      if (alignedFingerprint.userAgent) {
+        args.push(`--user-agent=${alignedFingerprint.userAgent}`);
+      }
+
+      // Keep the window inside the spoofed screen. A real 1032px-tall window
+      // on a screen that claims 900px is an easy consistency check.
+      const availWidth = alignedFingerprint.screen?.availWidth || 1920;
+      const availHeight = alignedFingerprint.screen?.availHeight || 1040;
+      const windowWidth = Math.max(1024, Math.min(availWidth, 1600));
+      const windowHeight = Math.max(700, Math.min(availHeight - 40, 900));
+      args.push(`--window-size=${windowWidth},${windowHeight}`);
+      args.push("--window-position=0,0");
+    }
+
     args.push("about:blank");
 
     const childProcess = spawn(binaryPath, args, {
@@ -349,6 +422,23 @@ export class ProcessManager extends EventEmitter {
         console.warn(`[IRIS] CDP endpoint for ${profileId} not ready after 10s; continuing`);
       }
 
+      // Align the stored fingerprint with the actual engine version before
+      // injecting. Profiles can be months old; a UA that claims Chrome 131
+      // while the engine is 158 is a direct inconsistency signal.
+      let activeScript = injectionScript;
+      let userAgentOverride: UserAgentOverride | undefined;
+      if (alignedFingerprint) {
+        const runtimeVersion = (await this.getEngineVersion(port)) || engineVersion;
+        const aligned = runtimeVersion
+          ? this.fingerprintGenerator.normalize(alignedFingerprint, runtimeVersion)
+          : alignedFingerprint;
+        activeScript = this.fingerprintGenerator.generateInjectionScript(aligned);
+        userAgentOverride = this.fingerprintGenerator.buildUserAgentOverride(
+          aligned,
+          runtimeVersion || engineVersion
+        );
+      }
+
       const profile = profilesRepository.getById(profileId);
       let targetUrl = requestedUrl;
       if (!targetUrl && profile) {
@@ -366,9 +456,9 @@ export class ProcessManager extends EventEmitter {
 
       try {
         // Inject fingerprint first
-        if (injectionScript) {
+        if (activeScript) {
           try {
-            await this.fingerprintInjector.inject("127.0.0.1", port, injectionScript);
+            await this.fingerprintInjector.inject("127.0.0.1", port, activeScript, userAgentOverride);
           } catch (error) {
             console.error(`[IRIS] Fingerprint injection failed for ${profileId}:`, error);
           }
@@ -452,7 +542,17 @@ export class ProcessManager extends EventEmitter {
         // the profile's start URL; a fresh profile has no saved tabs yet.
         const savedTabs = this.readSavedTabs(profileId);
         if (savedTabs.length > 0) {
-          await this.restoreTabs(port, savedTabs);
+          await this.restoreTabs(port, savedTabs, async () => {
+            if (!activeScript) return;
+            try {
+              await this.fingerprintInjector.inject("127.0.0.1", port, activeScript, userAgentOverride);
+            } catch (error) {
+              console.warn(
+                `[IRIS] Fingerprint injection before tab restore failed for ${profileId}:`,
+                (error as Error).message
+              );
+            }
+          });
           console.log(`[IRIS] Restored ${savedTabs.length} tab(s) for ${profileId}`);
         } else if (targetUrl) {
           await this.navigateViaCdp(port, targetUrl);
@@ -461,9 +561,9 @@ export class ProcessManager extends EventEmitter {
 
         // Restored and newly opened tabs were not present during the first
         // injection pass. Sweep them now so they get the same fingerprint.
-        if (injectionScript) {
+        if (activeScript) {
           try {
-            await this.fingerprintInjector.inject("127.0.0.1", port, injectionScript);
+            await this.fingerprintInjector.inject("127.0.0.1", port, activeScript, userAgentOverride);
           } catch (error) {
             console.warn(`[IRIS] Fingerprint sweep after restore failed for ${profileId}:`, (error as Error).message);
           }
@@ -548,6 +648,33 @@ export class ProcessManager extends EventEmitter {
 
       attempt();
     });
+  }
+
+  /** Engine version reported by the binary itself, before launch. */
+  private getBinaryVersion(binaryPath: string): string | undefined {
+    try {
+      const output = execSync(`"${binaryPath}" --version`, {
+        encoding: "utf8",
+        timeout: 5000,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"]
+      });
+      const match = /(\d+\.\d+\.\d+\.\d+)/.exec(output);
+      return match ? match[1] : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Engine version from Chrome's own /json/version endpoint. */
+  private async getEngineVersion(port: number): Promise<string | undefined> {
+    try {
+      const info = await this.getJson(port, "/json/version");
+      const match = /Chrome\/([\d.]+)/.exec(info?.Browser || "");
+      return match ? match[1] : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private getJson(port: number, requestPath: string): Promise<any> {

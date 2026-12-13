@@ -1,4 +1,5 @@
 export { FingerprintGenerator } from "./generator";
+export type { UserAgentOverride } from "./generator";
 export { FingerprintInjector } from "./injector";
 export { fingerprintPresets } from "./presets";
 export { ConsistencyEngine, ConsistencyIssue } from "./consistency";

@@ -3,6 +3,25 @@ import path from "path";
 import type { Fingerprint, FingerprintPreset, FingerprintMode } from "@shared/fingerprint";
 import { fingerprintPresets } from "./presets";
 
+/** Shape accepted by CDP Network.setUserAgentOverride. */
+export interface UserAgentOverride {
+  userAgent: string;
+  acceptLanguage: string;
+  platform: string;
+  userAgentMetadata: {
+    brands: Array<{ brand: string; version: string }>;
+    fullVersionList: Array<{ brand: string; version: string }>;
+    fullVersion?: string;
+    platform: string;
+    platformVersion: string;
+    architecture: string;
+    model: string;
+    mobile: boolean;
+    bitness: string;
+    wow64: boolean;
+  };
+}
+
 export class FingerprintGenerator {
   private templatePath: string;
 
@@ -116,6 +135,93 @@ export class FingerprintGenerator {
     }
 
     return `${base} (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Safari/537.36`;
+  }
+
+  /**
+   * Make a fingerprint internally consistent before it reaches the browser.
+   *
+   * Stored profiles can carry mismatched language/locale values, an empty
+   * languages array, or a Chrome version that no longer matches the engine.
+   * Those disagreements are visible to analyzers, so normalize them here.
+   */
+  normalize(fingerprint: Fingerprint, engineVersion?: string): Fingerprint {
+    const next = JSON.parse(JSON.stringify(fingerprint)) as Fingerprint;
+
+    let language = (next.language || "").trim();
+    let languages = Array.isArray(next.languages)
+      ? next.languages.map((value) => (value || "").trim()).filter(Boolean)
+      : [];
+
+    if (!language && languages.length > 0) language = languages[0];
+    if (!language) language = (next.locale || "en-US").trim() || "en-US";
+    if (languages.length === 0) {
+      languages = [language, language.split("-")[0]].filter(Boolean);
+    }
+    if (!languages.includes(language)) {
+      languages = [language, ...languages];
+    }
+    // A language list with duplicates (e.g. ["en-US", "en-US"]) is itself a
+    // signal; keep the first occurrence of each tag.
+    languages = languages.filter((tag, index) => languages.indexOf(tag) === index);
+
+    next.language = language;
+    next.languages = languages;
+    next.locale = language;
+
+    if (engineVersion) {
+      const major = engineVersion.split(".")[0];
+      if (major) {
+        next.engineVersion = engineVersion;
+        next.userAgent = next.userAgent.replace(/Chrome\/[\d.]+/g, `Chrome/${major}.0.0.0`);
+        next.appVersion = next.appVersion.replace(/Chrome\/[\d.]+/g, `Chrome/${major}.0.0.0`);
+      }
+    }
+
+    return next;
+  }
+
+  /**
+   * Build the CDP user-agent override that keeps HTTP headers, Client Hints
+   * and the JS navigator values describing the same machine.
+   */
+  buildUserAgentOverride(fingerprint: Fingerprint, engineVersion?: string): UserAgentOverride {
+    const platform = fingerprint.platform || "Win32";
+    const isMac = platform === "MacIntel";
+    const isAndroid = platform === "Linux armv8l";
+    const isLinux = !isMac && !isAndroid && platform.startsWith("Linux");
+
+    const platformName = isMac ? "macOS" : isAndroid ? "Android" : isLinux ? "Linux" : "Windows";
+    const platformVersion = isMac ? "14.0.0" : isAndroid ? "14.0.0" : isLinux ? "6.5.0" : "10.0.0";
+    const architecture = isMac || isAndroid ? "arm" : "x86";
+    const mobile = isAndroid;
+
+    const uaVersion = (fingerprint.userAgent.match(/Chrome\/(\d+)/) || [])[1] || "131";
+    const fullVersion = engineVersion || `${uaVersion}.0.0.0`;
+
+    const brands = [
+      { brand: "Chromium", version: uaVersion },
+      { brand: "Not.A/Brand", version: "24" },
+      { brand: "Google Chrome", version: uaVersion }
+    ];
+    const fullVersionList = brands.map((brand) => ({ brand: brand.brand, version: fullVersion }));
+
+    return {
+      userAgent: fingerprint.userAgent,
+      acceptLanguage: fingerprint.languages.join(","),
+      platform: platformName,
+      userAgentMetadata: {
+        brands,
+        fullVersionList,
+        fullVersion,
+        platform: platformName,
+        platformVersion,
+        architecture,
+        model: "",
+        mobile,
+        bitness: "64",
+        wow64: false
+      }
+    };
   }
 
   generateInjectionScript(fingerprint: Fingerprint): string {

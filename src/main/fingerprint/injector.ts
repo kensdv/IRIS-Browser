@@ -1,4 +1,5 @@
 import CDP from "chrome-remote-interface";
+import type { UserAgentOverride } from "./generator";
 
 interface PageTarget {
   id: string;
@@ -9,6 +10,7 @@ interface PageTarget {
 
 interface PortState {
   script: string;
+  override?: UserAgentOverride;
   clients: Map<string, any>;
   timer: ReturnType<typeof setInterval> | null;
   sweeping: boolean;
@@ -27,13 +29,34 @@ export class FingerprintInjector {
    */
   private ports: Map<number, PortState> = new Map();
 
-  async inject(host: string, port: number, script: string): Promise<number> {
+  async inject(
+    host: string,
+    port: number,
+    script: string,
+    override?: UserAgentOverride
+  ): Promise<number> {
     let state = this.ports.get(port);
     if (!state) {
       state = { script, clients: new Map(), timer: null, sweeping: false };
       this.ports.set(port, state);
     }
     state.script = script;
+
+    if (override) {
+      const changed = JSON.stringify(state.override) !== JSON.stringify(override);
+      state.override = override;
+      // Re-apply to tabs that were attached before the aligned fingerprint
+      // (with the engine version) was known.
+      if (changed) {
+        for (const client of state.clients.values()) {
+          try {
+            await client.Network.setUserAgentOverride(override);
+          } catch {
+            // Some targets (chrome:// pages) reject the override.
+          }
+        }
+      }
+    }
 
     // Chrome exposes its CDP endpoint before the start page exists, so retry
     // briefly until at least one page target can be instrumented.
@@ -90,6 +113,15 @@ export class FingerprintInjector {
         try {
           client = await CDP({ host, port, target: target.id });
           await client.Page.enable();
+          // Headers, Client Hints and navigator.* all come from this single
+          // override, so they cannot disagree with the injected values.
+          if (state.override) {
+            try {
+              await client.Network.setUserAgentOverride(state.override);
+            } catch {
+              // Some targets (chrome:// pages) reject the override.
+            }
+          }
           await client.Page.addScriptToEvaluateOnNewDocument({ source: state.script });
           // Apply to the document that is already loaded as well, so restored
           // tabs are correct without requiring a reload.

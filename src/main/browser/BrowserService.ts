@@ -71,7 +71,8 @@ export class BrowserService extends EventEmitter {
       startUrl,
       injectionScript,
       proxy,
-      iconPath
+      iconPath,
+      fingerprint
     );
   }
 

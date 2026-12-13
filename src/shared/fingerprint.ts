@@ -1,5 +1,7 @@
 export interface Fingerprint {
   fingerprintVersion: number;
+  /** Actual engine version the profile was launched with, when known. */
+  engineVersion?: string;
   userAgent: string;
   platform: string;
   appVersion: string;
