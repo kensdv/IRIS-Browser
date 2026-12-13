@@ -12,7 +12,8 @@ export class CookieService {
     port: number,
     cookies: Cookie[],
     batchSize: number = 50,
-    fallbackUrl?: string
+    fallbackUrl?: string,
+    skipExisting: boolean = false
   ): Promise<CookieApplyResult> {
     let success = 0;
     let failed = 0;
@@ -22,23 +23,47 @@ export class CookieService {
       const client = await CDP({ port });
       await client.Network.enable();
 
+      // Chrome rotates session tokens (Google's __Secure-1PSIDTS, for
+      // example) and writes the new values into its own cookie store. On a
+      // normal launch the stored snapshot is older than the browser's jar;
+      // re-applying it logs the session out. Only fill in cookies the
+      // browser does not already have, unless an import explicitly asked for
+      // a full re-apply.
+      let existing: Set<string> | null = null;
+      if (skipExisting) {
+        const all = await client.Network.getAllCookies();
+        existing = new Set(
+          (all.cookies || []).map((c) => `${c.domain}|${c.name}|${c.path}`)
+        );
+      }
+
       for (let i = 0; i < cookies.length; i += batchSize) {
         const batch = cookies.slice(i, i + batchSize);
 
         const promises = batch.map(async (cookie) => {
           try {
+            if (existing && existing.has(`${cookie.domain}|${cookie.name}|${cookie.path}`)) {
+              return true;
+            }
             // Chrome requires SameSite=None cookies to be Secure. An imported
             // cookie that is not secure would otherwise be rejected silently.
             const sameSite = cookie.same_site === "none" && cookie.secure !== 1
               ? "Lax"
               : this.normalizeSameSite(cookie.same_site);
             const hasDomain = Boolean(cookie.domain && cookie.domain.trim());
+            // `__Secure-*` and `__Host-*` cookies are only accepted when the
+            // setter is a secure origin. Setting them with no URL made Chrome
+            // treat about:blank as the origin and reject them ("Sanitizing
+            // cookie failed"), which silently dropped Gmail's auth cookies.
+            const domainCookie = hasDomain && cookie.domain.trim().startsWith(".");
+            const host = hasDomain ? cookie.domain.trim().replace(/^\./, "") : "";
+            const url = hasDomain
+              ? `https://${host}${cookie.path || "/"}`
+              : fallbackUrl;
             await client.Network.setCookie({
-              ...(hasDomain
-                ? { domain: cookie.domain }
-                : fallbackUrl
-                  ? { url: fallbackUrl }
-                  : {}),
+              ...(url ? { url } : {}),
+              // Host-only cookies must omit `domain`; `__Host-*` requires it.
+              ...(domainCookie ? { domain: cookie.domain } : {}),
               name: cookie.name,
               value: cookie.value || "",
               path: cookie.path || "/",

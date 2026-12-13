@@ -1539,7 +1539,10 @@ export class ApiServer {
         throw new HttpError(400, `cookies[${index}].expires must be a number`);
       }
       if (parsed > 0) {
-        expires = parsed;
+        // API clients send expiry in seconds (browser extension format) while
+        // the database and CDP use milliseconds. Storing seconds made every
+        // API-imported cookie expire in 1970.
+        expires = parsed < 1_000_000_000_000 ? Math.round(parsed * 1000) : Math.round(parsed);
       }
     }
 

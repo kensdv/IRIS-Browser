@@ -274,6 +274,16 @@ export const profilesRepository = {
     stmt.run(status, Date.now(), id);
   },
 
+  /**
+   * Startup no longer relaunches browsers, so any profile still marked
+   * "running" from a crash or a forced quit is stale. Show it stopped and let
+   * the user press Start.
+   */
+  resetRunningStatuses: (): void => {
+    const db = getDatabase();
+    db.prepare("UPDATE profiles SET status = 'stopped' WHERE status = 'running'").run();
+  },
+
   addTag: (profileId: string, tagId: string): void => {
     const db = getDatabase();
     db.prepare("INSERT OR IGNORE INTO profile_tags (profile_id, tag_id) VALUES (?, ?)").run(profileId, tagId);

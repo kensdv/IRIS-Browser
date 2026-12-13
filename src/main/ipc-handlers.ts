@@ -1,5 +1,6 @@
 import { ipcMain, BrowserWindow, dialog, app } from "electron";
 import fs from "fs";
+import path from "path";
 import * as repositories from "./db/repositories";
 import { BrowserService } from "./browser";
 import { FingerprintGenerator, ConsistencyEngine, FingerprintVerifier } from "./fingerprint";
@@ -147,6 +148,9 @@ function toCdpSameSite(value: unknown): "Strict" | "Lax" | "None" {
 }
 
 export function runStartupTasks(): void {
+  // Nothing is auto-launched on startup; clear statuses left by a crash so
+  // every profile shows its Start button.
+  repositories.profilesRepository.resetRunningStatuses();
   const purged = repositories.profilesRepository.autoPurgeOld(72);
   if (purged > 0) {
     console.log(`[IRIS] Auto-purged ${purged} profiles older than 72 hours from trash`);
@@ -337,11 +341,27 @@ export function registerIpcHandlers(): void {
   });
   ipcMain.handle("cookies:import", async (_, profileId: string, cookies: any[], policy: "skip" | "overwrite" | "keep_both") => {
     const result = repositories.cookiesRepository.batchUpsert(profileId, cookies, policy);
+    // Force the next launch to apply this import over Chrome's jar once;
+    // later launches keep Chrome's rotated tokens.
+    try {
+      const dir = path.join(app.getPath("userData"), "profiles", profileId);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "cookies-pending"), String(Date.now()), "utf8");
+    } catch {
+      // The import itself succeeded; a missing marker only skips the forced apply.
+    }
     repositories.logRepository.add(profileId, "cookies_imported", `Imported ${result.added} cookies`);
     return result;
   });
   ipcMain.handle("cookies:delete", async (_, id: string) => repositories.cookiesRepository.deleteById(id));
-  ipcMain.handle("cookies:clear", async (_, profileId: string) => repositories.cookiesRepository.clearProfile(profileId));
+  ipcMain.handle("cookies:clear", async (_, profileId: string) => {
+    repositories.cookiesRepository.clearProfile(profileId);
+    try {
+      fs.rmSync(path.join(app.getPath("userData"), "profiles", profileId, "cookies-pending"), { force: true });
+    } catch {
+      // Best effort.
+    }
+  });
   ipcMain.handle("cookies:exportNetscape", async (_, profileId: string) => {
     const cookies = repositories.cookiesRepository.list(profileId);
     return getCookieParser().exportToNetscape(cookies);

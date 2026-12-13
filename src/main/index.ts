@@ -2,11 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import path from "path";
 import fs from "fs";
 import { setUserDataPath } from "./db";
-import { settingsRepository, profilesRepository, proxiesRepository } from "./db/repositories";
-import {
-  getRememberedProfiles,
-  forgetRunningProfile
-} from "./sessionState";
+import { settingsRepository } from "./db/repositories";
 import {
   registerIpcHandlers,
   runStartupTasks,
@@ -27,54 +23,12 @@ let smokeFinished = false;
 let isQuitting = false;
 let quitDelayDone = false;
 
-function parseStoredFingerprint(profile: { fingerprint_json?: string }): any {
-  if (!profile.fingerprint_json) return undefined;
-  try {
-    return JSON.parse(profile.fingerprint_json);
-  } catch {
-    return undefined;
-  }
-}
-
 /**
- * Relaunch the profiles that were open when IRIS last closed. Deleted or
- * trashed profiles are dropped from the saved session instead of reopening.
+ * Startup deliberately does not relaunch anything. Profiles stay stopped
+ * until the user presses Start; that launch reads last-tabs.json and resumes
+ * the profile's tabs. Auto-spawning on startup surprised users who opened
+ * IRIS just to manage profiles.
  */
-async function restoreLastSession(): Promise<void> {
-  if (IS_SMOKE_TEST) return;
-  const remembered = getRememberedProfiles();
-  if (remembered.length === 0) return;
-
-  // Give the window and database a moment to settle before spawning Chrome.
-  await new Promise((resolve) => setTimeout(resolve, 1200));
-
-  for (const profileId of remembered) {
-    try {
-      const profile = profilesRepository.getById(profileId);
-      if (!profile || profile.deleted_at || (profile as any).archived) {
-        forgetRunningProfile(profileId);
-        continue;
-      }
-      if (getBrowserService().getInstance(profileId)) continue;
-
-      const proxy = profile.proxy_id
-        ? proxiesRepository.getById(profile.proxy_id)
-        : undefined;
-      await getBrowserService().launch(
-        profileId,
-        profile.fingerprint_mode || "preset",
-        profile.fingerprint_preset_id || undefined,
-        parseStoredFingerprint(profile),
-        profile.start_url || undefined,
-        proxy
-      );
-      writeLog("info", `[IRIS] Restored profile ${profileId}`);
-    } catch (error) {
-      writeLog("warn", `[IRIS] Could not restore profile ${profileId}:`, error);
-      forgetRunningProfile(profileId);
-    }
-  }
-}
 
 function formatArg(arg: unknown): string {
   if (arg instanceof Error) {
@@ -286,10 +240,6 @@ function createWindow(): BrowserWindow {
   }
 
   win.loadFile(path.join(__dirname, "../renderer/index.html"));
-
-  win.webContents.once("did-finish-load", () => {
-    void restoreLastSession();
-  });
 
   if (IS_DEV) {
     win.webContents.openDevTools({ mode: "detach" });

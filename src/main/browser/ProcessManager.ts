@@ -118,6 +118,16 @@ export class ProcessManager extends EventEmitter {
   }
 
   /**
+   * Marker written by a cookie import. Its presence means the stored cookies
+   * must overwrite the browser's jar once on the next launch; without it, a
+   * launch only fills in missing cookies so Chrome's rotated session tokens
+   * survive.
+   */
+  private cookiesPendingFile(profileId: string): string {
+    return path.join(app.getPath("userData"), "profiles", profileId, "cookies-pending");
+  }
+
+  /**
    * Chrome holds a singleton lock on its user-data-dir. If a previous IRIS
    * session left Chrome running (or crashed), a fresh launch is forwarded to
    * that hidden instance and exits immediately, so IRIS thinks the launch
@@ -497,12 +507,21 @@ export class ProcessManager extends EventEmitter {
         try {
           const cookies = cookiesRepository.list(profileId);
           if (cookies.length > 0) {
+            const pending = this.cookiesPendingFile(profileId);
             const result = await this.cookieService.applyCookiesViaCDP(
               port,
               cookies,
               50,
-              targetUrl
+              targetUrl,
+              !fs.existsSync(pending)
             );
+            if (fs.existsSync(pending)) {
+              try {
+                fs.rmSync(pending, { force: true });
+              } catch {
+                // Best effort; a stale marker only forces one extra apply.
+              }
+            }
             console.log(
               `[IRIS] Applied ${result.success} cookies for ${profileId}, ${result.failed} failed`
             );
