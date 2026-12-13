@@ -310,6 +310,9 @@ export class ProcessManager extends EventEmitter {
     if (chromeProxy) {
       const proxyFlag = this.proxyService.getProxyFlag(chromeProxy);
       args.push(`--proxy-server=${proxyFlag}`);
+      // Keep WebRTC on the proxy path; without this Chrome can send STUN
+      // straight from the real interface and expose the local public IP.
+      args.push("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
     }
 
     args.push("about:blank");
@@ -454,6 +457,16 @@ export class ProcessManager extends EventEmitter {
         } else if (targetUrl) {
           await this.navigateViaCdp(port, targetUrl);
           console.log(`[IRIS] Navigated ${profileId} to ${targetUrl}`);
+        }
+
+        // Restored and newly opened tabs were not present during the first
+        // injection pass. Sweep them now so they get the same fingerprint.
+        if (injectionScript) {
+          try {
+            await this.fingerprintInjector.inject("127.0.0.1", port, injectionScript);
+          } catch (error) {
+            console.warn(`[IRIS] Fingerprint sweep after restore failed for ${profileId}:`, (error as Error).message);
+          }
         }
       } catch (error) {
         console.error(`[IRIS] Error during launch setup for ${profileId}:`, error);

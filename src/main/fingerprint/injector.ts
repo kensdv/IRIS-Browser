@@ -7,138 +7,136 @@ interface PageTarget {
   webSocketDebuggerUrl?: string;
 }
 
+interface PortState {
+  script: string;
+  clients: Map<string, any>;
+  timer: ReturnType<typeof setInterval> | null;
+  sweeping: boolean;
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class FingerprintInjector {
   /**
-   * Live CDP clients, keyed by debugging port and target id.
+   * Live CDP clients and a watcher, keyed by debugging port.
    *
-   * Page.addScriptToEvaluateOnNewDocument registrations belong to the CDP
-   * session. If the session is closed right after registering, Chromium drops
-   * the script and later navigations/reloads see the native values again. The
-   * clients therefore stay open for the lifetime of the launched browser.
+   * Page.addScriptToEvaluateOnNewDocument belongs to a CDP session, so the
+   * clients stay open for the lifetime of the launched browser. A periodic
+   * sweep attaches to tabs created later (restored tabs and user-opened tabs),
+   * otherwise those tabs run with the real fingerprint and leak WebRTC.
    */
-  private clients: Map<number, Map<string, any>> = new Map();
+  private ports: Map<number, PortState> = new Map();
 
-  /**
-   * Inject the fingerprint script into every page target of the browser.
-   *
-   * Chrome exposes its CDP endpoint before the requested start page has been
-   * created, and it usually exposes more than one page target (about:blank plus
-   * the start URL). Connecting once, or connecting without an explicit target,
-   * misses the tab the user actually sees. We therefore keep watching for new
-   * page targets for a short settle window and register the script on each one,
-   * then evaluate it in the current document so it applies without a reload.
-   */
   async inject(host: string, port: number, script: string): Promise<number> {
+    let state = this.ports.get(port);
+    if (!state) {
+      state = { script, clients: new Map(), timer: null, sweeping: false };
+      this.ports.set(port, state);
+    }
+    state.script = script;
+
+    // Chrome exposes its CDP endpoint before the start page exists, so retry
+    // briefly until at least one page target can be instrumented.
+    const startedAt = Date.now();
+    let injected = await this.sweep(host, port, state);
+    while (injected === 0 && Date.now() - startedAt < 10000) {
+      await sleep(300);
+      injected = await this.sweep(host, port, state);
+    }
+
+    if (!state.timer) {
+      state.timer = setInterval(() => {
+        void this.sweep(host, port, state!);
+      }, 750);
+      // Do not keep the Electron main process alive just for this timer.
+      state.timer.unref?.();
+    }
+
+    if (injected === 0) {
+      throw new Error("Fingerprint injection failed on every page target");
+    }
+
+    return injected;
+  }
+
+  private async sweep(host: string, port: number, state: PortState): Promise<number> {
+    if (state.sweeping) return state.clients.size;
+    state.sweeping = true;
+
     try {
-      const portClients = this.clients.get(port) || new Map<string, any>();
-      this.clients.set(port, portClients);
+      let targets: PageTarget[] = [];
+      try {
+        targets = (await CDP.List({ host, port })) as PageTarget[];
+      } catch {
+        return state.clients.size;
+      }
 
-      const startedAt = Date.now();
-      const maxWaitMs = 10000;
-      const settleMs = 2500;
-      let firstInjectionAt = 0;
-      let lastSeenCount = 0;
-      let injected = 0;
+      const pages = targets.filter((target) => target.type === "page" && target.webSocketDebuggerUrl);
+      const liveIds = new Set(pages.map((page) => page.id));
 
-      while (Date.now() - startedAt < maxWaitMs) {
-        let targets: PageTarget[] = [];
+      for (const [targetId, client] of state.clients) {
+        if (liveIds.has(targetId)) continue;
+        state.clients.delete(targetId);
         try {
-          targets = (await CDP.List({ host, port })) as PageTarget[];
+          await client.close();
         } catch {
-          targets = [];
+          // Ignore close errors.
         }
+      }
 
-        const pages = targets.filter((target) => target.type === "page" && target.webSocketDebuggerUrl);
-        lastSeenCount = pages.length;
-
-        // Close sessions for page targets that no longer exist.
-        const liveIds = new Set(pages.map((page) => page.id));
-        for (const [targetId, client] of portClients) {
-          if (liveIds.has(targetId)) continue;
-          portClients.delete(targetId);
+      for (const target of pages) {
+        if (state.clients.has(target.id)) continue;
+        let client;
+        try {
+          client = await CDP({ host, port, target: target.id });
+          await client.Page.enable();
+          await client.Page.addScriptToEvaluateOnNewDocument({ source: state.script });
+          // Apply to the document that is already loaded as well, so restored
+          // tabs are correct without requiring a reload.
           try {
-            await client.close();
+            await client.Runtime.evaluate({ expression: state.script, awaitPromise: false });
           } catch {
-            // ignore close errors
+            // Some targets (chrome:// pages) reject Runtime.evaluate.
           }
-        }
-
-        for (const target of pages) {
-          if (portClients.has(target.id)) continue;
-          let client;
-          try {
-            client = await CDP({ host, port, target: target.id });
-            await client.Page.enable();
-            await client.Page.addScriptToEvaluateOnNewDocument({ source: script });
-            // Apply to the already-loaded document as well, so values are correct
-            // even if the page is not reloaded after launch. The script guards
-            // against double application.
+          state.clients.set(target.id, client);
+        } catch (error) {
+          console.warn(
+            `[IRIS] Fingerprint injection failed for ${target.id}:`,
+            (error as Error).message
+          );
+          if (client) {
             try {
-              await client.Runtime.evaluate({ expression: script, awaitPromise: false });
-            } catch (error) {
-              console.warn(
-                `[IRIS] Immediate fingerprint apply failed for ${target.id}:`,
-                (error as Error).message
-              );
-            }
-            portClients.set(target.id, client);
-            injected++;
-            if (!firstInjectionAt) firstInjectionAt = Date.now();
-          } catch (error) {
-            console.error(
-              `[IRIS] Failed to inject fingerprint into target ${target.id}:`,
-              (error as Error).message
-            );
-            if (client) {
-              try {
-                await client.close();
-              } catch {
-                // ignore close errors
-              }
+              await client.close();
+            } catch {
+              // Ignore close errors.
             }
           }
         }
-
-        // Once something is injected, keep watching briefly for late targets
-        // (the requested start page often appears after about:blank).
-        if (firstInjectionAt && Date.now() - firstInjectionAt >= settleMs) {
-          break;
-        }
-
-        await sleep(300);
       }
 
-      if (injected === 0) {
-        throw new Error(`Fingerprint injection failed on every page target (last target count: ${lastSeenCount})`);
-      }
-
-      console.log(`[IRIS] Fingerprint injected on ${host}:${port} (${injected} target${injected === 1 ? "" : "s"})`);
-      return injected;
-    } catch (error) {
-      console.error(`[IRIS] Failed to inject fingerprint:`, error);
-      throw error;
+      return state.clients.size;
+    } finally {
+      state.sweeping = false;
     }
   }
 
-  /** Close all live CDP sessions for a browser (call when it stops). */
+  /** Close all live CDP sessions and watchers for a browser. */
   async release(port: number): Promise<void> {
-    const portClients = this.clients.get(port);
-    if (!portClients) return;
-    this.clients.delete(port);
-    for (const client of portClients.values()) {
+    const state = this.ports.get(port);
+    if (!state) return;
+    this.ports.delete(port);
+    if (state.timer) clearInterval(state.timer);
+    for (const client of state.clients.values()) {
       try {
         await client.close();
       } catch {
-        // ignore close errors
+        // Ignore close errors.
       }
     }
   }
 
   async releaseAll(): Promise<void> {
-    const ports = Array.from(this.clients.keys());
-    for (const port of ports) {
+    for (const port of Array.from(this.ports.keys())) {
       await this.release(port);
     }
   }

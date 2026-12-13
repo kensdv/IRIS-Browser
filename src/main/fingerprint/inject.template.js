@@ -370,31 +370,93 @@
       window.webkitRTCPeerConnection = undefined;
       window.mozRTCPeerConnection = undefined;
     } else if (webrtcMode === 'proxy') {
-      const originalRTCPeerConnection = window.RTCPeerConnection || window.webkitRTCPeerConnection;
-      if (originalRTCPeerConnection) {
-        const WrappedRTCPeerConnection = function(...args) {
-          const pc = new originalRTCPeerConnection(...args);
-          
-          pc.addEventListener('icecandidate', (event) => {
-            if (event.candidate && event.candidate.candidate) {
-              const candidate = event.candidate.candidate.toLowerCase();
-              // Filter host candidates to prevent IP leak
-              if (candidate.includes('host') || candidate.includes('127.0.0.1') || candidate.includes('local')) {
-                event.stopPropagation();
-              }
-            }
-          });
-
-          return pc;
+      const OriginalRTCPeerConnection = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+      if (OriginalRTCPeerConnection) {
+        // Strip every ICE candidate from an SDP. Filtering only "host"
+        // candidates still leaks the real public IP through STUN (srflx).
+        const stripCandidates = (description) => {
+          if (!description || !description.sdp) return description;
+          const sdp = description.sdp
+            .split(/\r?\n/)
+            .filter((line) => !line.startsWith('a=candidate:'))
+            .join('\r\n');
+          try {
+            return new RTCSessionDescription({ type: description.type, sdp });
+          } catch {
+            return { type: description.type, sdp };
+          }
         };
-        window.RTCPeerConnection = WrappedRTCPeerConnection;
+
+        class IRISRTCPeerConnection extends OriginalRTCPeerConnection {
+          constructor(...args) {
+            super(...args);
+            // Added before the page can subscribe, so stopImmediatePropagation
+            // hides every candidate from the page's own handlers.
+            this.addEventListener('icecandidate', (event) => {
+              if (event.candidate) event.stopImmediatePropagation();
+            });
+          }
+          get localDescription() { return stripCandidates(super.localDescription); }
+          get currentLocalDescription() { return stripCandidates(super.currentLocalDescription); }
+          get pendingLocalDescription() { return stripCandidates(super.pendingLocalDescription); }
+        }
+
+        window.RTCPeerConnection = IRISRTCPeerConnection;
         if (window.webkitRTCPeerConnection) {
-          window.webkitRTCPeerConnection = WrappedRTCPeerConnection;
+          window.webkitRTCPeerConnection = IRISRTCPeerConnection;
         }
       }
     }
   } catch (e) {
     console.log('[IRIS] WebRTC spoofing error:', e);
+  }
+
+  // Client Hints must agree with the spoofed UA/platform, otherwise sites see
+  // "Windows" in the UA and "Linux" in navigator.userAgentData.platform.
+  try {
+    if (navigator.userAgentData && FINGERPRINT.platform) {
+      const platform = FINGERPRINT.platform;
+      const isMac = platform === 'MacIntel';
+      const isLinux = platform.indexOf('Linux') === 0;
+      const platformName = isMac ? 'macOS' : isLinux ? 'Linux' : 'Windows';
+      const platformVersion = isMac ? '14.0.0' : isLinux ? '6.5.0' : '10.0.0';
+      const uaVersion = (FINGERPRINT.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '131';
+      const brands = [
+        { brand: 'Chromium', version: uaVersion },
+        { brand: 'Google Chrome', version: uaVersion },
+        { brand: 'Not_A Brand', version: '24' }
+      ];
+      const uaData = {
+        brands,
+        mobile: false,
+        platform: platformName,
+        getHighEntropyValues: async (hints) => {
+          const values = {
+            architecture: isMac ? 'arm' : 'x86',
+            bitness: '64',
+            brands,
+            fullVersionList: brands.map((b) => ({ brand: b.brand, version: `${uaVersion}.0.0.0` })),
+            mobile: false,
+            model: '',
+            platform: platformName,
+            platformVersion,
+            uaFullVersion: `${uaVersion}.0.0.0`
+          };
+          const result = {};
+          for (const hint of hints || []) {
+            if (hint in values) result[hint] = values[hint];
+          }
+          return result;
+        },
+        toJSON: () => ({ brands, mobile: false, platform: platformName })
+      };
+      Object.defineProperty(navigator, 'userAgentData', {
+        get: () => uaData,
+        configurable: false
+      });
+    }
+  } catch (e) {
+    console.log('[IRIS] Client Hints spoofing error:', e);
   }
 
   console.log('[IRIS] Fingerprint v2 injected');
