@@ -245,22 +245,36 @@
       return imageData;
     };
 
+    // Corrupting the base64 string itself returned invalid image data and
+    // could break challenge widgets. Add the same pixel noise to a copy and
+    // serialize that instead, so the output is a valid image.
     const originalToDataURL = HTMLCanvasElement.prototype.toDataURL;
     HTMLCanvasElement.prototype.toDataURL = function(...args) {
-      const originalResult = originalToDataURL.apply(this, args);
-      const seed = FINGERPRINT.canvasNoiseSeed;
-      const rng = new SeededRandom(seed);
-      if (originalResult.length > 100) {
-        const arr = originalResult.split('');
-        for (let i = 0; i < Math.min(10, arr.length); i++) {
-          const idx = rng.nextInt(50, originalResult.length - 10);
-          if (arr[idx] >= 'A' && arr[idx] <= 'Z') {
-            arr[idx] = String.fromCharCode(((arr[idx].charCodeAt(0) - 65 + rng.nextInt(0, 25)) % 26) + 65);
-          }
+      try {
+        const width = this.width;
+        const height = this.height;
+        if (!width || !height || width * height > 4000000) {
+          return originalToDataURL.apply(this, args);
         }
-        return arr.join('');
+        const copy = document.createElement('canvas');
+        copy.width = width;
+        copy.height = height;
+        const context = copy.getContext('2d');
+        if (!context) return originalToDataURL.apply(this, args);
+        context.drawImage(this, 0, 0);
+        const imageData = originalGetImageData.call(context, 0, 0, width, height);
+        const rng = new SeededRandom(FINGERPRINT.canvasNoiseSeed);
+        for (let i = 0; i < imageData.data.length; i += 4) {
+          const noise = rng.nextInt(-1, 1);
+          imageData.data[i] = Math.min(255, Math.max(0, imageData.data[i] + noise));
+          imageData.data[i + 1] = Math.min(255, Math.max(0, imageData.data[i + 1] + noise));
+          imageData.data[i + 2] = Math.min(255, Math.max(0, imageData.data[i + 2] + noise));
+        }
+        context.putImageData(imageData, 0, 0);
+        return originalToDataURL.apply(copy, args);
+      } catch (e) {
+        return originalToDataURL.apply(this, args);
       }
-      return originalResult;
     };
 
     const originalToBlob = HTMLCanvasElement.prototype.toBlob;
@@ -352,36 +366,9 @@
     console.log('[IRIS] Fonts spoofing error:', e);
   }
 
-  // ClientRects jitter
-  try {
-    const originalGetBoundingClientRect = Element.prototype.getBoundingClientRect;
-    Element.prototype.getBoundingClientRect = function(...args) {
-      const rect = originalGetBoundingClientRect.apply(this, args);
-      const seed = FINGERPRINT.canvasNoiseSeed;
-      const rng = new SeededRandom(seed);
-      rect.left = rect.left + (rng.next() - 0.5) * 0.5;
-      rect.top = rect.top + (rng.next() - 0.5) * 0.5;
-      rect.width = rect.width + (rng.next() - 0.5) * 0.5;
-      rect.height = rect.height + (rng.next() - 0.5) * 0.5;
-      return rect;
-    };
-
-    const originalGetClientRects = Element.prototype.getClientRects;
-    Element.prototype.getClientRects = function(...args) {
-      const rects = originalGetClientRects.apply(this, args);
-      const seed = FINGERPRINT.canvasNoiseSeed;
-      const rng = new SeededRandom(seed);
-      for (const rect of rects) {
-        rect.left = rect.left + (rng.next() - 0.5) * 0.5;
-        rect.top = rect.top + (rng.next() - 0.5) * 0.5;
-        rect.width = rect.width + (rng.next() - 0.5) * 0.5;
-        rect.height = rect.height + (rng.next() - 0.5) * 0.5;
-      }
-      return rects;
-    };
-  } catch (e) {
-    console.log('[IRIS] ClientRects spoofing error:', e);
-  }
+  // ClientRects are intentionally left native. Jittering them fakes button
+  // geometry, which can move click targets and break challenge widgets such
+  // as Cloudflare Turnstile without adding a meaningful fingerprint signal.
 
   // Media devices spoofing
   try {

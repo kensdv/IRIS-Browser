@@ -68,9 +68,11 @@ export class FingerprintInjector {
     }
 
     if (!state.timer) {
+      // Challenge iframes are short-lived and start immediately. Sweep often
+      // enough to attach before Turnstile initializes.
       state.timer = setInterval(() => {
         void this.sweep(host, port, state!);
-      }, 750);
+      }, 250);
       // Do not keep the Electron main process alive just for this timer.
       state.timer.unref?.();
     }
@@ -94,7 +96,15 @@ export class FingerprintInjector {
         return state.clients.size;
       }
 
-      const pages = targets.filter((target) => target.type === "page" && target.webSocketDebuggerUrl);
+      // Cross-origin iframes (OOPIFs) are separate targets. Cloudflare
+      // Turnstile runs in one; if it is not instrumented, the page reports a
+      // Mac/Chicago fingerprint while the challenge iframe reports the real
+      // Windows/timezone values, and verification fails.
+      const pages = targets.filter(
+        (target) =>
+          (target.type === "page" || target.type === "iframe") &&
+          target.webSocketDebuggerUrl
+      );
       const liveIds = new Set(pages.map((page) => page.id));
 
       for (const [targetId, client] of state.clients) {
