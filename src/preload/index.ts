@@ -88,7 +88,8 @@ const api: IpcApi = {
   },
   bundles: {
     export: (profileId, options) => ipcRenderer.invoke("bundles:export", profileId, options),
-    import: () => ipcRenderer.invoke("bundles:import")
+    exportMany: (profileIds, options) => ipcRenderer.invoke("bundles:exportMany", profileIds, options),
+    import: (bundlePath?: string) => ipcRenderer.invoke("bundles:import", bundlePath)
   },
   irisport: {
     import: (passphrase?: string) => ipcRenderer.invoke("irisport:import", passphrase),

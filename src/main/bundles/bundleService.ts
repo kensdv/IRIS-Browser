@@ -15,6 +15,14 @@ export interface BundleManifest {
     name: string;
     note?: string;
     startUrl?: string;
+    startUrls?: string[];
+    bookmarks?: unknown;
+    storage?: unknown;
+    icon?: string;
+    extensions?: unknown;
+    flags?: string;
+    sourceBrowser?: string;
+    sourceOs?: string;
   };
   fingerprint?: Fingerprint;
   proxy?: {
@@ -27,6 +35,24 @@ export interface BundleManifest {
   };
   cookieCount: number;
   hasCredentials: boolean;
+}
+
+/** A group archive keeps one self-contained folder per profile. */
+export interface GroupManifest {
+  formatVersion: number;
+  kind: "iris-group";
+  name: string;
+  exportedAt: number;
+  appVersion: string;
+  profiles: { folder: string; name: string }[];
+}
+
+export interface GroupProfileResult {
+  manifest: BundleManifest;
+  cookies: Cookie[];
+  meta: BundleMeta;
+  valid: boolean;
+  errors: string[];
 }
 
 export interface BundleMeta {
@@ -48,18 +74,29 @@ export interface BundleImportResult {
   meta: BundleMeta;
   valid: boolean;
   errors: string[];
+  group?: {
+    name: string;
+    profiles: GroupProfileResult[];
+  };
+}
+
+export interface BundleProfileSource {
+  profile: Profile;
+  fingerprint: Fingerprint | null;
+  proxy: Proxy | null;
+  cookies: Cookie[];
 }
 
 export class BundleService {
   private static CURRENT_FORMAT_VERSION = 1;
 
-  async exportProfile(
+  private buildProfileFiles(
     profile: Profile,
     fingerprint: Fingerprint | null,
     proxy: Proxy | null,
     cookies: Cookie[],
     options: BundleExportOptions
-  ): Promise<Buffer> {
+  ): { manifest: BundleManifest; manifestJson: string; cookiesJson: string; metaJson: string } {
     const manifest: BundleManifest = {
       formatVersion: BundleService.CURRENT_FORMAT_VERSION,
       exportedAt: Date.now(),
@@ -67,7 +104,15 @@ export class BundleService {
       profile: {
         name: profile.name,
         note: profile.note,
-        startUrl: profile.start_url
+        startUrl: profile.start_url,
+        startUrls: this.parseJsonArray(profile.start_urls_json),
+        bookmarks: this.parseJsonValue(profile.bookmarks_json),
+        storage: this.parseJsonValue(profile.storage_json),
+        icon: profile.icon,
+        extensions: this.parseJsonValue(profile.extensions_json),
+        flags: profile.flags,
+        sourceBrowser: profile.source_browser,
+        sourceOs: profile.source_os
       },
       fingerprint: fingerprint || undefined,
       proxy: proxy ? {
@@ -84,27 +129,93 @@ export class BundleService {
       hasCredentials: options.includeProxyCredentials && !!proxy?.password
     };
 
-    const zip = new AdmZip();
-
     const manifestJson = JSON.stringify(manifest, null, 2);
-    zip.addFile("manifest.json", Buffer.from(manifestJson, "utf-8"));
-
-    let cookiesJson = "";
-    if (options.includeCookies && cookies.length > 0) {
-      cookiesJson = JSON.stringify(cookies, null, 2);
-      zip.addFile("cookies.json", Buffer.from(cookiesJson, "utf-8"));
-    }
-
+    const cookiesJson = options.includeCookies && cookies.length > 0
+      ? JSON.stringify(cookies, null, 2)
+      : "";
     const meta: BundleMeta = {
       checksums: {
         manifest: this.sha256(manifestJson),
         cookies: options.includeCookies ? this.sha256(cookiesJson) : ""
       }
     };
-    const metaJson = JSON.stringify(meta, null, 2);
-    zip.addFile("meta.json", Buffer.from(metaJson, "utf-8"));
 
+    return { manifest, manifestJson, cookiesJson, metaJson: JSON.stringify(meta, null, 2) };
+  }
+
+  async exportProfile(
+    profile: Profile,
+    fingerprint: Fingerprint | null,
+    proxy: Proxy | null,
+    cookies: Cookie[],
+    options: BundleExportOptions
+  ): Promise<Buffer> {
+    const files = this.buildProfileFiles(profile, fingerprint, proxy, cookies, options);
+    const zip = new AdmZip();
+    zip.addFile("manifest.json", Buffer.from(files.manifestJson, "utf-8"));
+    if (files.cookiesJson) {
+      zip.addFile("cookies.json", Buffer.from(files.cookiesJson, "utf-8"));
+    }
+    zip.addFile("meta.json", Buffer.from(files.metaJson, "utf-8"));
     return zip.toBuffer();
+  }
+
+  /**
+   * Export several profiles as one group: a group.json plus a folder per
+   * profile holding that profile's own manifest and data.
+   */
+  async exportGroup(
+    entries: BundleProfileSource[],
+    options: BundleExportOptions,
+    name: string
+  ): Promise<Buffer> {
+    const zip = new AdmZip();
+    const group: GroupManifest = {
+      formatVersion: 2,
+      kind: "iris-group",
+      name,
+      exportedAt: Date.now(),
+      appVersion: app.getVersion(),
+      profiles: []
+    };
+
+    for (const entry of entries) {
+      const folder = `profiles/${this.safeFolderName(entry.profile.name)}-${entry.profile.id.slice(0, 8)}`;
+      const files = this.buildProfileFiles(
+        entry.profile,
+        entry.fingerprint,
+        entry.proxy,
+        entry.cookies,
+        options
+      );
+      zip.addFile(`${folder}/manifest.json`, Buffer.from(files.manifestJson, "utf-8"));
+      if (files.cookiesJson) {
+        zip.addFile(`${folder}/cookies.json`, Buffer.from(files.cookiesJson, "utf-8"));
+      }
+      zip.addFile(`${folder}/meta.json`, Buffer.from(files.metaJson, "utf-8"));
+      group.profiles.push({ folder, name: entry.profile.name });
+    }
+
+    zip.addFile("group.json", Buffer.from(JSON.stringify(group, null, 2), "utf-8"));
+    return zip.toBuffer();
+  }
+
+  private parseJsonValue(value?: string | null): unknown {
+    if (!value) return undefined;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }
+
+  private parseJsonArray(value?: string | null): string[] | undefined {
+    const parsed = this.parseJsonValue(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : undefined;
+  }
+
+  private safeFolderName(name: string): string {
+    return name.replace(/[^a-z0-9._-]+/gi, "_").replace(/^_+|_+$/g, "").slice(0, 48) || "profile";
   }
 
   async importBundle(bundlePath: string, passphrase?: string): Promise<BundleImportResult> {
@@ -118,68 +229,112 @@ export class BundleService {
 
     try {
       const zip = new AdmZip(bundlePath);
+      const groupEntry = zip.getEntry("group.json");
 
-      const manifestEntry = zip.getEntry("manifest.json");
-      if (!manifestEntry) {
-        result.errors.push("Missing manifest.json");
-        result.valid = false;
+      if (groupEntry) {
+        const group: GroupManifest = JSON.parse(groupEntry.getData().toString("utf-8"));
+        if (group.kind !== "iris-group" || !Array.isArray(group.profiles)) {
+          result.errors.push("Invalid group manifest");
+          result.valid = false;
+          return result;
+        }
+
+        const profiles = group.profiles.map((item) =>
+          this.readProfile(zip, `${item.folder.replace(/\/+$/, "")}/`, passphrase)
+        );
+        result.group = { name: group.name, profiles };
+        result.valid = profiles.every((profile) => profile.valid);
+        result.errors = profiles.flatMap((profile) => profile.errors);
+        if (profiles.length > 0) {
+          result.manifest = profiles[0].manifest;
+          result.cookies = profiles[0].cookies;
+          result.meta = profiles[0].meta;
+        }
         return result;
       }
 
-      const metaEntry = zip.getEntry("meta.json");
-      if (!metaEntry) {
-        result.errors.push("Missing meta.json");
-        result.valid = false;
-        return result;
-      }
-
-      const manifestJson = manifestEntry.getData().toString("utf-8");
-      const manifest: BundleManifest = JSON.parse(manifestJson);
-
-      if (manifest.formatVersion !== BundleService.CURRENT_FORMAT_VERSION) {
-        result.errors.push(`Unsupported format version: ${manifest.formatVersion}`);
-        result.valid = false;
-      }
-
-      result.manifest = manifest;
-
-      const metaJson = metaEntry.getData().toString("utf-8");
-      const meta: BundleMeta = JSON.parse(metaJson);
-      result.meta = meta;
-
-      if (this.sha256(manifestJson) !== meta.checksums.manifest) {
-        result.errors.push("Manifest checksum mismatch - bundle may be corrupted");
-        result.valid = false;
-      }
-
-      const cookiesEntry = zip.getEntry("cookies.json");
-      if (cookiesEntry) {
-        const cookiesJson = cookiesEntry.getData().toString("utf-8");
-        if (this.sha256(cookiesJson) !== meta.checksums.cookies) {
-          result.errors.push("Cookies checksum mismatch");
-          result.valid = false;
-        }
-        result.cookies = JSON.parse(cookiesJson);
-      }
-
-      if (manifest.proxy?.passwordEncrypted) {
-        if (!passphrase) {
-          result.errors.push("Bundle contains encrypted proxy credentials but no passphrase provided");
-          result.valid = false;
-        } else {
-          try {
-            (manifest.proxy as any).password = this.decryptPassword(manifest.proxy.passwordEncrypted, passphrase);
-            delete manifest.proxy.passwordEncrypted;
-          } catch (error) {
-            result.errors.push("Failed to decrypt proxy credentials - wrong passphrase");
-            result.valid = false;
-          }
-        }
-      }
-
+      const single = this.readProfile(zip, "", passphrase);
+      result.manifest = single.manifest;
+      result.cookies = single.cookies;
+      result.meta = single.meta;
+      result.valid = single.valid;
+      result.errors = single.errors;
     } catch (error) {
       result.errors.push(`Failed to parse bundle: ${(error as Error).message}`);
       result.valid = false;
+    }
+
+    return result;
+  }
+
+  private readProfile(zip: AdmZip, prefix: string, passphrase?: string): GroupProfileResult {
+    const result: GroupProfileResult = {
+      manifest: null as any,
+      cookies: [],
+      meta: null as any,
+      valid: true,
+      errors: []
+    };
+
+    const findEntry = (name: string) => {
+      const direct = zip.getEntry(prefix + name);
+      if (direct) return direct;
+      const wanted = (prefix + name).replace(/\\/g, "/").toLowerCase();
+      return zip.getEntries().find((entry) => entry.entryName.replace(/\\/g, "/").toLowerCase() === wanted);
+    };
+
+    const manifestEntry = findEntry("manifest.json");
+    if (!manifestEntry) {
+      result.errors.push(`Missing ${prefix}manifest.json`);
+      result.valid = false;
+      return result;
+    }
+
+    const metaEntry = findEntry("meta.json");
+    if (!metaEntry) {
+      result.errors.push(`Missing ${prefix}meta.json`);
+      result.valid = false;
+      return result;
+    }
+
+    const manifestJson = manifestEntry.getData().toString("utf-8");
+    const manifest: BundleManifest = JSON.parse(manifestJson);
+    if (manifest.formatVersion !== BundleService.CURRENT_FORMAT_VERSION) {
+      result.errors.push(`Unsupported format version: ${manifest.formatVersion}`);
+      result.valid = false;
+    }
+    result.manifest = manifest;
+
+    const meta: BundleMeta = JSON.parse(metaEntry.getData().toString("utf-8"));
+    result.meta = meta;
+    if (this.sha256(manifestJson) !== meta.checksums.manifest) {
+      result.errors.push("Manifest checksum mismatch - bundle may be corrupted");
+      result.valid = false;
+    }
+
+    const cookiesEntry = findEntry("cookies.json");
+    if (cookiesEntry) {
+      const cookiesJson = cookiesEntry.getData().toString("utf-8");
+      if (this.sha256(cookiesJson) !== meta.checksums.cookies) {
+        result.errors.push("Cookies checksum mismatch");
+        result.valid = false;
+      }
+      result.cookies = JSON.parse(cookiesJson);
+    }
+
+    if (manifest.proxy?.passwordEncrypted) {
+      if (!passphrase) {
+        result.errors.push("Bundle contains encrypted proxy credentials but no passphrase provided");
+        result.valid = false;
+      } else {
+        try {
+          (manifest.proxy as any).password = this.decryptPassword(manifest.proxy.passwordEncrypted, passphrase);
+          delete manifest.proxy.passwordEncrypted;
+        } catch {
+          result.errors.push("Failed to decrypt proxy credentials - wrong passphrase");
+          result.valid = false;
+        }
+      }
     }
 
     return result;

@@ -85,6 +85,53 @@ function getCookieRobot(): CookieRobot {
   return _cookieRobot;
 }
 
+function uniqueFolderName(base: string): string {
+  const used = new Set(repositories.foldersRepository.list().map((folder) => folder.name.toLowerCase()));
+  const name = base.trim() || "Imported group";
+  let candidate = name;
+  let suffix = 2;
+  while (used.has(candidate.toLowerCase())) {
+    candidate = `${name} (${suffix++})`;
+  }
+  return candidate;
+}
+
+/** Build a profile from a bundle manifest, keeping every exported field. */
+function profileFieldsFromManifest(manifest: any, folderId?: string | null) {
+  const data = manifest?.profile || {};
+  return {
+    name: data.name || "Imported profile",
+    note: data.note,
+    start_url: data.startUrl,
+    folder_id: folderId || undefined,
+    fingerprint_mode: (manifest?.fingerprint ? "manual" : "preset") as "manual" | "preset",
+    fingerprint_json: manifest?.fingerprint ? JSON.stringify(manifest.fingerprint) : undefined,
+    start_urls_json: data.startUrls ? JSON.stringify(data.startUrls) : undefined,
+    bookmarks_json: data.bookmarks ? JSON.stringify(data.bookmarks) : undefined,
+    storage_json: data.storage ? JSON.stringify(data.storage) : undefined,
+    extensions_json: data.extensions ? JSON.stringify(data.extensions) : undefined,
+    icon: data.icon,
+    flags: data.flags,
+    source_browser: data.sourceBrowser,
+    source_os: data.sourceOs,
+    imported_at: Date.now()
+  };
+}
+
+function applyManifestProxy(profileId: string, manifest: any): void {
+  const proxy = manifest?.proxy;
+  if (!proxy) return;
+  const created = repositories.proxiesRepository.create({
+    label: proxy.label || `${proxy.host}:${proxy.port}`,
+    type: proxy.type,
+    host: proxy.host,
+    port: proxy.port,
+    username: proxy.username,
+    password: proxy.password
+  });
+  repositories.profilesRepository.update(profileId, { proxy_id: created.id });
+}
+
 function normalizeSameSite(value: unknown): "strict" | "lax" | "none" {
   const normalized = String(value ?? "").toLowerCase();
   if (normalized === "strict") return "strict";
@@ -339,7 +386,7 @@ export function registerIpcHandlers(): void {
     if (!profile) throw new Error("Profile not found");
 
     const fingerprint = profile.fingerprint_json ? JSON.parse(profile.fingerprint_json) as any : null;
-    const proxy = profile.proxy_id ? repositories.proxiesRepository.getById(profileId) ?? null : null;
+    const proxy = profile.proxy_id ? repositories.proxiesRepository.getById(profile.proxy_id) ?? null : null;
     const cookies = options.includeCookies ? repositories.cookiesRepository.list(profileId) : [];
 
     const bundleBuffer = await getBundleService().exportProfile(profile, fingerprint, proxy, cookies, options);
@@ -361,22 +408,92 @@ export function registerIpcHandlers(): void {
     return { canceled: false, filePath };
   });
 
-  ipcMain.handle("bundles:import", async () => {
-    const { canceled, filePaths } = await dialog.showOpenDialog({
-      filters: [
-        { name: "IRIS Bundle", extensions: ["iris", "zip"] },
-        { name: "All Files", extensions: ["*"] }
-      ],
-      properties: ["openFile"]
-    });
+  /**
+   * Export several profiles as one group archive. Every profile gets its own
+   * folder inside the archive, with its own manifest and data.
+   */
+  ipcMain.handle("bundles:exportMany", async (_, profileIds: string[], options: { includeCookies: boolean; includeProxyCredentials: boolean; passphrase?: string }) => {
+    const entries = [];
+    for (const id of profileIds) {
+      const profile = repositories.profilesRepository.getById(id);
+      if (!profile || profile.deleted_at) continue;
+      entries.push({
+        profile,
+        fingerprint: profile.fingerprint_json ? JSON.parse(profile.fingerprint_json) as any : null,
+        proxy: profile.proxy_id ? repositories.proxiesRepository.getById(profile.proxy_id) ?? null : null,
+        cookies: options.includeCookies ? repositories.cookiesRepository.list(id) : []
+      });
+    }
+    if (entries.length === 0) throw new Error("No profiles selected");
 
-    if (canceled || !filePaths || filePaths.length === 0) {
-      return { canceled: true, filePath: null, result: null };
+    const groupName = entries.length === 1
+      ? entries[0].profile.name
+      : `${entries.length} profiles`;
+    const bundleBuffer = await getBundleService().exportGroup(entries, options, groupName);
+    const baseName = entries.length === 1
+      ? entries[0].profile.name.replace(/[^a-z0-9]/gi, "_")
+      : `IRIS_group_${entries.length}_profiles`;
+
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      defaultPath: `${baseName}.iris`,
+      filters: [
+        { name: "IRIS Group", extensions: ["iris"] },
+        { name: "ZIP Archive", extensions: ["zip"] }
+      ]
+    });
+    if (canceled || !filePath) return { canceled: true, filePath: null, profileCount: entries.length };
+
+    fs.writeFileSync(filePath, bundleBuffer);
+    repositories.logRepository.add(null, "profiles_exported", `Exported ${entries.length} profile(s) to ${filePath}`);
+    return { canceled: false, filePath, profileCount: entries.length };
+  });
+
+  ipcMain.handle("bundles:import", async (_, bundlePathArg?: string) => {
+    let bundlePath = bundlePathArg;
+    if (!bundlePath) {
+      const { canceled, filePaths } = await dialog.showOpenDialog({
+        filters: [
+          { name: "IRIS Bundle", extensions: ["iris", "zip"] },
+          { name: "All Files", extensions: ["*"] }
+        ],
+        properties: ["openFile"]
+      });
+      if (canceled || !filePaths || filePaths.length === 0) {
+        return { canceled: true, filePath: null, result: null };
+      }
+      bundlePath = filePaths[0];
+    }
+    const result = await getBundleService().importBundle(bundlePath);
+
+    // A group archive becomes a folder with one separate profile per entry.
+    if (result.group) {
+      const folder = repositories.foldersRepository.create({
+        name: uniqueFolderName(result.group.name)
+      });
+      const profileIds: string[] = [];
+      for (const entry of result.group.profiles) {
+        const profile = repositories.profilesRepository.create(
+          profileFieldsFromManifest(entry.manifest, folder.id)
+        );
+        if (entry.cookies.length > 0) {
+          repositories.cookiesRepository.batchUpsert(profile.id, entry.cookies as any, "overwrite");
+        }
+        applyManifestProxy(profile.id, entry.manifest);
+        profileIds.push(profile.id);
+      }
+      repositories.logRepository.add(
+        null,
+        "profiles_imported",
+        `Imported group ${folder.name} with ${profileIds.length} profile(s)`
+      );
+      return {
+        canceled: false,
+        filePath: bundlePath,
+        result,
+        group: { folderId: folder.id, folderName: folder.name, profileIds }
+      };
     }
 
-    const bundlePath = filePaths[0];
-    const result = await getBundleService().importBundle(bundlePath);
-    
     return { canceled: false, filePath: bundlePath, result };
   });
 

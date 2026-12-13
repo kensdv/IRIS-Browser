@@ -169,7 +169,16 @@ export interface BrowserDataIPC {
 
 export interface BundlesIPC {
   export: (profileId: string, options: BundleExportOptions) => Promise<{ canceled: boolean; filePath: string | null }>;
-  import: () => Promise<{ canceled: boolean; filePath: string | null; result: BundleImportResult | null }>;
+  exportMany: (
+    profileIds: string[],
+    options: BundleExportOptions
+  ) => Promise<{ canceled: boolean; filePath: string | null; profileCount: number }>;
+  import: (bundlePath?: string) => Promise<{
+    canceled: boolean;
+    filePath: string | null;
+    result: BundleImportResult | null;
+    group?: { folderId: string; folderName: string; profileIds: string[] };
+  }>;
 }
 
 export interface IrisportIPC {

@@ -71,7 +71,19 @@ export class ProxyService {
         };
       }
 
-      if (proxy.type === "socks4" || proxy.type === "socks5" || proxy.type === "ssh") {
+      if (proxy.type === "socks5" || proxy.type === "ssh") {
+        // A TCP connect proves nothing for SOCKS5: the proxy can be up and
+        // still reject bad credentials. Perform the handshake and CONNECT.
+        const result = await this.testSocks5(proxy, "example.com", 443);
+        return {
+          proxyId: proxy.id,
+          success: result.ok,
+          error: result.ok ? undefined : result.error,
+          responseTime: Date.now() - startTime
+        };
+      }
+
+      if (proxy.type === "socks4") {
         const reachable = await this.testTcp(proxy.host, proxy.port, 6000);
         return {
           proxyId: proxy.id,
@@ -135,6 +147,98 @@ export class ProxyService {
     }
   }
 
+  /**
+   * Full SOCKS5 handshake including username/password auth and a CONNECT.
+   * This is what tells a working proxy from a reachable-but-rejecting one.
+   */
+  private testSocks5(
+    proxy: Proxy,
+    targetHost: string,
+    targetPort: number
+  ): Promise<{ ok: boolean; error?: string }> {
+    const net = require("net");
+    return new Promise((resolve) => {
+      const socket = net.connect({ host: proxy.host, port: proxy.port });
+      let buffer = Buffer.alloc(0);
+      let phase: "method" | "auth" | "connect" = "method";
+      let settled = false;
+
+      const done = (ok: boolean, error?: string) => {
+        if (settled) return;
+        settled = true;
+        socket.destroy();
+        resolve({ ok, error });
+      };
+
+      const sendConnect = () => {
+        const name = Buffer.from(targetHost, "utf8");
+        socket.write(
+          Buffer.concat([
+            Buffer.from([5, 1, 0, 3, name.length]),
+            name,
+            Buffer.from([(targetPort >> 8) & 0xff, targetPort & 0xff])
+          ])
+        );
+        phase = "connect";
+      };
+
+      socket.setTimeout(8000, () => done(false, `SOCKS5 timeout during ${phase}`));
+      socket.once("error", (error: Error) => done(false, error.message));
+      socket.once("connect", () => {
+        const methods = proxy.username ? [0x00, 0x02] : [0x00];
+        socket.write(Buffer.from([5, methods.length, ...methods]));
+      });
+      socket.on("data", (chunk: Buffer) => {
+        buffer = Buffer.concat([buffer, chunk]);
+
+        if (phase === "method") {
+          if (buffer.length < 2) return;
+          const method = buffer[1];
+          buffer = buffer.subarray(2);
+          if (method === 0x02 && proxy.username) {
+            const user = Buffer.from(proxy.username, "utf8");
+            const pass = Buffer.from(proxy.password || "", "utf8");
+            socket.write(
+              Buffer.concat([
+                Buffer.from([1, user.length]),
+                user,
+                Buffer.from([pass.length]),
+                pass
+              ])
+            );
+            phase = "auth";
+            return;
+          }
+          if (method === 0x00) {
+            sendConnect();
+            return;
+          }
+          done(false, "SOCKS5 proxy rejected the offered authentication methods");
+          return;
+        }
+
+        if (phase === "auth") {
+          if (buffer.length < 2) return;
+          const status = buffer[1];
+          buffer = buffer.subarray(2);
+          if (status !== 0) {
+            done(false, "SOCKS5 authentication failed (check username/password)");
+            return;
+          }
+          sendConnect();
+          return;
+        }
+
+        if (buffer.length < 5) return;
+        const atyp = buffer[3];
+        const addressLength = atyp === 1 ? 4 : atyp === 4 ? 16 : atyp === 3 ? 1 + buffer[4] : 0;
+        if (buffer.length < 4 + addressLength + 2) return;
+        const code = buffer[1];
+        done(code === 0, code === 0 ? undefined : `SOCKS5 CONNECT failed (code ${code})`);
+      });
+    });
+  }
+
   private testTcp(host: string, port: number, timeoutMs: number): Promise<boolean> {
     const net = require("net");
     return new Promise((resolve) => {
@@ -151,8 +255,14 @@ export class ProxyService {
     });
   }
 
+  /**
+   * The value for --proxy-server. Chromium parses this as scheme://host:port
+   * only: credentials here make it treat the username as the host and fail
+   * with ERR_NO_SUPPORTED_PROXIES. Auth is handled by the local relay (or
+   * CDP), and SSH proxies are tunnelled as SOCKS5.
+   */
   getProxyFlag(proxy: Proxy): string {
-    const auth = proxy.username ? `${proxy.username}:${this.decryptPassword(proxy.password || "")}@` : "";
-    return `${proxy.type}://${auth}${proxy.host}:${proxy.port}`;
+    const scheme = proxy.type === "ssh" ? "socks5" : proxy.type;
+    return `${scheme}://${proxy.host}:${proxy.port}`;
   }
 }

@@ -5,7 +5,7 @@ import { app } from "electron";
 import path from "path";
 import fs from "fs";
 import { FingerprintInjector } from "../fingerprint";
-import { ProxyService } from "../proxy";
+import { ProxyService, startProxyRelay, ProxyRelay } from "../proxy";
 import { CookieService } from "../cookies";
 import { cookiesRepository, extensionsRepository, profilesRepository } from "../db/repositories";
 import { prepareExtensions } from "../extensions";
@@ -21,6 +21,9 @@ export interface RunningInstance {
   status: "starting" | "running" | "stopped" | "crashed";
   process: ChildProcess;
   proxy?: Proxy;
+  /** Loopback relay that carries the proxy's credentials for Chromium. */
+  relay?: ProxyRelay;
+  proxyAuthClient?: any;
 }
 
 export interface InstanceStatusEvent {
@@ -221,14 +224,41 @@ export class ProcessManager extends EventEmitter {
     }
   }
 
-  launch(
+  /**
+   * Chromium rejects credentials in --proxy-server and cannot authenticate to
+   * SOCKS5 over CDP, so authenticated proxies get a local relay. Chromium then
+   * talks to an unauthenticated loopback endpoint.
+   */
+  private async createRelay(proxy?: Proxy): Promise<{ proxy?: Proxy; relay?: ProxyRelay }> {
+    if (!proxy || !proxy.username) return { proxy };
+    if (proxy.type !== "socks5" && proxy.type !== "http") return { proxy };
+
+    try {
+      const relay = await startProxyRelay({
+        type: proxy.type,
+        host: proxy.host,
+        port: proxy.port,
+        username: proxy.username,
+        password: proxy.password || ""
+      });
+      return {
+        relay,
+        proxy: { ...proxy, host: "127.0.0.1", port: relay.port, username: undefined, password: undefined }
+      };
+    } catch (error) {
+      console.warn(`[IRIS] Could not start proxy relay for ${proxy.host}:${proxy.port}:`, (error as Error).message);
+      return { proxy };
+    }
+  }
+
+  async launch(
     profileId: string,
     binaryPath: string,
     startUrl?: string,
     injectionScript?: string,
     proxy?: Proxy,
     iconPath?: string
-  ): RunningInstance {
+  ): Promise<RunningInstance> {
     if (this.instances.has(profileId)) {
       throw new Error(`Profile ${profileId} is already running`);
     }
@@ -237,6 +267,9 @@ export class ProcessManager extends EventEmitter {
     const userDataDir = this.getUserDataDir(profileId);
     this.killOrphanedBrowsers(userDataDir);
     const port = this.getNextPort();
+
+    const relayed = await this.createRelay(proxy);
+    const chromeProxy = relayed.proxy;
 
     // Start on a blank page, apply cookies/extensions/fingerprint, then
     // navigate. Starting at the real URL raced all of that setup.
@@ -274,8 +307,8 @@ export class ProcessManager extends EventEmitter {
       "--disable-infobars"
     ];
 
-    if (proxy) {
-      const proxyFlag = this.proxyService.getProxyFlag(proxy);
+    if (chromeProxy) {
+      const proxyFlag = this.proxyService.getProxyFlag(chromeProxy);
       args.push(`--proxy-server=${proxyFlag}`);
     }
 
@@ -295,7 +328,8 @@ export class ProcessManager extends EventEmitter {
       startedAt: Date.now(),
       status: "starting",
       process: childProcess,
-      proxy
+      proxy,
+      relay: relayed.relay
     };
 
     this.instances.set(profileId, instance);
@@ -337,10 +371,11 @@ export class ProcessManager extends EventEmitter {
           }
         }
 
-        // Setup proxy auth if needed
-        if (proxy && proxy.username) {
+        // Setup proxy auth if needed. Relayed proxies already authenticate
+        // inside the relay, so this only covers direct (no-relay) proxies.
+        if (chromeProxy && chromeProxy.username) {
           try {
-            await this.setupProxyAuth(port, proxy);
+            instance.proxyAuthClient = await this.setupProxyAuth(port, chromeProxy);
           } catch (error) {
             console.error(`[IRIS] Proxy auth setup failed for ${profileId}:`, error);
           }
@@ -435,6 +470,7 @@ export class ProcessManager extends EventEmitter {
 
     childProcess.on("exit", (code, signal) => {
       instance.status = code === 0 ? "stopped" : "crashed";
+      this.closeProxyResources(instance);
       void this.fingerprintInjector.release(port);
       this.releasePort(port);
       this.instances.delete(profileId);
@@ -446,6 +482,7 @@ export class ProcessManager extends EventEmitter {
 
     childProcess.on("error", (error) => {
       instance.status = "crashed";
+      this.closeProxyResources(instance);
       this.releasePort(port);
       this.instances.delete(profileId);
       this.emit("status", {
@@ -576,29 +613,33 @@ export class ProcessManager extends EventEmitter {
     }
   }
 
-  private async setupProxyAuth(port: number, proxy: Proxy): Promise<void> {
-    try {
-      const CDP = require("chrome-remote-interface");
-      const client = await CDP({ port });
-      
-      await client.Fetch.enable();
-      
-      client.Fetch.authRequired(({ requestId, request }: any) => {
-        const authChallenge = {
-          username: proxy.username,
-          password: proxy.password
-        };
-        client.Fetch.continueWithAuth({
-          requestId,
-          authChallenge
-        });
-      });
-      
-      await client.close();
-      console.log(`[IRIS] Proxy auth configured for ${proxy.host}:${proxy.port}`);
-    } catch (error) {
-      console.error(`[IRIS] Failed to setup proxy auth:`, error);
-    }
+  private async setupProxyAuth(port: number, proxy: Proxy): Promise<any> {
+    const CDP = require("chrome-remote-interface");
+    const client = await CDP({ port });
+
+    await client.Fetch.enable({
+      handleAuthRequests: true,
+      patterns: [{ urlPattern: "*" }]
+    });
+
+    client.Fetch.requestPaused(({ requestId }: any) => {
+      client.Fetch.continueRequest({ requestId }).catch(() => {});
+    });
+
+    client.Fetch.authRequired(({ requestId, authChallenge }: any) => {
+      const isProxy = authChallenge?.source === "Proxy";
+      client.Fetch.continueWithAuth({
+        requestId,
+        authChallengeResponse: {
+          response: isProxy ? "ProvideCredentials" : "Default",
+          username: isProxy ? proxy.username : undefined,
+          password: isProxy ? proxy.password : undefined
+        }
+      }).catch(() => {});
+    });
+
+    console.log(`[IRIS] Proxy auth configured for ${proxy.host}:${proxy.port}`);
+    return client;
   }
 
   private async applyLocalStorageViaCDP(port: number, localStorageData: any[]): Promise<void> {
@@ -646,7 +687,23 @@ export class ProcessManager extends EventEmitter {
     }
   }
 
+  private closeProxyResources(instance: RunningInstance): void {
+    try {
+      instance.relay?.close();
+    } catch {
+      // Already closed.
+    }
+    instance.relay = undefined;
+    try {
+      instance.proxyAuthClient?.close();
+    } catch {
+      // Already closed.
+    }
+    instance.proxyAuthClient = undefined;
+  }
+
   private forceKill(instance: RunningInstance): void {
+    this.closeProxyResources(instance);
     try {
       if (process.platform === "win32") {
         spawn("taskkill", ["/PID", String(instance.pid), "/T", "/F"], { stdio: "ignore" });

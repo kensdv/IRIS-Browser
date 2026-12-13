@@ -65,7 +65,7 @@ export class BrowserService extends EventEmitter {
     // Generate injection script
     const injectionScript = this.fingerprintGenerator.generateInjectionScript(fingerprint);
 
-    return this.processManager.launch(
+    return await this.processManager.launch(
       profileId,
       binaryPath,
       startUrl,

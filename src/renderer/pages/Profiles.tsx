@@ -759,16 +759,16 @@ export function Profiles() {
   };
 
   const handleBulkExport = async () => {
-    let exported = 0;
-    for (const id of selectedIdsArray) {
-      const result = await window.iris.bundles.export(id, {
-        includeCookies: true,
-        includeProxyCredentials: false,
-        passphrase: ""
-      });
-      if (!result.canceled && result.filePath) exported += 1;
-    }
-    alert(`Exported ${exported} profile bundle(s).`);
+    const result = await window.iris.bundles.exportMany(selectedIdsArray, {
+      includeCookies: true,
+      includeProxyCredentials: false,
+      passphrase: ""
+    });
+    if (result.canceled) return;
+    alert(
+      `Exported ${result.profileCount} profile(s) as one group.\n` +
+      `Each profile is in its own folder inside the archive.`
+    );
   };
 
   /* ---------------------------------------------------------------------- */
@@ -796,6 +796,18 @@ export function Profiles() {
     const result = await window.iris.bundles.import();
     setImporting(false);
     if (!result.canceled && result.result) {
+      if (result.group) {
+        const warnings = result.result.errors.length > 0
+          ? `\n\nWarnings: ${result.result.errors.slice(0, 3).join(", ")}`
+          : "";
+        alert(
+          `Imported group "${result.group.folderName}" with ` +
+          `${result.group.profileIds.length} separate profile(s), each with its own data.` +
+          warnings
+        );
+        await reload();
+        return;
+      }
       if (result.result.valid) {
         setImportResult(result.result);
         setImportModalOpen(true);
@@ -807,12 +819,24 @@ export function Profiles() {
 
   const handleImportConfirm = async () => {
     if (!importResult) return;
+    const manifestProfile = importResult.manifest.profile;
     const profile = await window.iris.profiles.create({
-      name: importResult.manifest.profile.name,
-      note: importResult.manifest.profile.note,
-      start_url: importResult.manifest.profile.startUrl,
-      fingerprint_mode: "manual",
-      fingerprint_json: JSON.stringify(importResult.manifest.fingerprint)
+      name: manifestProfile.name,
+      note: manifestProfile.note,
+      start_url: manifestProfile.startUrl,
+      fingerprint_mode: importResult.manifest.fingerprint ? "manual" : "preset",
+      fingerprint_json: importResult.manifest.fingerprint
+        ? JSON.stringify(importResult.manifest.fingerprint)
+        : undefined,
+      start_urls_json: manifestProfile.startUrls ? JSON.stringify(manifestProfile.startUrls) : undefined,
+      bookmarks_json: manifestProfile.bookmarks ? JSON.stringify(manifestProfile.bookmarks) : undefined,
+      storage_json: manifestProfile.storage ? JSON.stringify(manifestProfile.storage) : undefined,
+      extensions_json: manifestProfile.extensions ? JSON.stringify(manifestProfile.extensions) : undefined,
+      icon: manifestProfile.icon,
+      flags: manifestProfile.flags,
+      source_browser: manifestProfile.sourceBrowser,
+      source_os: manifestProfile.sourceOs,
+      imported_at: Date.now()
     });
     if (importResult.cookies.length > 0) {
       await window.iris.cookies.import(profile.id, importResult.cookies, "overwrite");
