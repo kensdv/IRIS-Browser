@@ -99,6 +99,97 @@ export class ProcessManager extends EventEmitter {
    * failed while an untracked window stays open. Kill any process still bound
    * to this profile directory before starting a new one.
    */
+  private sessionFile(profileId: string): string {
+    return path.join(app.getPath("userData"), "profiles", profileId, "last-tabs.json");
+  }
+
+  private readSavedTabs(profileId: string): string[] {
+    try {
+      const raw = fs.readFileSync(this.sessionFile(profileId), "utf8");
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed?.tabs)) return [];
+      return parsed.tabs.filter((url: unknown) => typeof url === "string" && /^https?:/i.test(url));
+    } catch {
+      return [];
+    }
+  }
+
+  private saveTabs(profileId: string, tabs: string[]): void {
+    try {
+      const file = this.sessionFile(profileId);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(
+        file,
+        JSON.stringify({ tabs, savedAt: Date.now() }, null, 2),
+        "utf8"
+      );
+    } catch {
+      // Session state is best effort; closing must still proceed.
+    }
+  }
+
+  private async captureTabs(port: number): Promise<string[]> {
+    const targets = await this.getJson(port, "/json/list");
+    const seen = new Set<string>();
+    const tabs: string[] = [];
+    for (const target of targets) {
+      if (target?.type !== "page") continue;
+      const url = String(target.url || "");
+      if (!/^https?:/i.test(url)) continue;
+      if (seen.has(url)) continue;
+      seen.add(url);
+      tabs.push(url);
+    }
+    return tabs.slice(0, 30);
+  }
+
+  /** Reopen the tabs that were saved when the profile was last closed. */
+  private async restoreTabs(port: number, urls: string[]): Promise<void> {
+    const tabs = Array.from(new Set(urls)).slice(0, 30);
+    if (tabs.length === 0) return;
+
+    const targets = await this.getJson(port, "/json/list");
+    const page =
+      targets.find((target: any) => target.type === "page" && target.url === "about:blank") ||
+      targets.find((target: any) => target.type === "page");
+
+    if (page) {
+      const CDP = require("chrome-remote-interface");
+      const client = await CDP({ target: page.webSocketDebuggerUrl });
+      try {
+        await client.Page.enable();
+        await client.Page.navigate({ url: tabs[0] });
+      } finally {
+        await client.close();
+      }
+    }
+
+    // Chrome 111+ only accepts PUT for /json/new.
+    for (const url of tabs.slice(1)) {
+      await new Promise<void>((resolve) => {
+        const request = http.request(
+          {
+            host: "127.0.0.1",
+            port,
+            path: `/json/new?${encodeURIComponent(url)}`,
+            method: "PUT",
+            timeout: 3000
+          },
+          (response) => {
+            response.resume();
+            response.on("end", () => resolve());
+          }
+        );
+        request.on("error", () => resolve());
+        request.on("timeout", () => {
+          request.destroy();
+          resolve();
+        });
+        request.end();
+      });
+    }
+  }
+
   private killOrphanedBrowsers(userDataDir: string): void {
     try {
       if (process.platform === "win32") {
@@ -319,7 +410,13 @@ export class ProcessManager extends EventEmitter {
           console.error(`[IRIS] localStorage setup failed for ${profileId}:`, error);
         }
 
-        if (targetUrl) {
+        // Resume the tabs from the last close. A saved workspace wins over
+        // the profile's start URL; a fresh profile has no saved tabs yet.
+        const savedTabs = this.readSavedTabs(profileId);
+        if (savedTabs.length > 0) {
+          await this.restoreTabs(port, savedTabs);
+          console.log(`[IRIS] Restored ${savedTabs.length} tab(s) for ${profileId}`);
+        } else if (targetUrl) {
           await this.navigateViaCdp(port, targetUrl);
           console.log(`[IRIS] Navigated ${profileId} to ${targetUrl}`);
         }
@@ -594,18 +691,27 @@ export class ProcessManager extends EventEmitter {
     }
 
     try {
-      void this.closeViaCdp(instance.port).then((closed) => {
+      // Save the open tabs first, then let Chrome flush cookies and close
+      // itself cleanly. The next launch reopens exactly this workspace.
+      void (async () => {
+        try {
+          const tabs = await this.captureTabs(instance.port);
+          this.saveTabs(profileId, tabs);
+        } catch {
+          // Keep the previous saved session if the browser is unresponsive.
+        }
+        const closed = await this.closeViaCdp(instance.port);
         if (!closed && this.instances.has(profileId)) {
           this.forceKill(instance);
         }
-      });
+      })();
 
       // Hard fallback if Chrome ignores the close request.
       setTimeout(() => {
         if (this.instances.has(profileId)) {
           this.forceKill(instance);
         }
-      }, 4500);
+      }, 6000);
 
       return true;
     } catch (error) {

@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
+import { spawnSync } from "child_process";
 import { app } from "electron";
 
 /**
@@ -134,7 +135,7 @@ async function buildIco(profile: BrandingProfile, target: string): Promise<void>
 }
 
 /** The plain IRIS mark, without a profile badge. */
-function buildGenericIconSvg(): string {
+export function buildGenericIconSvg(): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
     <g transform="scale(4)">${readLogoInner()}</g>
   </svg>`;
@@ -218,10 +219,54 @@ async function ensureEngineDllBranding(engineDir: string, sourceDir: string): Pr
   }
 
   patchDllResources(dllPath, genericIco);
+  unblockFile(dllPath);
+  signFile(dllPath);
   fs.writeFileSync(
     marker,
     JSON.stringify({ sourceDir, dll: path.basename(dllPath), patchedAt: Date.now() }, null, 2)
   );
+}
+
+/**
+ * Remove the Mark-of-the-Web from files IRIS writes or hard-links. Windows can
+ * otherwise treat a copied engine DLL/EXE as an internet download and block it
+ * even when the file is local.
+ */
+function unblockFile(file: string): void {
+  if (process.platform !== "win32" || !fs.existsSync(file)) return;
+  try {
+    const quoted = file.replace(/'/g, "''");
+    spawnSync(
+      "powershell",
+      ["-NoProfile", "-NonInteractive", "-Command", `Unblock-File -LiteralPath '${quoted}'`],
+      { windowsHide: true, stdio: "ignore", timeout: 10000 }
+    );
+  } catch {
+    // Best effort.
+  }
+}
+
+/**
+ * Sign a generated DLL/EXE with a certificate already installed for the user.
+ * Set IRIS_SIGN_THUMBPRINT to the certificate thumbprint to enable this.
+ */
+function signFile(file: string): void {
+  const thumbprint = (process.env.IRIS_SIGN_THUMBPRINT || "").replace(/[^0-9A-Fa-f]/g, "");
+  if (!thumbprint || process.platform !== "win32" || !fs.existsSync(file)) return;
+  try {
+    const quoted = file.replace(/'/g, "''");
+    const script =
+      `$cert = Get-ChildItem Cert:\\CurrentUser\\My | Where-Object { $_.Thumbprint -eq '${thumbprint}' } | Select-Object -First 1; ` +
+      `if ($cert) { Set-AuthenticodeSignature -LiteralPath '${quoted}' -Certificate $cert ` +
+      `-TimestampServer 'http://timestamp.digicert.com' | Out-Null }`;
+    spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      windowsHide: true,
+      stdio: "ignore",
+      timeout: 30000
+    });
+  } catch {
+    // Signing is optional; an unsigned build still runs.
+  }
 }
 
 function mirrorDirectory(source: string, target: string): void {
@@ -255,6 +300,10 @@ async function ensureEngineMirror(sourceExe: string): Promise<string> {
       marker,
       JSON.stringify({ source: sourceExe, mirroredAt: Date.now(), version }, null, 2)
     );
+  }
+
+  for (const name of ["chrome.exe", "chrome_proxy.exe"]) {
+    unblockFile(path.join(engineDir, name));
   }
 
   try {
@@ -364,6 +413,8 @@ export async function getBrandedBrowserBinary(
     const mirroredExe = path.join(engineDir, path.basename(sourceExe));
     const patched = patchExecutable(mirroredExe, icoPath, profile);
     fs.writeFileSync(brandedExe, patched);
+    unblockFile(brandedExe);
+    signFile(brandedExe);
 
     // Drop previous branded copies for this profile (old icon/tag).
     try {
