@@ -88,8 +88,26 @@ export class ProcessManager extends EventEmitter {
   }
 
   private getUserDataDir(profileId: string): string {
-    const userDataPath = app.getPath("userData");
-    return path.join(userDataPath, "profiles", profileId, "chrome-data");
+    const root = path.join(app.getPath("userData"), "profiles", profileId);
+    // Chrome builds its AppUserModelID from the user-data folder name. Every
+    // profile used to share "chrome-data", so Windows grouped all profile
+    // windows under one taskbar button. A unique folder name gives each
+    // profile its own taskbar entry.
+    const tag = profileId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "profile";
+    const dir = path.join(root, `chrome-${tag}`);
+    const legacy = path.join(root, "chrome-data");
+
+    if (!fs.existsSync(dir) && fs.existsSync(legacy)) {
+      try {
+        fs.renameSync(legacy, dir);
+      } catch {
+        // Chrome may still hold the folder open; use it for this launch and
+        // migrate on the next one.
+        return legacy;
+      }
+    }
+
+    return dir;
   }
 
   private ensureUserDataDir(profileId: string): void {
