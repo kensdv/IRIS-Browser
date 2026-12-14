@@ -892,6 +892,45 @@ export class ProcessManager extends EventEmitter {
     }
   }
 
+  /**
+   * Copy the browser's live cookie jar back into the profile database.
+   * Google rotates __Secure-1PSIDTS while the profile runs; without this the
+   * database keeps the original import snapshot and every export/clone would
+   * hand out stale tokens.
+   */
+  private async syncCookies(profileId: string, port: number): Promise<void> {
+    try {
+      const CDP = require("chrome-remote-interface");
+      const client = await CDP({ port });
+      try {
+        await client.Network.enable();
+        const { cookies } = await client.Network.getAllCookies();
+        const parsed = (cookies || []).map((cookie: any) => ({
+          domain: cookie.domain,
+          name: cookie.name,
+          value: cookie.value ?? "",
+          path: cookie.path || "/",
+          expires: cookie.expires && cookie.expires > 0 ? Math.floor(cookie.expires * 1000) : undefined,
+          httpOnly: !!cookie.httpOnly,
+          secure: !!cookie.secure,
+          sameSite:
+            cookie.sameSite === "Strict"
+              ? ("strict" as const)
+              : cookie.sameSite === "None"
+                ? ("none" as const)
+                : ("lax" as const)
+        }));
+        if (parsed.length > 0) {
+          cookiesRepository.batchUpsert(profileId, parsed, "overwrite");
+        }
+      } finally {
+        await client.close();
+      }
+    } catch {
+      // The browser may already be gone; the previous snapshot stays.
+    }
+  }
+
   /** Ask Chrome to close itself so cookies and the tab session flush to disk. */
   private closeViaCdp(port: number): Promise<boolean> {
     return new Promise((resolve) => {
@@ -934,6 +973,8 @@ export class ProcessManager extends EventEmitter {
         } catch {
           // Keep the previous saved session if the browser is unresponsive.
         }
+        // Persist rotated session tokens before Chrome shuts down.
+        await this.syncCookies(profileId, instance.port);
         const closed = await this.closeViaCdp(instance.port);
         if (!closed && this.instances.has(profileId)) {
           this.forceKill(instance);
