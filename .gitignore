@@ -1,6 +1,7 @@
 node_modules/
 dist/
 release/
+coverage/
 *.log
 *.out
 .DS_Store
