@@ -46,6 +46,7 @@ jobs:
       with:
         files: ./coverage/coverage-final.json
         flags: unittests
+        fail_ci_if_error: false
 
   e2e:
     name: E2E Tests (@slow)
