@@ -25,6 +25,10 @@ export interface BrowserDataProfile {
   utcOffsetMinutes?: number;
   /** True when the Google session is device-bound (Chrome 146+ DBSC). */
   boundSession?: boolean;
+  /** Browser profile display name from Preferences (e.g. "Person 1"). */
+  displayName?: string;
+  /** Signed-in Google account name, when the profile has one. */
+  accountName?: string;
 }
 
 export interface BrowserDataCatalog {

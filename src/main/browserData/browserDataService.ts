@@ -10,6 +10,12 @@ import { cookiesRepository, extensionsRepository, foldersRepository, profilesRep
 import { FingerprintGenerator } from "../fingerprint";
 import { findCountry } from "../../shared/geo";
 import { clampProfileName } from "../../shared/limits";
+import {
+  browserIcon,
+  machineProfileTitle,
+  shortProfileTag,
+  uniqueProfileName
+} from "../../shared/browserBrand";
 import type { FingerprintGeo } from "@shared/fingerprint";
 import {
   applyLanguageList,
@@ -61,23 +67,19 @@ function numberOrZero(value: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function browserIcon(browser: string): string {
-  switch (browser.toLowerCase()) {
-    case "chrome":
-    case "chromium":
-      return "🌐";
-    case "firefox":
-      return "🦊";
-    case "edge":
-      return "🌊";
-    case "brave":
-      return "🦁";
-    case "opera":
-    case "opera gx":
-      return "🎭";
-    default:
-      return "🧭";
-  }
+function profileNames(preferences: any): { displayName?: string; accountName?: string } {
+  const name = preferences?.profile?.name;
+  const account = Array.isArray(preferences?.account_info)
+    ? preferences.account_info[0]
+    : preferences?.account_info;
+  return {
+    displayName:
+      typeof name === "string" && name.trim() ? name.trim() : undefined,
+    accountName:
+      account && typeof account.full_name === "string" && account.full_name.trim()
+        ? account.full_name.trim()
+        : undefined
+  };
 }
 
 async function readJsonEntry(zip: ZipArchive, entryName: string): Promise<any> {
@@ -257,16 +259,21 @@ export class BrowserDataService {
         if (Array.isArray(cookieList) && profile.cookies === 0) profile.cookies = cookieList.length;
       }
 
-      // Older harvests (and hand-made zips) have no locale in the manifest;
-      // read the copied Preferences so the profile still speaks the victim's
-      // language instead of a random one.
-      if (!profile.locale) {
-        const preferences = await readJsonEntry(zip, `${profile.folder}/data/Preferences`);
-        const intl = localeFromPreferences(preferences);
-        if (intl) {
-          profile.locale = intl.locale;
-          profile.languages = intl.languages;
+      // Preferences carries both the victim's language and the browser
+      // profile's display name. Read it even when the manifest supplied a
+      // locale, so imports get a human title instead of "Chrome · Profile 2".
+      const preferences = await readJsonEntry(zip, `${profile.folder}/data/Preferences`);
+      if (preferences) {
+        if (!profile.locale) {
+          const intl = localeFromPreferences(preferences);
+          if (intl) {
+            profile.locale = intl.locale;
+            profile.languages = intl.languages;
+          }
         }
+        const names = profileNames(preferences);
+        if (names.displayName) profile.displayName = names.displayName;
+        if (names.accountName) profile.accountName = names.accountName;
       }
 
       if (profile.boundSession === undefined && Array.isArray(cookieList)) {
@@ -364,29 +371,21 @@ export class BrowserDataService {
       return folder.id;
     };
 
-    const uniqueName = (base: string): string => {
-      const cleaned = base.replace(/\s+/g, " ").trim() || "Browser profile";
-      if (!names.has(cleaned.toLowerCase())) {
-        names.add(cleaned.toLowerCase());
-        return cleaned;
-      }
-      for (let index = 2; index < 1000; index++) {
-        const candidate = `${cleaned} (${index})`;
-        if (!names.has(candidate.toLowerCase())) {
-          names.add(candidate.toLowerCase());
-          return candidate;
-        }
-      }
-      const fallback = `${cleaned} (${Date.now()})`;
-      names.add(fallback.toLowerCase());
-      return fallback;
-    };
-
     const generator = new FingerprintGenerator();
 
     for (const profile of selected) {
       try {
-        const rawName = `${profile.browser} · ${profile.profile}`;
+        // Title with the machine or the person, never the browser engine.
+        // The browser is already conveyed by the logo and the folder.
+        const genericName =
+          !profile.displayName || /^your chrome$/i.test(profile.displayName);
+        const baseName =
+          profile.accountName || (!genericName ? profile.displayName : "");
+        const rawName =
+          baseName ||
+          (groupName && selected.length > 1
+            ? machineProfileTitle(groupName, shortProfileTag(profile.profile))
+            : groupName || `${profile.browser} ${profile.profile}`);
         const expectedName = clampProfileName(rawName) || rawName;
         // Re-importing the same harvest refreshes the existing profiles
         // instead of creating "Chrome · Default (2)" every time.
@@ -396,7 +395,8 @@ export class BrowserDataService {
             existing.source_browser === profile.browser.toLowerCase() &&
             existing.name === expectedName
         );
-        const name = already ? already.name : uniqueName(expectedName);
+        const name = already ? already.name : uniqueProfileName(expectedName, names);
+        if (!already) names.add(name.toLowerCase());
         const geo = this.geoFromProfile(profile);
         const fingerprint = applyLanguageList(
           applySourceOs(generator.generate("random", undefined, undefined, geo), catalog.os),
@@ -428,7 +428,8 @@ export class BrowserDataService {
           profilesRepository.update(already.id, {
             fingerprint_mode: geo ? "manual" : already.fingerprint_mode,
             fingerprint_json: JSON.stringify(fingerprint),
-            expected_geo_json: expectedGeo ? JSON.stringify(expectedGeo) : already.expected_geo_json
+            expected_geo_json: expectedGeo ? JSON.stringify(expectedGeo) : already.expected_geo_json,
+            icon: browserIcon(profile.browser)
           });
         } else {
           existingProfiles.push(created);

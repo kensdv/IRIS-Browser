@@ -1,5 +1,7 @@
 import React from "react";
 import { cn } from "../../lib/utils";
+import { BrowserIcon, repairIconText } from "../ui/BrowserIcon";
+import { browserFromIcon } from "../../../shared/browserBrand";
 
 /**
  * Social icons are stored in the profile's existing `icon` column as
@@ -160,5 +162,9 @@ export function ProfileIconValue({
   if (platform) {
     return <SocialIcon platform={platform} className={className} title={platform} />;
   }
-  return <span aria-hidden>{icon || fallback || "🦊"}</span>;
+  const browser = browserFromIcon(icon);
+  if (browser) {
+    return <BrowserIcon browser={browser} className={cn("h-4 w-4", className)} />;
+  }
+  return <span aria-hidden>{repairIconText(icon) || fallback || "🦊"}</span>;
 }

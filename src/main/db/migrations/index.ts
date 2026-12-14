@@ -10,6 +10,7 @@ import { migration as migration007 } from "./007_egress";
 import { migration as migration008 } from "./008_cookies_unique";
 import { migration as migration009 } from "./009_octo_features";
 import { migration as migration010 } from "./010_egress_warning";
+import { migration as migration011 } from "./011_browser_profile_titles";
 
 const migrations = [
   { version: 1, sql: migration001 },
@@ -21,7 +22,8 @@ const migrations = [
   { version: 7, migration: migration007 },
   { version: 8, migration: migration008 },
   { version: 9, migration: migration009 },
-  { version: 10, migration: migration010 }
+  { version: 10, migration: migration010 },
+  { version: 11, migration: migration011 }
 ];
 
 export function getDatabasePath(userDataPath: string): string {

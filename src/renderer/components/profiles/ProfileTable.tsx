@@ -147,11 +147,11 @@ function parseFingerprint(profile: Profile) {
 export function profileOs(profile: Profile): { label: string; emoji: string } {
   const fingerprint = parseFingerprint(profile);
   const raw = `${fingerprint?.platform || ""} ${profile.source_os || ""}`.toLowerCase();
-  if (raw.includes("android")) return { label: "Android", emoji: "ðŸ¤–" };
-  if (raw.includes("mac") || raw.includes("darwin")) return { label: "macOS", emoji: "ðŸŽ" };
-  if (raw.includes("linux")) return { label: "Linux", emoji: "ðŸ§" };
-  if (raw.includes("win")) return { label: "Windows", emoji: "ðŸªŸ" };
-  return { label: "Unknown", emoji: "ðŸ–¥ï¸" };
+  if (raw.includes("android")) return { label: "Android", emoji: "🤖" };
+  if (raw.includes("mac") || raw.includes("darwin")) return { label: "macOS", emoji: "🍎" };
+  if (raw.includes("linux")) return { label: "Linux", emoji: "🐧" };
+  if (raw.includes("win")) return { label: "Windows", emoji: "🪟" };
+  return { label: "Unknown", emoji: "🖥️" };
 }
 
 function profileStatus(profile: Profile, instance?: RunningInstance) {
