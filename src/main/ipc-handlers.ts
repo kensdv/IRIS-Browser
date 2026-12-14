@@ -227,8 +227,8 @@ export function registerIpcHandlers(): void {
 
   // Fingerprint
   ipcMain.handle("fingerprint:getPresets", async () => getFingerprintGenerator().getPresets());
-  ipcMain.handle("fingerprint:generate", async (_, mode, presetId, manualFingerprint) => {
-    return getFingerprintGenerator().generate(mode, presetId, manualFingerprint);
+  ipcMain.handle("fingerprint:generate", async (_, mode, presetId, manualFingerprint, geo) => {
+    return getFingerprintGenerator().generate(mode, presetId, manualFingerprint, geo);
   });
   ipcMain.handle("fingerprint:validate", async (_, fingerprint) => {
     return getConsistencyEngine().validateFingerprint(fingerprint);

@@ -38,7 +38,7 @@ const api: IpcApi = {
   },
   fingerprint: {
     getPresets: () => ipcRenderer.invoke("fingerprint:getPresets"),
-    generate: (mode, presetId, manualFingerprint) => ipcRenderer.invoke("fingerprint:generate", mode, presetId, manualFingerprint),
+    generate: (mode, presetId, manualFingerprint, geo) => ipcRenderer.invoke("fingerprint:generate", mode, presetId, manualFingerprint, geo),
     validate: (fingerprint) => ipcRenderer.invoke("fingerprint:validate", fingerprint),
     verify: (fingerprintMode, fingerprintPresetId, manualFingerprint, headless) => ipcRenderer.invoke("fingerprint:verify", fingerprintMode, fingerprintPresetId, manualFingerprint, headless)
   },

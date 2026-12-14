@@ -50,6 +50,7 @@ import {
   type TaskFilter
 } from "../components/profiles/ProfileFilters";
 import { QuickProfileMenu, OS_OPTIONS, type QuickOs } from "../components/profiles/QuickProfileMenu";
+import { COUNTRY_OPTIONS } from "../../shared/geo";
 import { BulkCreateDialog } from "../components/profiles/BulkCreateDialog";
 import { cn } from "../lib/utils";
 import type {
@@ -59,6 +60,7 @@ import type {
   CreateProfile,
   DiscoveredProfile,
   Fingerprint,
+  FingerprintGeo,
   FingerprintMode,
   Folder,
   ParsedCookie,
@@ -170,6 +172,9 @@ export function Profiles() {
   const [verifyingProfileId, setVerifyingProfileId] = useState<string | null>(null);
   const [verifierReport, setVerifierReport] = useState<VerifierReport | null>(null);
   const [quickCreating, setQuickCreating] = useState(false);
+  const [quickDialog, setQuickDialog] = useState<{ os: QuickOs; template?: Template } | null>(null);
+  const [quickCountry, setQuickCountry] = useState("US");
+  const [quickTimezone, setQuickTimezone] = useState("America/New_York");
   const [bulkCreateOpen, setBulkCreateOpen] = useState(false);
 
   const [exportModalOpen, setExportModalOpen] = useState(false);
@@ -210,6 +215,16 @@ export function Profiles() {
   const [quickEditProfile, setQuickEditProfile] = useState<ProfileWithTags | null>(null);
   const [quickEditName, setQuickEditName] = useState("");
   const [quickEditNote, setQuickEditNote] = useState("");
+
+  const timezoneOptions = useMemo(() => {
+    try {
+      const zones = (Intl as any).supportedValuesOf?.("timeZone");
+      if (Array.isArray(zones) && zones.length > 0) return zones as string[];
+    } catch {
+      /* fall through to a small list */
+    }
+    return ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Europe/London", "Europe/Paris", "Asia/Tokyo", "Asia/Shanghai", "Australia/Sydney"];
+  }, []);
 
   const importCookiesInputRef = useRef<HTMLInputElement>(null);
   const importCookiesTargetRef = useRef<string | null>(null);
@@ -482,13 +497,22 @@ export function Profiles() {
     await reload();
   };
 
-  const handleQuickCreate = async (osValue: QuickOs, template?: Template) => {
+  const handleQuickCreate = async (osValue: QuickOs, template?: Template, geo?: FingerprintGeo) => {
     setQuickCreating(true);
     try {
       const os = OS_OPTIONS.find((option) => option.value === osValue) || OS_OPTIONS[0];
-      const mode = (template?.fingerprint_mode || "random") as FingerprintMode;
+      // Match the chosen OS to a coherent preset instead of picking a random
+      // platform. A "Windows 11" quick profile must not come out as Linux.
+      const osPreset: Record<QuickOs, string> = {
+        windows: "win11-chrome131",
+        mac_intel: "macos-sonoma-chrome131",
+        mac_arm: "macos-sonoma-chrome131",
+        android: "android14-chrome131"
+      };
+      const mode = (template?.fingerprint_mode || "preset") as FingerprintMode;
+      const presetId = template?.fingerprint_preset_id || osPreset[osValue];
       const manual = template?.fingerprint_json ? (JSON.parse(template.fingerprint_json) as Fingerprint) : undefined;
-      const fingerprint = await window.iris.fingerprint.generate(mode, template?.fingerprint_preset_id, manual);
+      const fingerprint = await window.iris.fingerprint.generate(mode, presetId, manual, geo);
       let startUrl: string | undefined;
       if (template?.start_urls_json) {
         try {
@@ -505,8 +529,10 @@ export function Profiles() {
         start_url: startUrl,
         source_os: template?.os || os.sourceOs,
         icon: template?.icon || os.emoji,
-        fingerprint_mode: mode,
-        fingerprint_preset_id: template?.fingerprint_preset_id,
+        // Store the generated identity so the country/timezone choice survives
+        // every later Start. "manual" means "use the fingerprint_json below".
+        fingerprint_mode: geo ? "manual" : mode,
+        fingerprint_preset_id: geo ? undefined : presetId,
         fingerprint_json: JSON.stringify(fingerprint)
       };
       const created = await window.iris.profiles.create(data);
@@ -525,6 +551,29 @@ export function Profiles() {
     } finally {
       setQuickCreating(false);
     }
+  };
+
+  /**
+   * Quick Profile asks where the profile should appear to live before it is
+   * generated. Country picks the default timezone and locale; the timezone
+   * dropdown can still be changed for multi-zone countries.
+   */
+  const requestQuickCreate = (os: QuickOs, template?: Template) => {
+    const country = COUNTRY_OPTIONS.find((option) => option.code === quickCountry) || COUNTRY_OPTIONS[0];
+    setQuickTimezone(country.timezone);
+    setQuickDialog({ os, template });
+  };
+
+  const confirmQuickCreate = async () => {
+    if (!quickDialog) return;
+    const country = COUNTRY_OPTIONS.find((option) => option.code === quickCountry) || COUNTRY_OPTIONS[0];
+    const dialog = quickDialog;
+    setQuickDialog(null);
+    await handleQuickCreate(dialog.os, dialog.template, {
+      country: country.code,
+      timezone: quickTimezone,
+      locale: country.locale
+    });
   };
 
   const handleDelete = async (id: string) => {
@@ -1083,7 +1132,7 @@ export function Profiles() {
           </div>
 
           <div className="ml-auto flex items-center gap-2">
-            <QuickProfileMenu templates={templates} creating={quickCreating} onCreate={handleQuickCreate} />
+            <QuickProfileMenu templates={templates} creating={quickCreating} onCreate={requestQuickCreate} />
             <Button
               size="sm"
               onClick={() => window.dispatchEvent(new CustomEvent("iris:create-profile"))}
@@ -1488,6 +1537,49 @@ export function Profiles() {
                 }}
               >
                 Add
+              </Button>
+            </div>
+          </div>
+        </ModalShell>
+      )}
+
+      {/* Quick Profile location */}
+      {quickDialog && (
+        <ModalShell title="Quick Profile · location" onClose={() => setQuickDialog(null)}>
+          <div className="space-y-3">
+            <p className="text-xs leading-relaxed text-iris-text-muted">
+              Choose where this profile should appear to be. The timezone and language are
+              generated to match, so the fingerprint agrees with the proxy's exit country.
+            </p>
+            <Select
+              label="Country"
+              value={quickCountry}
+              options={COUNTRY_OPTIONS.map((option) => ({
+                value: option.code,
+                label: `${option.name} (${option.code})`
+              }))}
+              onChange={(event) => {
+                const code = event.target.value;
+                const country = COUNTRY_OPTIONS.find((option) => option.code === code);
+                setQuickCountry(code);
+                if (country) setQuickTimezone(country.timezone);
+              }}
+            />
+            <Select
+              label="Timezone"
+              value={quickTimezone}
+              options={(timezoneOptions.includes(quickTimezone)
+                ? timezoneOptions
+                : [quickTimezone, ...timezoneOptions]
+              ).map((zone) => ({ value: zone, label: zone }))}
+              onChange={(event) => setQuickTimezone(event.target.value)}
+            />
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setQuickDialog(null)}>
+                Cancel
+              </Button>
+              <Button size="sm" onClick={confirmQuickCreate} disabled={quickCreating}>
+                {quickCreating ? "Creating…" : "Create profile"}
               </Button>
             </div>
           </div>

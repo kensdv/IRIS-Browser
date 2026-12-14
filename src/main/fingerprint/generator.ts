@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import type { Fingerprint, FingerprintPreset, FingerprintMode } from "@shared/fingerprint";
+import type { Fingerprint, FingerprintPreset, FingerprintMode, FingerprintGeo } from "@shared/fingerprint";
 import { fingerprintPresets } from "./presets";
 
 /** Shape accepted by CDP Network.setUserAgentOverride. */
@@ -29,31 +29,60 @@ export class FingerprintGenerator {
     this.templatePath = path.join(__dirname, "inject.template.js");
   }
 
-  generate(mode: FingerprintMode, presetId?: string, manualFingerprint?: Fingerprint): Fingerprint {
+  generate(
+    mode: FingerprintMode,
+    presetId?: string,
+    manualFingerprint?: Fingerprint,
+    geo?: FingerprintGeo
+  ): Fingerprint {
     if (mode === "preset" && presetId) {
       const preset = fingerprintPresets.find((p) => p.id === presetId);
       if (!preset) {
         throw new Error(`Preset ${presetId} not found`);
       }
-      return JSON.parse(JSON.stringify(preset.fingerprint));
+      return this.applyGeo(JSON.parse(JSON.stringify(preset.fingerprint)), geo);
     }
 
     if (mode === "random") {
-      return this.generateRandom();
+      // A Quick Profile generates its fingerprint once and stores it. Reuse
+      // that stored identity on every launch; regenerating here would throw
+      // away the country/timezone the user picked and hand the profile a new
+      // machine identity each time, which is itself a flag.
+      if (manualFingerprint) {
+        return this.applyGeo(JSON.parse(JSON.stringify(manualFingerprint)), geo);
+      }
+      return this.applyGeo(this.generateRandom(), geo);
     }
 
     // Imported profiles (.irisport) use "remote" with the fingerprint stored
     // in the profile row. Treat it like a manual fingerprint so the imported
     // machine identity is preserved instead of failing to launch.
     if ((mode === "manual" || mode === "remote") && manualFingerprint) {
-      return JSON.parse(JSON.stringify(manualFingerprint));
+      return this.applyGeo(JSON.parse(JSON.stringify(manualFingerprint)), geo);
     }
 
     if (mode === "remote") {
-      return this.generateRandom();
+      return this.applyGeo(this.generateRandom(), geo);
     }
 
     throw new Error("Invalid fingerprint mode");
+  }
+
+  /**
+   * Pin the fingerprint to the user's chosen country/timezone. Locale drives
+   * language, locale and the languages list together so analyzers never see a
+   * "en-US navigator, de-DE Intl" mismatch.
+   */
+  private applyGeo(fingerprint: Fingerprint, geo?: FingerprintGeo): Fingerprint {
+    if (!geo) return fingerprint;
+    if (geo.timezone) fingerprint.timezone = geo.timezone;
+    if (geo.locale) {
+      fingerprint.language = geo.locale;
+      fingerprint.locale = geo.locale;
+      const base = geo.locale.split("-")[0];
+      fingerprint.languages = [geo.locale, base].filter(Boolean);
+    }
+    return fingerprint;
   }
 
   private generateRandom(): Fingerprint {

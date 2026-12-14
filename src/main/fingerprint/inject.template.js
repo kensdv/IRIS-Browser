@@ -225,9 +225,17 @@
   patchDateLocaleMethod('toLocaleDateString');
   patchDateLocaleMethod('toLocaleTimeString');
 
-  // Navigator.webdriver: real Chrome reports false when it is not automated.
-  // Defined on the prototype so `_.has(navigator, "webdriver")` stays false.
-  defineGetter(Navigator.prototype, 'webdriver', () => false);
+  // Navigator.webdriver is intentionally left native.
+  //
+  // Real Chrome already reports false because we do not pass
+  // --enable-automation. Redefining the getter replaced a native accessor with
+  // a JavaScript one, and Google's sign-in rejected the browser with "This
+  // browser or app may not be secure" whenever the getter was present. The
+  // value was identical; the tell was the replaced accessor. Leave it alone.
+  if (navigator.webdriver === true) {
+    // Only patch the value if a launch flag ever turns automation on.
+    defineGetter(Navigator.prototype, 'webdriver', () => false);
+  }
 
   // Canvas spoofing - seed-based perturbation
   try {

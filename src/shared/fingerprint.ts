@@ -46,6 +46,17 @@ export interface FingerprintPreset {
 
 export type FingerprintMode = "preset" | "random" | "manual" | "remote";
 
+/**
+ * Location choices supplied when a Quick Profile is created. They override
+ * the random timezone/locale so the fingerprint matches the profile's exit
+ * country instead of disagreeing with the proxy IP.
+ */
+export interface FingerprintGeo {
+  country?: string;
+  timezone?: string;
+  locale?: string;
+}
+
 export interface ConsistencyIssue {
   field: string;
   severity: "error" | "warning";

@@ -1,7 +1,7 @@
 import { EventEmitter } from "events";
 import { spawn, execSync, ChildProcess } from "child_process";
 import http from "http";
-import { app } from "electron";
+import { app, screen } from "electron";
 import path from "path";
 import fs from "fs";
 import { FingerprintGenerator, FingerprintInjector } from "../fingerprint";
@@ -410,10 +410,28 @@ export class ProcessManager extends EventEmitter {
       // on a screen that claims 900px is an easy consistency check.
       const availWidth = alignedFingerprint.screen?.availWidth || 1920;
       const availHeight = alignedFingerprint.screen?.availHeight || 1040;
-      const windowWidth = Math.max(1024, Math.min(availWidth, 1600));
-      const windowHeight = Math.max(700, Math.min(availHeight - 40, 900));
+      let windowWidth = Math.max(1024, Math.min(availWidth, 1600));
+      let windowHeight = Math.max(700, Math.min(availHeight - 40, 900));
+
+      // Open in the middle of the real display instead of pinned to the
+      // top-left corner. The window keeps the normal Chrome frame, so it can
+      // be resized, maximized or sent fullscreen (F11) like any browser.
+      let positionX = 0;
+      let positionY = 0;
+      try {
+        const work = screen.getPrimaryDisplay().workAreaSize;
+        windowWidth = Math.min(windowWidth, work.width - 40);
+        windowHeight = Math.min(windowHeight, work.height - 60);
+        positionX = Math.max(0, Math.round((work.width - windowWidth) / 2));
+        positionY = Math.max(0, Math.round((work.height - windowHeight) / 2));
+      } catch {
+        // No display info (headless/smoke test); Chrome picks its own spot.
+      }
+
       args.push(`--window-size=${windowWidth},${windowHeight}`);
-      args.push("--window-position=0,0");
+      if (positionX || positionY) {
+        args.push(`--window-position=${positionX},${positionY}`);
+      }
     }
 
     args.push("about:blank");

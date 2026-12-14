@@ -22,7 +22,7 @@ import type {
   Workspace
 } from "./database";
 import type { RunningInstance, InstanceStatusEvent } from "./browser";
-import type { Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport } from "./fingerprint";
+import type { Fingerprint, FingerprintPreset, FingerprintMode, FingerprintGeo, ConsistencyIssue, VerifierReport } from "./fingerprint";
 import type { Proxy, CreateProxy, UpdateProxy, ProxyCheckResult } from "./proxy";
 import type { ParsedCookie, ImportResult } from "./cookies";
 import type { BundleManifest, BundleExportOptions, BundleImportResult } from "./bundles";
@@ -34,7 +34,7 @@ import type {
   StagedBrowserData
 } from "./browserData";
 
-export type { Profile, CreateProfile, Folder, CreateFolder, Tag, CreateTag, ActionLog, UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, BundleManifest, BundleExportOptions, BundleImportResult, IrisportImportResult, Template, CreateTemplate, ProfileTask, CreateTask, Extension, CreateExtension, ApiToken, CreateApiToken, TeamMember, Workspace, BrowserDataCatalog, BrowserDataImportOptions, BrowserDataImportResult, StagedBrowserData };
+export type { Profile, CreateProfile, Folder, CreateFolder, Tag, CreateTag, ActionLog, UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, FingerprintGeo, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, BundleManifest, BundleExportOptions, BundleImportResult, IrisportImportResult, Template, CreateTemplate, ProfileTask, CreateTask, Extension, CreateExtension, ApiToken, CreateApiToken, TeamMember, Workspace, BrowserDataCatalog, BrowserDataImportOptions, BrowserDataImportResult, StagedBrowserData };
 
 export interface DiscoveredProfile {
   browser: string;
@@ -77,7 +77,7 @@ export interface ProfilesIPC {
 
 export interface FingerprintIPC {
   getPresets: () => Promise<FingerprintPreset[]>;
-  generate: (mode: FingerprintMode, presetId?: string, manualFingerprint?: Fingerprint) => Promise<Fingerprint>;
+  generate: (mode: FingerprintMode, presetId?: string, manualFingerprint?: Fingerprint, geo?: FingerprintGeo) => Promise<Fingerprint>;
   validate: (fingerprint: Fingerprint) => Promise<ConsistencyIssue[]>;
   verify: (fingerprintMode: FingerprintMode, fingerprintPresetId?: string, manualFingerprint?: Fingerprint, headless?: boolean) => Promise<VerifierReport>;
 }
