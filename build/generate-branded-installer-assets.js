@@ -8,12 +8,12 @@ const sharp = require('sharp');
 const fs = require('fs');
 const path = require('path');
 
-const logoPath = path.join(__dirname, '../assets/branding/iris-logo-mono.svg');
-const logoPngFallback = path.join(__dirname, '../assets/branding/iris-logo-1024.png');
+const logoPath = path.join(__dirname, '../assets/branding/aura-logo.png');
+const logoPngFallback = path.join(__dirname, '../assets/branding/aura-logo-1024.png');
 const installerDir = path.join(__dirname, '../assets/installer');
 
-// Dark burgundy/purple background (#4A0E1A)
-const bgColor = { r: 74, g: 14, b: 26 };
+// Deep teal/slate background taken from the Aura mark (#0E1C22).
+const bgColor = { r: 14, g: 28, b: 34 };
 
 function encodeBMP(rgb, width, height) {
   const rowSize = Math.ceil((width * 3) / 4) * 4; // padded to 4 bytes
@@ -64,8 +64,15 @@ async function buildBMP({ width, height, logoSize, logoLeft, logoTop, filename }
   const source = fs.existsSync(logoPath) ? logoPath : logoPngFallback;
   if (fs.existsSync(source)) {
     try {
+      const radius = Math.round(logoSize * 0.22);
+      const mask = Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${logoSize}" height="${logoSize}">` +
+          `<rect x="0" y="0" width="${logoSize}" height="${logoSize}" rx="${radius}" ry="${radius}" fill="#fff"/>` +
+          `</svg>`
+      );
       const logo = await sharp(source)
         .resize(logoSize, logoSize, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .composite([{ input: mask, blend: 'dest-in' }])
         .png()
         .toBuffer();
       composites.push({ input: logo, left: logoLeft, top: logoTop });

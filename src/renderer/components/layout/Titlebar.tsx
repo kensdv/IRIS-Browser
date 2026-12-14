@@ -1,11 +1,37 @@
 import React, { useEffect, useState } from "react";
 import { Copy, Minus, Square, X } from "lucide-react";
+import { Logo } from "../brand";
 
 export function Titlebar() {
   const [isMaximized, setIsMaximized] = useState(false);
+  const [workspace, setWorkspace] = useState<{ label: string; email: string }>({
+    label: "",
+    email: ""
+  });
 
   useEffect(() => {
     window.iris.window.isMaximized().then(setIsMaximized).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    const loadWorkspace = () => {
+      window.iris.settings
+        .get()
+        .then((settings) =>
+          setWorkspace({
+            label: String(settings.workspaceLabel || ""),
+            email: String(settings.workspaceEmail || "")
+          })
+        )
+        .catch(() => undefined);
+    };
+    loadWorkspace();
+    window.addEventListener("iris:settings-changed", loadWorkspace);
+    window.addEventListener("focus", loadWorkspace);
+    return () => {
+      window.removeEventListener("iris:settings-changed", loadWorkspace);
+      window.removeEventListener("focus", loadWorkspace);
+    };
   }, []);
 
   const handleMinimize = () => window.iris.window.minimize();
@@ -15,19 +41,31 @@ export function Titlebar() {
   };
   const handleClose = () => window.iris.window.close();
 
+  const control =
+    "iris-tactile grid h-7 w-9 place-items-center rounded-[var(--iris-radius-xs)] text-iris-text-dim hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent";
+
   return (
-    <header className="flex h-8 shrink-0 items-center bg-iris-bg-deep pr-1">
-      <div className="iris-drag flex h-full flex-1 select-none items-center pl-3">
+    <header className="flex h-8 shrink-0 items-center border-b border-iris-border/60 bg-iris-bg-deep pr-1">
+      <div className="iris-drag flex h-full flex-1 select-none items-center gap-2 pl-3">
+        <Logo size={14} />
         <span className="text-[10px] font-medium uppercase tracking-[0.18em] text-iris-text-muted">
           IRIS Browser
         </span>
+        {workspace.label && (
+          <span
+            className="max-w-[220px] truncate text-[10px] text-iris-text-dim"
+            title={workspace.email ? `${workspace.label} · ${workspace.email}` : workspace.label}
+          >
+            · {workspace.label}
+          </span>
+        )}
       </div>
 
       <div className="iris-no-drag flex items-center gap-0.5">
         <button
           type="button"
           onClick={handleMinimize}
-          className="grid h-7 w-9 place-items-center text-iris-text-dim transition-colors hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent"
+          className={control}
           aria-label="Minimize"
           title="Minimize"
         >
@@ -36,7 +74,7 @@ export function Titlebar() {
         <button
           type="button"
           onClick={handleMaximize}
-          className="grid h-7 w-9 place-items-center text-iris-text-dim transition-colors hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent"
+          className={control}
           aria-label={isMaximized ? "Restore" : "Maximize"}
           title={isMaximized ? "Restore" : "Maximize"}
         >
@@ -45,7 +83,7 @@ export function Titlebar() {
         <button
           type="button"
           onClick={handleClose}
-          className="grid h-7 w-9 place-items-center text-iris-text-dim transition-colors hover:bg-iris-danger hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent"
+          className="iris-tactile grid h-7 w-9 place-items-center rounded-[var(--iris-radius-xs)] text-iris-text-dim hover:bg-iris-danger hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent"
           aria-label="Close"
           title="Close"
         >

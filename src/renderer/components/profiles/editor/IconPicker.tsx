@@ -1,5 +1,6 @@
 import React from "react";
 import { cn } from "../../../lib/utils";
+import { SOCIAL_PROFILE_ICONS, SocialIcon, platformFromIcon } from "../SocialIcon";
 
 export const PROFILE_ICONS = [
   "🦊",
@@ -57,15 +58,46 @@ export function IconPicker({ value, onChange, size = "md" }: IconPickerProps) {
           );
         })}
       </div>
+      <span className="mt-1 text-xs font-medium text-iris-text-dim">Social</span>
+      <div className="grid grid-cols-10 gap-1">
+        {SOCIAL_PROFILE_ICONS.map((platform) => {
+          const icon = `social:${platform}`;
+          const selected = value === icon;
+          return (
+            <button
+              key={icon}
+              type="button"
+              onClick={() => onChange(icon)}
+              aria-label={`Use ${platform} icon`}
+              aria-pressed={selected}
+              title={platform}
+              className={cn(
+                "grid place-items-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold",
+                size === "sm" ? "h-7" : "h-8",
+                selected
+                  ? "border-iris-gold bg-iris-gold-soft"
+                  : "border-iris-border bg-iris-bg-inset hover:border-iris-border-light hover:bg-iris-bg-hover"
+              )}
+            >
+              <SocialIcon platform={platform} className={size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4"} />
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
 export function ProfileIconBadge({ icon, size = "md" }: { icon?: string; size?: "sm" | "md" | "lg" }) {
   const dims = size === "lg" ? "h-11 w-11 text-2xl" : size === "sm" ? "h-7 w-7 text-base" : "h-9 w-9 text-xl";
+  const platform = platformFromIcon(icon);
   return (
     <div className={cn("grid shrink-0 place-items-center rounded-lg border border-iris-border bg-iris-bg-inset", dims)}>
-      <span aria-hidden>{icon || PROFILE_ICONS[0]}</span>
+      {platform ? (
+        <SocialIcon platform={platform} className={size === "lg" ? "h-6 w-6" : size === "sm" ? "h-4 w-4" : "h-5 w-5"} />
+      ) : (
+        <span aria-hidden>{icon || PROFILE_ICONS[0]}</span>
+      )}
     </div>
   );
 }

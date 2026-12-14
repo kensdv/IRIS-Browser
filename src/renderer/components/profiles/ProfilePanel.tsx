@@ -9,6 +9,7 @@ import {
   Save,
   Shield,
   User,
+  Wallet,
   X
 } from "lucide-react";
 import { Button, StatusDot } from "../ui";
@@ -31,10 +32,17 @@ import { GeneralTab } from "./editor/GeneralTab";
 import { FingerprintTab, type FingerprintDraft, createBaseFingerprint } from "./editor/FingerprintTab";
 import { CookiesTab } from "./editor/CookiesTab";
 import { ExtensionsTab } from "./editor/ExtensionsTab";
+import { WalletVaultTab } from "./editor/WalletVaultTab";
 import { SecurityTab } from "./editor/SecurityTab";
 import { DEFAULT_STORAGE, type StorageSettings } from "./editor/StorageTab";
 import { ProfileHistory } from "./ProfileHistory";
 import type { StagedBrowserData } from "../../../shared/browserData";
+import {
+  PROFILE_NAME_MAX,
+  clampText,
+  clampProfileName,
+  clampProfileNote
+} from "../../../shared/limits";
 
 export interface ProfileSavePayload {
   name: string;
@@ -77,7 +85,7 @@ export interface ProfilePanelProps {
   consistencyIssues?: ConsistencyIssue[];
 }
 
-type PanelTab = "general" | "fingerprint" | "cookies" | "extensions" | "security" | "history";
+type PanelTab = "general" | "fingerprint" | "cookies" | "extensions" | "wallets" | "security" | "history";
 
 interface BookmarkEntry {
   name: string;
@@ -138,6 +146,7 @@ const TABS: { id: PanelTab; label: string; icon: React.ReactNode }[] = [
   { id: "fingerprint", label: "Fingerprint", icon: <FingerprintIcon className="h-4 w-4" /> },
   { id: "cookies", label: "Cookies", icon: <Cookie className="h-4 w-4" /> },
   { id: "extensions", label: "Extensions", icon: <Puzzle className="h-4 w-4" /> },
+  { id: "wallets", label: "Wallets", icon: <Wallet className="h-4 w-4" /> },
   { id: "security", label: "Security", icon: <Shield className="h-4 w-4" /> },
   { id: "history", label: "History", icon: <History className="h-4 w-4" /> }
 ];
@@ -476,6 +485,11 @@ export function ProfilePanel({
       setActiveTab("general");
       return;
     }
+    if (Array.from(name.trim()).length > PROFILE_NAME_MAX) {
+      setNameError(`Profile name must be ${PROFILE_NAME_MAX} characters or fewer.`);
+      setActiveTab("general");
+      return;
+    }
     setNameError(undefined);
 
     const limitedStartUrls = parsedStartUrls.slice(0, 20);
@@ -506,8 +520,8 @@ export function ProfilePanel({
       const effectiveMode: FingerprintMode = fpMode === "preset" && !fpPresetId ? "manual" : fpMode;
 
       const payload: ProfileSavePayload = {
-        name: name.trim(),
-        note: note || undefined,
+        name: clampProfileName(name),
+        note: (clampProfileNote(note) as string) || undefined,
         folder_id: folderId || undefined,
         tag_ids: Array.from(selectedTagIds),
         proxy_id: proxyId || undefined,
@@ -541,7 +555,8 @@ export function ProfilePanel({
 
   if (!isOpen) return null;
 
-  const displayName = name.trim() || profile?.name || "New profile";
+  const rawDisplayName = name.trim() || profile?.name || "New profile";
+  const displayName = clampText(rawDisplayName, PROFILE_NAME_MAX);
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
@@ -722,6 +737,8 @@ export function ProfilePanel({
                 profileId={profile?.id}
               />
             )}
+
+            {activeTab === "wallets" && <WalletVaultTab profileId={profile?.id} />}
 
             {activeTab === "security" && (
               <SecurityTab

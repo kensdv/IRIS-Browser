@@ -58,7 +58,7 @@ export function ColumnEditor({ columns, onChange, onReset }: ColumnEditorProps) 
               onClick={() => toggle(key)}
               className="flex flex-1 items-center gap-2 text-left"
             >
-              <span className="grid h-3.5 w-3.5 place-items-center rounded border border-iris-accent bg-iris-accent text-white">
+              <span className="grid h-3.5 w-3.5 place-items-center rounded border border-iris-accent bg-iris-accent text-iris-accent-ink">
                 <svg viewBox="0 0 10 10" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M2 5.5 4 7.5 8 2.5" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>

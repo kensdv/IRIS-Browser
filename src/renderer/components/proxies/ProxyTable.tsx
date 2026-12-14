@@ -12,11 +12,10 @@ import {
   WifiOff,
   Zap
 } from "lucide-react";
-import { Checkbox, IconButton, StatusDot } from "../ui";
+import { Checkbox, CountryFlag, IconButton, StatusDot } from "../ui";
 import { cn } from "../../lib/utils";
 import type { Proxy } from "../../../shared/ipc";
 import {
-  countryFlag,
   countryLabel,
   proxyAddress,
   proxyProtocol,
@@ -118,7 +117,7 @@ function DetailsPopover({ proxy }: { proxy: Proxy }) {
             className="iris-animate-in z-[90] rounded-lg border border-iris-border bg-iris-bg-raised p-3 shadow-pop"
           >
             <div className="mb-2 flex items-center gap-2 border-b border-iris-border pb-2">
-              <span className="text-base leading-none">{countryFlag(proxy.country_code)}</span>
+              <CountryFlag code={proxy.country_code} name={proxy.country} size={18} />
               <span className="text-xs font-semibold text-iris-text">
                 {countryLabel(proxy) || "Unknown location"}
               </span>
@@ -307,7 +306,7 @@ export function ProxyTable({
 
                   <td className="h-10 px-3 align-middle">
                     <span className="inline-flex items-center gap-1.5" title={proxy.country || undefined}>
-                      <span className="text-sm leading-none">{countryFlag(proxy.country_code)}</span>
+                      <CountryFlag code={proxy.country_code} name={proxy.country} size={15} />
                       <span className="text-[11px] font-medium text-iris-text-dim">
                         {countryLabel(proxy) || "—"}
                       </span>

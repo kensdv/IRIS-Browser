@@ -183,7 +183,11 @@ export function CookiesTab({
       if (!result) return;
       setCatalog(result);
       setSelectedFolder(result.profiles[0]?.folder || "");
-      if (result.profiles.length === 0) {
+      if (result.locked) {
+        setBrowserError(
+          "That harvest zip is password protected. Unlock it from Profiles → Import Browser Harvest (.zip)."
+        );
+      } else if (result.profiles.length === 0) {
         setBrowserError("That zip has no browser profiles IRIS can read.");
       }
     } catch (err) {

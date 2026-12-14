@@ -39,7 +39,7 @@ import {
   Toggle
 } from "../components/ui";
 import { Logo } from "../components/brand";
-import { useTheme, type Theme } from "../components/ThemeProvider";
+import { ACCENT_PRESETS, useTheme, type Theme } from "../components/ThemeProvider";
 import { cn } from "../lib/utils";
 import { ApiTokensSection } from "../components/settings/ApiTokensSection";
 import {
@@ -126,20 +126,6 @@ const THEME_OPTIONS: { value: Theme; label: string; icon: React.ReactNode }[] = 
   { value: "system", label: "System", icon: <LayoutGrid className="h-3.5 w-3.5" /> }
 ];
 
-function resolveTheme(mode: Theme): "light" | "dark" {
-  if (mode !== "system") return mode;
-  const prefersDark =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-color-scheme: dark)").matches;
-  return prefersDark ? "dark" : "light";
-}
-
-function applyTheme(mode: Theme) {
-  const resolved = resolveTheme(mode);
-  document.documentElement.dataset.theme = resolved;
-  document.documentElement.style.colorScheme = resolved;
-}
-
 function formatBytes(bytes: number | null): string {
   if (bytes == null) return "—";
   if (bytes < 1024) return `${bytes} B`;
@@ -218,7 +204,7 @@ interface ListModalState {
 }
 
 export function Settings() {
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, density, accent, setDensity, setAccent } = useTheme();
   const [activeTab, setActiveTab] = useState<SettingsTab>("account");
   const [settings, setSettings] = useState<Record<string, any>>(() => readLocalSettings());
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -243,7 +229,7 @@ export function Settings() {
   const [listModal, setListModal] = useState<ListModalState | null>(null);
   const [listBusy, setListBusy] = useState(false);
 
-  const compact = !!settings.compactDensity;
+  const compact = density === "compact";
 
   const loadData = async () => {
     const [settingsData, dataDir, health, version, folderList, tagList, activeProfiles, archivedProfiles] =
@@ -301,10 +287,6 @@ export function Settings() {
     document.documentElement.lang = language;
   }, [settings.language]);
 
-  useEffect(() => {
-    document.documentElement.dataset.density = compact ? "compact" : "comfortable";
-  }, [compact]);
-
   const flash = (message: string) => {
     setNotice(message);
     window.setTimeout(() => setNotice(null), 4000);
@@ -315,6 +297,7 @@ export function Settings() {
     writeLocalSetting(key, value);
     try {
       await window.iris.settings.set({ [key]: value });
+      window.dispatchEvent(new CustomEvent("iris:settings-changed"));
     } catch {
       // The value remains persisted locally if the main process rejects it.
     }
@@ -612,6 +595,39 @@ export function Settings() {
                       </div>
                     ))}
                   </div>
+                  <SettingsRow
+                    title="Accent preset"
+                    description="Recolours buttons, links, focus rings and highlights."
+                  >
+                    <div className="flex flex-wrap items-center justify-end gap-1.5" role="radiogroup" aria-label="Accent preset">
+                      {ACCENT_PRESETS.map((preset) => {
+                        const active = accent === preset.value;
+                        return (
+                          <button
+                            key={preset.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            aria-label={preset.label}
+                            title={preset.label}
+                            onClick={() => {
+                              setAccent(preset.value);
+                              updateSetting("accent", preset.value);
+                            }}
+                            className={cn(
+                              "grid h-6 w-6 place-items-center rounded-full border transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent",
+                              active
+                                ? "scale-110 border-transparent ring-2 ring-iris-accent ring-offset-2 ring-offset-iris-bg-raised"
+                                : "border-black/10 hover:scale-105"
+                            )}
+                            style={{ backgroundColor: preset.color }}
+                          >
+                            {active && <span className="h-2 w-2 rounded-full bg-white" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </SettingsRow>
                 </SettingsSection>
 
                 <SettingsSection title="Density" description="Control how much breathing room the workspace has.">
@@ -621,7 +637,11 @@ export function Settings() {
                   >
                     <Toggle
                       checked={compact}
-                      onChange={(event) => updateSetting("compactDensity", event.target.checked)}
+                      onChange={(event) => {
+                        const next = event.target.checked;
+                        setDensity(next ? "compact" : "comfortable");
+                        updateSetting("compactDensity", next);
+                      }}
                     />
                   </SettingsRow>
                 </SettingsSection>
@@ -1154,19 +1174,4 @@ export function Settings() {
       </Modal>
     </div>
   );
-}
-
-// Apply the persisted theme and density before the first paint.
-if (typeof window !== "undefined") {
-  window.setTimeout(() => {
-    const local = readLocalSettings();
-    const stored =
-      local.theme === "light" || local.theme === "dark" || local.theme === "system"
-        ? (local.theme as Theme)
-        : "dark";
-    applyTheme(stored);
-    document.documentElement.dataset.density = local.compactDensity
-      ? "compact"
-      : "comfortable";
-  }, 60);
 }

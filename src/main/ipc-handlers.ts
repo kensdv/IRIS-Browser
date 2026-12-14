@@ -6,6 +6,7 @@ import { BrowserService } from "./browser";
 import { FingerprintGenerator, ConsistencyEngine, FingerprintVerifier } from "./fingerprint";
 import { ProxyService } from "./proxy";
 import { CookieParser } from "./cookies";
+import { CookieLogImporter } from "./cookies/cookieLogImport";
 import { BundleService } from "./bundles";
 import { BrowserDataService } from "./browserData/browserDataService";
 import { IrisportService } from "./irisport";
@@ -13,6 +14,7 @@ import { EgressService } from "./egress";
 import { HealthScoreService } from "./health";
 import { DiscoveryService } from "./discovery";
 import { CookieRobot } from "./robot/cookieRobot";
+import { WalletVaultService } from "./wallets";
 import { typeText } from "./human/humanPaste";
 import { rememberRunningProfile, forgetRunningProfile, clearRememberedProfiles } from "./sessionState";
 import type { IpcApi } from "../shared/ipc";
@@ -26,6 +28,8 @@ let _cookieParser: CookieParser | null = null;
 let _bundleService: BundleService | null = null;
 let _browserDataService: BrowserDataService | null = null;
 let _cookieRobot: CookieRobot | null = null;
+let _cookieLogImporter: CookieLogImporter | null = null;
+let _walletVaultService: WalletVaultService | null = null;
 
 export function getBrowserService(): BrowserService {
   if (!_browserService) _browserService = new BrowserService();
@@ -44,6 +48,15 @@ function toSerializableInstance(instance: any) {
     status: instance.status,
     proxy: instance.proxy
   };
+}
+
+function getWalletVaultService(): WalletVaultService {
+  if (!_walletVaultService) {
+    _walletVaultService = new WalletVaultService((profileId) =>
+      getBrowserService().getInstance(profileId)
+    );
+  }
+  return _walletVaultService;
 }
 
 function getFingerprintGenerator(): FingerprintGenerator {
@@ -69,6 +82,11 @@ function getProxyService(): ProxyService {
 function getCookieParser(): CookieParser {
   if (!_cookieParser) _cookieParser = new CookieParser();
   return _cookieParser;
+}
+
+function getCookieLogImporter(): CookieLogImporter {
+  if (!_cookieLogImporter) _cookieLogImporter = new CookieLogImporter();
+  return _cookieLogImporter;
 }
 
 function getBundleService(): BundleService {
@@ -388,8 +406,8 @@ export function registerIpcHandlers(): void {
     return getBrowserDataService().inspectZip(filePaths[0]);
   });
 
-  ipcMain.handle("browserData:inspect", async (_, zipPath: string) => {
-    return getBrowserDataService().inspectZip(zipPath);
+  ipcMain.handle("browserData:inspect", async (_, zipPath: string, password?: string) => {
+    return getBrowserDataService().inspectZip(zipPath, password);
   });
 
   ipcMain.handle("browserData:import", async (_, options: any) => {
@@ -398,6 +416,18 @@ export function registerIpcHandlers(): void {
       throw new Error("Stop the profile before importing browser data");
     }
     return getBrowserDataService().importFromZip(options);
+  });
+
+  ipcMain.handle("browserData:importAll", async (_, options: any) => {
+    const result = await getBrowserDataService().importAllFromZip(options);
+    if (result.profiles.length > 0) {
+      repositories.logRepository.add(
+        null,
+        "browser_data_imported",
+        `Imported ${result.profiles.length} browser profile(s) from ${options?.zipPath || "harvest zip"}`
+      );
+    }
+    return result;
   });
 
   // Bundles
@@ -735,7 +765,7 @@ export function registerIpcHandlers(): void {
   });
 
   // Browser
-  ipcMain.handle("browser:launch", async (_, profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId) => {
+  ipcMain.handle("browser:launch", async (_, profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId, options) => {
     if (!overrideValidation) {
       const fingerprint = getFingerprintGenerator().generate(fingerprintMode, fingerprintPresetId, manualFingerprint);
       const issues = getConsistencyEngine().validateFingerprint(fingerprint);
@@ -747,10 +777,23 @@ export function registerIpcHandlers(): void {
 
     const profile = repositories.profilesRepository.getById(profileId);
 
-    // Resolve the proxy from the explicit argument first, then fall back to the
-    // profile's own proxy assignment.
+    const launchOptions = (options || {}) as {
+      skipEgressCheck?: boolean;
+      egressMode?: "proxy" | "vpn" | "direct";
+      proxyId?: string | null;
+    };
+    const egressMode = launchOptions.egressMode || profile?.egress_mode || "proxy";
+
+    // Resolve the proxy from the per-launch override first, then the explicit
+    // argument, then the profile's own assignment. "direct" means no proxy.
     let proxy = undefined;
-    if (proxyId) {
+    if (egressMode === "direct") {
+      proxy = undefined;
+    } else if (launchOptions.proxyId !== undefined) {
+      proxy = launchOptions.proxyId
+        ? repositories.proxiesRepository.getById(launchOptions.proxyId)
+        : undefined;
+    } else if (proxyId) {
       proxy = repositories.proxiesRepository.getById(proxyId);
     } else if (profile?.proxy_id) {
       proxy = repositories.proxiesRepository.getById(profile.proxy_id);
@@ -758,12 +801,17 @@ export function registerIpcHandlers(): void {
 
     // Egress pre-flight is only meaningful when an expected geography is set,
     // and network/geolocation failures must not block the launch.
-    if (profile && profile.expected_geo_json) {
+    const shouldCheckEgress =
+      Boolean(profile?.expected_geo_json) &&
+      !launchOptions.skipEgressCheck &&
+      !profile?.egress_warning_disabled;
+
+    if (profile && shouldCheckEgress) {
       let egressCheck: Awaited<ReturnType<typeof EgressService.checkEgressMatch>> | null = null;
       try {
         egressCheck = await EgressService.checkEgressMatch(
           profileId,
-          profile.egress_mode || "proxy",
+          egressMode,
           proxy,
           profile.expected_geo_json
         );
@@ -777,7 +825,9 @@ export function registerIpcHandlers(): void {
 
       if (egressCheck) {
         if (!egressCheck.passed) {
-          throw new Error(`Egress check failed: ${egressCheck.mismatches.join("; ")}`);
+          // Let the renderer offer a matching proxy, direct launch, or a
+          // per-profile "don't warn again" choice.
+          return { ok: false, code: "EGRESS_MISMATCH", egress: egressCheck };
         }
         if (egressCheck.warnings.length > 0) {
           console.warn("[IRIS] Egress warnings:", egressCheck.warnings);
@@ -785,10 +835,25 @@ export function registerIpcHandlers(): void {
       }
     }
 
-    const instance = await getBrowserService().launch(profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, proxy);
+    // A profile with no start page falls back to the workspace default, so
+    // the "Default start URL" setting actually opens something.
+    const configuredStartUrl =
+      (typeof startUrl === "string" && startUrl.trim()) ||
+      profile?.start_url ||
+      repositories.settingsRepository.get().defaultStartUrl ||
+      undefined;
+
+    const instance = await getBrowserService().launch(
+      profileId,
+      fingerprintMode,
+      fingerprintPresetId,
+      manualFingerprint,
+      configuredStartUrl,
+      proxy
+    );
     rememberRunningProfile(profileId);
     repositories.logRepository.add(profileId, "profile_launched", `Profile launched with ${fingerprintMode} fingerprint`);
-    return toSerializableInstance(instance);
+    return { ok: true, instance: toSerializableInstance(instance) };
   });
 
   ipcMain.handle("browser:stop", async (_, profileId: string) => {
@@ -804,6 +869,34 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle("browser:getAllInstances", async () => {
     return getBrowserService().getAllInstances().map(toSerializableInstance);
+  });
+
+  ipcMain.handle("wallets:list", async (_, profileId: string) => {
+    return getWalletVaultService().list(profileId);
+  });
+
+  ipcMain.handle("wallets:extract", async (_, profileId: string, extensionId: string) => {
+    return getWalletVaultService().extract(profileId, extensionId);
+  });
+
+  ipcMain.handle(
+    "wallets:crack",
+    async (event, profileId: string, extensionId: string, wordlist: string, requestId: string) => {
+      return getWalletVaultService().crack(profileId, extensionId, wordlist, requestId, (progress) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send("wallets:progress", progress);
+        }
+      });
+    }
+  );
+
+  ipcMain.handle("wallets:cancel", async (_, requestId: string) => {
+    getWalletVaultService().cancel(requestId);
+    return true;
+  });
+
+  ipcMain.handle("wallets:saved", async (_, profileId: string) => {
+    return getWalletVaultService().savedPasswords(profileId);
   });
 
   ipcMain.handle("browser:stopAll", async () => {
@@ -844,7 +937,18 @@ export function registerIpcHandlers(): void {
 
   // General Settings
   ipcMain.handle("settings:get", async () => repositories.settingsRepository.get());
-  ipcMain.handle("settings:set", async (_, settings: any) => repositories.settingsRepository.set(settings));
+  ipcMain.handle("settings:set", async (_, settings: any) => {
+    repositories.settingsRepository.set(settings);
+    // "Launch at login" is an OS-level registration, so apply it now instead
+    // of waiting for the next start.
+    if (settings && Object.prototype.hasOwnProperty.call(settings, "launchAtLogin")) {
+      try {
+        app.setLoginItemSettings({ openAtLogin: settings.launchAtLogin === true });
+      } catch (error) {
+        console.warn("[IRIS] Could not update login item:", (error as Error).message);
+      }
+    }
+  });
   ipcMain.handle("settings:getDataDirectory", async () => repositories.settingsRepository.getDataDirectory(app.getPath("userData")));
   ipcMain.handle("settings:clearChromeData", async () => repositories.settingsRepository.clearChromeDataCaches(app.getPath("userData")));
   ipcMain.handle("settings:isOnboardingCompleted", async () => repositories.settingsRepository.isOnboardingCompleted());
@@ -990,6 +1094,112 @@ export function registerIpcHandlers(): void {
     } finally {
       await client.close();
     }
+  });
+
+  // Cookie logs -> profiles
+  ipcMain.handle("cookies:pickLogSource", async (_, kind: "folder" | "zip") => {
+    const result = await dialog.showOpenDialog({
+      title: kind === "folder" ? "Choose a folder of cookie logs" : "Choose a cookie log archive",
+      properties: kind === "folder" ? ["openDirectory"] : ["openFile"],
+      filters:
+        kind === "zip"
+          ? [
+              { name: "Cookie archives", extensions: ["zip", "rar", "7z"] },
+              { name: "All files", extensions: ["*"] }
+            ]
+          : undefined
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
+  });
+
+  ipcMain.handle("cookies:cancelLogImport", async () => {
+    _cookieLogImporter?.abort();
+  });
+
+  ipcMain.handle("cookies:inspectLogSource", async (_, sources: string[]) => {
+    const list = Array.isArray(sources)
+      ? sources.filter((source: unknown): source is string => typeof source === "string" && source.trim().length > 0)
+      : [];
+    if (list.length === 0) return { sources: [], needsPassword: false };
+    return getCookieLogImporter().inspect(list);
+  });
+
+  ipcMain.handle("cookies:importFromLogs", async (event, options) => {
+    const sources = Array.isArray(options?.sources)
+      ? options.sources.filter((source: unknown): source is string => typeof source === "string" && source.trim().length > 0)
+      : [];
+    if (sources.length === 0) throw new Error("Choose a folder or zip with cookie logs first");
+
+    const importer = getCookieLogImporter();
+    // Live profiles only: a soft-deleted profile must not block re-importing
+    // the same account, and the trash would otherwise hide every candidate.
+    const existingProfiles = repositories.profilesRepository.list(false);
+    const existingNames = existingProfiles.map((profile) => profile.name);
+    // Identity is the profile name itself ("Facebook · 10002325"), which is
+    // what the importer compares against, so short notes stay free of markers.
+    const existingAccounts = existingProfiles.flatMap((profile) => {
+      const iconPlatform = profile.icon?.startsWith("social:") ? profile.icon.slice("social:".length) : undefined;
+      // Cookie-log profiles without a known platform carry the cookie icon and
+      // are keyed as "unknown", which is also how the importer names them.
+      const platform = iconPlatform === "x" ? "twitter" : iconPlatform || "unknown";
+      const base = profile.name.replace(/\s#\d+$/, "").trim();
+      return base ? [`${platform}:${base}`] : [];
+    });
+
+    const result = await importer.run(
+      {
+        ...options,
+        sources,
+        onProgress: (progress) => {
+          try {
+            event.sender.send("cookies:logImportProgress", progress);
+          } catch {
+            // The window closed while the import was running.
+          }
+        }
+      },
+      {
+        existingNames,
+        existingAccounts,
+        // One coherent Windows Chrome device per imported session: a random OS
+        // draw makes Facebook treat the cookie as a new device.
+        generateFingerprint: (geo) => getFingerprintGenerator().generatePinned(geo),
+        createProfile: (input) =>
+          repositories.profilesRepository.create({
+            name: input.name,
+            note: input.note,
+            icon: input.icon,
+            status: "stopped",
+            fingerprint_mode: "random",
+            fingerprint_json: input.fingerprintJson,
+            expected_geo_json: input.expectedGeoJson,
+            source_browser: "cookie-log"
+          }),
+        importCookies: (profileId, cookies) => {
+          repositories.cookiesRepository.batchUpsert(profileId, cookies, "overwrite");
+        },
+        onProfileCreated: (profileId) => {
+          try {
+            const dir = path.join(app.getPath("userData"), "profiles", profileId);
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(path.join(dir, "cookies-pending"), String(Date.now()), "utf8");
+          } catch {
+            // The profile and cookies are already saved; the marker only forces
+            // the next launch to apply this import over Chrome's jar.
+          }
+        }
+      }
+    );
+
+    if (result.imported > 0) {
+      repositories.logRepository.add(
+        null,
+        "cookies_imported_from_logs",
+        `Imported ${result.imported} profile(s) from cookie logs (${result.valid} valid of ${result.candidates} candidates)`
+      );
+    }
+    return result;
   });
 
   // Cookie Robot

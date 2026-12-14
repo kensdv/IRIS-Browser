@@ -24,17 +24,38 @@ import type {
 import type { RunningInstance, InstanceStatusEvent } from "./browser";
 import type { Fingerprint, FingerprintPreset, FingerprintMode, FingerprintGeo, ConsistencyIssue, VerifierReport } from "./fingerprint";
 import type { Proxy, CreateProxy, UpdateProxy, ProxyCheckResult } from "./proxy";
-import type { ParsedCookie, ImportResult } from "./cookies";
+import type {
+  ParsedCookie,
+  ImportResult,
+  CookieLogImportOptions,
+  CookieLogImportResult,
+  CookieLogInspectResult,
+  CookieLogProgress
+} from "./cookies";
 import type { BundleManifest, BundleExportOptions, BundleImportResult } from "./bundles";
 import type { IrisportImportResult } from "./irisport";
+import type { EgressCheckResult, EgressLaunchOptions } from "./egress";
 import type {
+  BrowserDataBulkImportOptions,
+  BrowserDataBulkImportResult,
   BrowserDataCatalog,
   BrowserDataImportOptions,
   BrowserDataImportResult,
   StagedBrowserData
 } from "./browserData";
+import type {
+  WalletCrackProgress,
+  WalletCrackResult,
+  WalletVaultDetails,
+  WalletVaultEntry
+} from "./walletVault";
 
-export type { Profile, CreateProfile, Folder, CreateFolder, Tag, CreateTag, ActionLog, UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, FingerprintGeo, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, BundleManifest, BundleExportOptions, BundleImportResult, IrisportImportResult, Template, CreateTemplate, ProfileTask, CreateTask, Extension, CreateExtension, ApiToken, CreateApiToken, TeamMember, Workspace, BrowserDataCatalog, BrowserDataImportOptions, BrowserDataImportResult, StagedBrowserData };
+export type { Profile, CreateProfile, Folder, CreateFolder, Tag, CreateTag, ActionLog, UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, FingerprintGeo, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, CookieLogImportOptions, CookieLogImportResult, CookieLogInspectResult, CookieLogProgress, BundleManifest, BundleExportOptions, BundleImportResult, IrisportImportResult, Template, CreateTemplate, ProfileTask, CreateTask, Extension, CreateExtension, ApiToken, CreateApiToken, TeamMember, Workspace, BrowserDataCatalog, BrowserDataImportOptions, BrowserDataImportResult, BrowserDataBulkImportOptions, BrowserDataBulkImportResult, StagedBrowserData, WalletVaultEntry, WalletVaultDetails, WalletCrackProgress, WalletCrackResult };
+export type { EgressGeo, EgressCheckResult, EgressLaunchOptions } from "./egress";
+
+export type BrowserLaunchResult =
+  | { ok: true; instance: RunningInstance }
+  | { ok: false; code: "EGRESS_MISMATCH"; egress: EgressCheckResult };
 
 export interface DiscoveredProfile {
   browser: string;
@@ -123,6 +144,12 @@ export interface CookiesIPC {
   exportPlaywright: (profileId: string) => Promise<string>;
   exportRunning: (profileId: string) => Promise<ParsedCookie[]>;
   importRunning: (profileId: string, cookies: ParsedCookie[]) => Promise<{ imported: number }>;
+  pickLogSource: (kind: "folder" | "zip") => Promise<string | null>;
+  /** Check whether a folder/zip is readable and which archives need a password. */
+  inspectLogSource: (sources: string[]) => Promise<CookieLogInspectResult>;
+  importFromLogs: (options: CookieLogImportOptions) => Promise<CookieLogImportResult>;
+  cancelLogImport: () => Promise<void>;
+  onLogImportProgress: (callback: (event: CookieLogProgress) => void) => () => void;
 }
 
 export interface CookieRobotStatus {
@@ -161,10 +188,12 @@ export interface HumanIPC {
 export interface BrowserDataIPC {
   /** Open a file picker and inspect the chosen harvest zip. */
   pick: () => Promise<BrowserDataCatalog | null>;
-  /** Inspect a zip by absolute path. */
-  inspect: (zipPath: string) => Promise<BrowserDataCatalog>;
+  /** Inspect a zip by absolute path; a password unlocks an encrypted archive. */
+  inspect: (zipPath: string, password?: string) => Promise<BrowserDataCatalog>;
   /** Copy a profile from the zip into an IRIS profile. */
   import: (options: BrowserDataImportOptions) => Promise<BrowserDataImportResult>;
+  /** Create one IRIS profile per browser/profile in the zip. */
+  importAll: (options: BrowserDataBulkImportOptions) => Promise<BrowserDataBulkImportResult>;
 }
 
 export interface BundlesIPC {
@@ -206,12 +235,35 @@ export interface LogIPC {
 }
 
 export interface BrowserIPC {
-  launch: (profileId: string, fingerprintMode?: FingerprintMode, fingerprintPresetId?: string, manualFingerprint?: Fingerprint, startUrl?: string, overrideValidation?: boolean, proxyId?: string) => Promise<RunningInstance>;
+  launch: (
+    profileId: string,
+    fingerprintMode?: FingerprintMode,
+    fingerprintPresetId?: string,
+    manualFingerprint?: Fingerprint,
+    startUrl?: string,
+    overrideValidation?: boolean,
+    proxyId?: string,
+    options?: EgressLaunchOptions
+  ) => Promise<BrowserLaunchResult>;
   stop: (profileId: string) => Promise<boolean>;
   getInstance: (profileId: string) => Promise<RunningInstance | undefined>;
   getAllInstances: () => Promise<RunningInstance[]>;
   stopAll: () => Promise<void>;
   onStatus: (callback: (event: InstanceStatusEvent) => void) => () => void;
+}
+
+export interface WalletVaultIPC {
+  list: (profileId: string) => Promise<WalletVaultEntry[]>;
+  extract: (profileId: string, extensionId: string) => Promise<WalletVaultDetails>;
+  crack: (
+    profileId: string,
+    extensionId: string,
+    wordlist: string,
+    requestId: string
+  ) => Promise<WalletCrackResult>;
+  cancel: (requestId: string) => Promise<boolean>;
+  saved: (profileId: string) => Promise<Record<string, any>>;
+  onProgress: (callback: (progress: WalletCrackProgress) => void) => () => void;
 }
 
 export interface ApiIPC {
@@ -300,6 +352,7 @@ export interface IpcApi {
   proxies: ProxiesIPC;
   cookies: CookiesIPC;
   browserData: BrowserDataIPC;
+  wallets: WalletVaultIPC;
   bundles: BundlesIPC;
   irisport: IrisportIPC;
   egress: EgressIPC;

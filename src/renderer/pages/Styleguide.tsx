@@ -12,7 +12,10 @@ import {
   Tabs,
   Toast,
   Spinner,
-  EmptyState
+  EmptyState,
+  Magnetic,
+  SpringNumber,
+  SegmentedControl
 } from "../components/ui";
 import { useTheme } from "../components/ThemeProvider";
 
@@ -22,6 +25,8 @@ export function Styleguide() {
   const [toastOpen, setToastOpen] = useState(false);
   const [checked, setChecked] = useState(false);
   const [toggled, setToggled] = useState(false);
+  const [springValue, setSpringValue] = useState(1240);
+  const [segment, setSegment] = useState("all");
 
   const tableData = [
     { name: "Profile 1", status: "Active", lastUsed: "2 hours ago" },
@@ -182,6 +187,37 @@ export function Styleguide() {
               onClose={() => setToastOpen(false)}
             />
           )}
+        </section>
+
+        {/* Motion */}
+        <section className="mb-8">
+          <h2 className="text-lg font-medium text-iris-text mb-4">Motion</h2>
+          <div className="flex flex-wrap items-center gap-4">
+            <Magnetic strength={0.32}>
+              <Button variant="primary">Magnetic primary</Button>
+            </Magnetic>
+            <SegmentedControl
+              value={segment}
+              onChange={setSegment}
+              ariaLabel="Motion demo segment"
+              options={[
+                { value: "all", label: "All" },
+                { value: "running", label: "Running" },
+                { value: "idle", label: "Idle" }
+              ]}
+            />
+            <div className="flex items-center gap-2 rounded-[var(--iris-radius-md)] border border-iris-border bg-iris-bg-subtle px-3 py-1.5 shadow-[var(--iris-inset-depth)]">
+              <span className="text-[11px] uppercase tracking-[0.12em] text-iris-text-muted">Spring</span>
+              <SpringNumber value={springValue} className="text-sm font-semibold text-iris-text" />
+              <button
+                type="button"
+                onClick={() => setSpringValue((value) => value + 137)}
+                className="iris-tactile rounded-[var(--iris-radius-xs)] border border-iris-border bg-iris-bg-raised px-1.5 py-0.5 text-xs text-iris-text-dim hover:text-iris-text"
+              >
+                +137
+              </button>
+            </div>
+          </div>
         </section>
 
         {/* Spinner */}

@@ -29,21 +29,22 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
       {children}
       {modal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+          className="iris-animate-in fixed inset-0 z-50 flex items-center justify-center bg-[rgba(4,10,14,0.58)] p-4 backdrop-blur-[6px]"
           onClick={closeModal}
         >
           <div
-            className={`w-full mx-4 bg-iris-bg-raised border border-iris-border rounded-lg shadow-xl ${
+            className={`iris-scale-in w-full rounded-[var(--iris-radius-xl)] border border-iris-border bg-iris-bg-raised shadow-pop ${
               modal.size === "sm" ? "max-w-sm" : modal.size === "lg" ? "max-w-lg" : "max-w-md"
             }`}
             onClick={(e) => e.stopPropagation()}
           >
             {modal.title && (
-              <div className="flex items-center justify-between px-4 py-3 border-b border-iris-border">
-                <h2 className="text-base font-medium text-iris-text">{modal.title}</h2>
+              <div className="flex items-center justify-between border-b border-iris-border px-4 py-3">
+                <h2 className="text-base font-semibold tracking-[-0.01em] text-iris-text">{modal.title}</h2>
                 <button
                   onClick={closeModal}
-                  className="p-1 text-iris-text-dim hover:text-iris-text transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold rounded"
+                  className="iris-tactile grid h-7 w-7 place-items-center rounded-[var(--iris-radius-sm)] text-iris-text-dim hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent/35"
+                  aria-label="Close"
                 >
                   ✕
                 </button>

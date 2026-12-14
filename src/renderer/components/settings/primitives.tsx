@@ -72,7 +72,7 @@ export function SettingsRow({
   return (
     <div
       className={cn(
-        "flex items-center justify-between gap-4 border-t border-iris-border/70 first:border-t-0",
+        "iris-density-row flex items-center justify-between gap-4 border-t border-iris-border/70 first:border-t-0",
         compact ? "py-2 first:pt-0 last:pb-0" : "py-3 first:pt-0 last:pb-0",
         className
       )}

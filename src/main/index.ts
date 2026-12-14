@@ -169,13 +169,17 @@ function attachSmokeTest(win: BrowserWindow): void {
 }
 
 function createWindow(): BrowserWindow {
+  // "Start minimized" keeps the app in the taskbar instead of opening the
+  // workspace in front of whatever the user was doing.
+  const startMinimized = settingsRepository.get().startMinimized === true;
+
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
     minWidth: 1040,
     minHeight: 680,
     frame: false,
-    backgroundColor: "#0E1116",
+    backgroundColor: "#08141A",
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "../preload/index.js"),
@@ -189,6 +193,9 @@ function createWindow(): BrowserWindow {
 
   win.once("ready-to-show", () => {
     win.show();
+    if (startMinimized && !IS_SMOKE_TEST) {
+      win.minimize();
+    }
   });
 
   win.on("closed", () => {
@@ -255,6 +262,28 @@ function bootstrap(): void {
   setupLogging(userDataPath);
 
   writeLog("info", "[IRIS] Main process starting...");
+
+  // Apply startup preferences before the window exists, so the OS login item
+  // and the "start minimized" flag reflect what Settings says.
+  try {
+    const settings = settingsRepository.get();
+    app.setLoginItemSettings({ openAtLogin: settings.launchAtLogin === true });
+
+    const thirtyDays = 30 * 24 * 60 * 60 * 1000;
+    if (
+      settings.autoSignOut30Days &&
+      settings.lastActiveAt &&
+      Date.now() - settings.lastActiveAt > thirtyDays
+    ) {
+      // The local session is the API token. Rotating it signs out clients
+      // that have been idle for a month, without touching profiles.
+      settingsRepository.regenerateApiToken();
+      writeLog("info", "[IRIS] Local session expired after 30 days; API token rotated.");
+    }
+    settingsRepository.set({ lastActiveAt: Date.now() });
+  } catch (error) {
+    writeLog("warn", "[IRIS] Could not apply startup preferences:", error);
+  }
 
   registerWindowIpc();
 

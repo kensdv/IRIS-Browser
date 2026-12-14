@@ -10,6 +10,12 @@ import type {
   Template
 } from "../../../shared/ipc";
 import { OS_OPTIONS, type QuickOs } from "./QuickProfileMenu";
+import { PROFILE_NAME_MAX, clampText } from "../../../shared/limits";
+
+function generatedName(prefix: string, number: number): string {
+  const suffix = ` ${number}`;
+  return `${clampText(prefix || "Profile", Math.max(1, PROFILE_NAME_MAX - suffix.length))}${suffix}`;
+}
 
 interface BulkCreateDialogProps {
   isOpen: boolean;
@@ -150,7 +156,7 @@ export function BulkCreateDialog({
     const rows: PreviewRow[] = [];
     for (let i = 0; i < amount; i += 1) {
       rows.push({
-        name: `${prefix.trim() || "Profile"} ${startNumber + i}`,
+        name: generatedName(prefix.trim(), startNumber + i),
         source: "generated",
         meta: template ? `Template · ${template.name}` : selectedOs.label
       });
@@ -210,7 +216,7 @@ export function BulkCreateDialog({
       for (let i = 0; i < amount; i += 1) {
         jobs.push({
           data: {
-            name: `${prefix.trim() || "Profile"} ${startNumber + i}`,
+            name: generatedName(prefix.trim(), startNumber + i),
             fingerprint_mode: template?.fingerprint_mode || "random",
             fingerprint_preset_id: template?.fingerprint_preset_id,
             fingerprint_json: template?.fingerprint_json,
@@ -345,6 +351,7 @@ export function BulkCreateDialog({
               value={prefix}
               onChange={(event) => setPrefix(event.target.value)}
               placeholder="Profile"
+              maxLength={PROFILE_NAME_MAX - 4}
               className="h-8"
             />
           </label>

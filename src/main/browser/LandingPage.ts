@@ -41,24 +41,26 @@ function buildHtml(iconSvg: string, favicon: string): string {
 <style>
   :root {
     color-scheme: light dark;
-    --bg: #f5f7fa;
+    --bg: #eef6f8;
     --panel: #ffffff;
-    --line: #d8e0ea;
-    --text: #101828;
-    --muted: #475467;
-    --accent: #2563eb;
-    --soft: #eef3fb;
+    --line: #cfe1e6;
+    --text: #0a1f24;
+    --muted: #3c5a62;
+    --accent: #0b7285;
+    --accent-2: #0f7b52;
+    --soft: #e2f2f5;
     --font: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0e1116;
-      --panel: #151a21;
-      --line: #2a3442;
-      --text: #f2f4f7;
-      --muted: #b8c0cc;
-      --accent: #5b8def;
-      --soft: #1a2029;
+      --bg: #08141a;
+      --panel: #12262e;
+      --line: #1f3d47;
+      --text: #eaf6f8;
+      --muted: #b6cbd1;
+      --accent: #2dd4e8;
+      --accent-2: #3fd99b;
+      --soft: #12262e;
     }
   }
   * { box-sizing: border-box; }
@@ -82,7 +84,9 @@ function buildHtml(iconSvg: string, favicon: string): string {
     height: 76px;
     margin: 0 auto 18px;
     display: block;
-    filter: drop-shadow(0 8px 18px rgba(74, 14, 26, 0.22));
+    filter: drop-shadow(0 10px 24px rgba(45, 212, 232, 0.22));
+    border-radius: 18px;
+    overflow: hidden;
   }
   .mark svg { width: 100%; height: 100%; display: block; }
   h1 {
@@ -125,8 +129,10 @@ function buildHtml(iconSvg: string, favicon: string): string {
   .feature .dot {
     flex: none;
     width: 6px; height: 6px; border-radius: 50%;
-    background: var(--accent);
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
   }
+  .feature strong { color: var(--text); }
+  .feature:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
   footer {
     margin-top: 34px;
     text-align: center;

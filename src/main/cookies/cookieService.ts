@@ -45,9 +45,12 @@ export class CookieService {
             if (existing && existing.has(`${cookie.domain}|${cookie.name}|${cookie.path}`)) {
               return true;
             }
+            // __Secure-* and __Host-* names are only accepted on a secure
+            // origin; some harvesters record secure=false for them.
+            const secure = cookie.secure === 1 || /^(__Secure-|__Host-)/i.test(cookie.name);
             // Chrome requires SameSite=None cookies to be Secure. An imported
             // cookie that is not secure would otherwise be rejected silently.
-            const sameSite = cookie.same_site === "none" && cookie.secure !== 1
+            const sameSite = cookie.same_site === "none" && !secure
               ? "Lax"
               : this.normalizeSameSite(cookie.same_site);
             const hasDomain = Boolean(cookie.domain && cookie.domain.trim());
@@ -69,7 +72,7 @@ export class CookieService {
               path: cookie.path || "/",
               expires: cookie.expires ? Math.floor(cookie.expires / 1000) : undefined,
               httpOnly: cookie.http_only === 1,
-              secure: cookie.secure === 1,
+              secure,
               sameSite
             });
             return true;

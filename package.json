@@ -1,6 +1,6 @@
 {
   "name": "iris-browser",
-  "version": "0.1.15",
+  "version": "0.1.20",
   "description": "Anti-detect browser",
   "main": "dist/main/index.js",
   "scripts": {
@@ -60,9 +60,11 @@
     "vitest": "^2.1.8"
   },
   "dependencies": {
+    "@zip.js/zip.js": "^2.27.0",
     "adm-zip": "^0.5.16",
     "better-sqlite3": "^13.2.0",
     "chrome-remote-interface": "^0.34.0",
+    "flag-icons": "^7.8.0",
     "https-proxy-agent": "^7.0.5",
     "lucide-react": "^1.90.0",
     "node-fetch": "^2.7.0",
@@ -71,6 +73,7 @@
     "react-router-dom": "^7.18.7",
     "resedit": "^3.1.1",
     "sharp": "^0.35.6",
+    "socks-proxy-agent": "^8.0.5",
     "zustand": "^5.1.0"
   },
   "build": {

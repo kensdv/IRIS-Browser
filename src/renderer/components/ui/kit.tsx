@@ -26,11 +26,12 @@ export function PageHeader({ title, subtitle, eyebrow, actions, className }: Pag
     <div className={cn("flex flex-wrap items-start justify-between gap-4", className)}>
       <div className="min-w-0">
         {eyebrow && (
-          <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.08em] text-iris-text-muted">
+          <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-iris-border bg-iris-bg-subtle px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-iris-text-muted">
+            <span className="h-1 w-1 rounded-full bg-iris-accent" />
             {eyebrow}
           </div>
         )}
-        <h1 className="text-[20px] font-semibold leading-tight tracking-[-0.01em] text-iris-text">
+        <h1 className="text-[20px] font-semibold leading-tight tracking-[-0.025em] text-iris-text">
           {title}
         </h1>
         {subtitle && <div className="mt-1 text-[13px] text-iris-text-dim">{subtitle}</div>}
@@ -52,7 +53,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-lg border border-iris-border bg-iris-bg-raised",
+        "iris-card rounded-[var(--iris-radius-lg)] border border-iris-border bg-iris-bg-raised",
         className
       )}
       {...props}
@@ -79,7 +80,7 @@ const iconButtonVariants: Record<IconButtonVariant, string> = {
   ghost: "text-iris-text-dim hover:text-iris-text hover:bg-iris-bg-hover",
   outline:
     "border border-iris-border bg-iris-bg-raised text-iris-text-dim hover:text-iris-text hover:border-iris-border-light hover:bg-iris-bg-hover",
-  solid: "bg-iris-accent text-white hover:bg-iris-accent-hi",
+  solid: "bg-iris-accent text-iris-accent-ink hover:bg-iris-accent-hi",
   danger: "text-iris-text-dim hover:text-iris-danger hover:bg-iris-danger-soft"
 };
 
@@ -98,10 +99,10 @@ export function IconButton({
       aria-label={label}
       title={label}
       className={cn(
-        "inline-grid place-items-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent/35 disabled:opacity-40 disabled:cursor-not-allowed",
+        "iris-tactile inline-grid place-items-center rounded-[var(--iris-radius-md)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent/35 disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100",
         size === "sm" ? "h-7 w-7" : "h-8 w-8",
         iconButtonVariants[variant],
-        active && "bg-iris-accent-soft text-iris-accent",
+        active && "bg-iris-accent-soft text-iris-accent shadow-[inset_0_0_0_1px_var(--iris-accent-soft)]",
         className
       )}
       {...props}
@@ -174,28 +175,63 @@ export function SegmentedControl<T extends string>({
   ariaLabel,
   className
 }: SegmentedControlProps<T>) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [indicator, setIndicator] = useState<{ left: number; width: number } | null>(null);
+  const activeIndex = options.findIndex((option) => option.value === value);
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+
+    const measure = () => {
+      const buttons = track.querySelectorAll<HTMLButtonElement>("[data-seg]");
+      const active = buttons[activeIndex];
+      if (!active) return;
+      setIndicator({ left: active.offsetLeft, width: active.offsetWidth });
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [activeIndex, options.length]);
+
   return (
     <div
+      ref={trackRef}
       role="group"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-md border border-iris-border bg-iris-bg-subtle p-0.5",
+        "relative inline-flex items-center gap-0.5 rounded-[var(--iris-radius-md)] border border-iris-border bg-iris-bg-subtle p-0.5 shadow-[var(--iris-inset-depth)]",
         className
       )}
     >
+      {indicator && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute bottom-0.5 top-0.5 rounded-[7px] bg-[linear-gradient(180deg,var(--iris-accent-hi),var(--iris-accent))] shadow-[0_2px_10px_-2px_var(--iris-accent-glow),inset_0_1px_0_rgba(255,255,255,0.25)]"
+          style={{
+            left: indicator.left,
+            width: indicator.width,
+            transition:
+              "left var(--iris-dur) var(--iris-ease-spring), width var(--iris-dur) var(--iris-ease-spring)"
+          }}
+        />
+      )}
       {options.map((option) => {
         const active = option.value === value;
         return (
           <button
             key={option.value}
+            data-seg
             type="button"
             aria-pressed={active}
             title={option.title ?? option.label}
             onClick={() => onChange(option.value)}
             className={cn(
-              "inline-flex h-6 items-center justify-center gap-1.5 rounded-[5px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent/35",
+              "iris-tactile relative z-10 inline-flex h-6 items-center justify-center gap-1.5 rounded-[7px] px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent/35 active:scale-100",
               active
-                ? "bg-iris-accent text-white"
+                ? cn("text-iris-accent-ink", !indicator && "bg-iris-accent")
                 : "text-iris-text-dim hover:bg-iris-bg-hover hover:text-iris-text"
             )}
           >
@@ -268,7 +304,7 @@ export function Menu({
             id={panelId}
             role="menu"
             className={cn(
-              "iris-animate-in absolute top-[calc(100%+6px)] z-50 min-w-[200px] rounded-md border border-iris-border bg-iris-bg-raised p-1 shadow-pop",
+              "iris-animate-in absolute top-[calc(100%+6px)] z-50 min-w-[200px] rounded-[var(--iris-radius-md)] border border-iris-border bg-iris-bg-raised/95 p-1 shadow-pop backdrop-blur-md",
               align === "right" ? "right-0" : "left-0",
               panelClassName
             )}
@@ -349,7 +385,7 @@ export function EmptyState({ title, description, action, icon, bullets, classNam
         className
       )}
     >
-      <div className="mb-4 grid h-12 w-12 place-items-center rounded-lg border border-iris-border bg-iris-bg-raised">
+      <div className="mb-4 grid h-12 w-12 place-items-center rounded-[var(--iris-radius-lg)] border border-iris-border bg-[linear-gradient(180deg,var(--iris-bg-hover),var(--iris-bg-raised))] shadow-[var(--iris-rim),var(--iris-shadow-card)]">
         {icon ?? <Logo size={26} />}
       </div>
       <h3 className="text-[15px] font-semibold text-iris-text">{title}</h3>

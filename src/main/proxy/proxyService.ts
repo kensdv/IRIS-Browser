@@ -53,8 +53,8 @@ export class ProxyService {
 
   /**
    * Verify that a proxy actually routes traffic, then enrich it with the
-   * egress IP and its geolocation. HTTP(S) proxies are exercised end to end;
-   * SOCKS/SSH proxies get a TCP reachability check (no socks agent bundled).
+   * egress IP and its geolocation. HTTP(S), SOCKS4 and SOCKS5 proxies are
+   * exercised end to end so the stored country/city can match a profile.
    */
   async checkProxy(proxy: Proxy, targetUrl: string = "https://api.ipify.org?format=json"): Promise<ProxyCheckResult> {
     const startTime = Date.now();
@@ -71,9 +71,9 @@ export class ProxyService {
         };
       }
 
-      if (proxy.type === "socks5" || proxy.type === "ssh") {
-        // A TCP connect proves nothing for SOCKS5: the proxy can be up and
-        // still reject bad credentials. Perform the handshake and CONNECT.
+      if (proxy.type === "ssh") {
+        // A TCP connect proves nothing: the proxy can be up and still reject
+        // bad credentials. Perform the handshake and CONNECT.
         const result = await this.testSocks5(proxy, "example.com", 443);
         return {
           proxyId: proxy.id,
@@ -83,23 +83,19 @@ export class ProxyService {
         };
       }
 
-      if (proxy.type === "socks4") {
-        const reachable = await this.testTcp(proxy.host, proxy.port, 6000);
-        return {
-          proxyId: proxy.id,
-          success: reachable,
-          error: reachable ? undefined : `Cannot reach ${proxy.host}:${proxy.port}`,
-          responseTime: Date.now() - startTime
-        };
-      }
-
       const auth = proxy.username
         ? `${encodeURIComponent(proxy.username)}:${encodeURIComponent(proxy.password || "")}@`
         : "";
       const agentUrl = `${proxy.type}://${auth}${proxy.host}:${proxy.port}`;
-      const HttpsProxyAgent = require("https-proxy-agent");
       const fetch = require("node-fetch");
-      const agent = new HttpsProxyAgent(agentUrl);
+      let agent: any;
+      if (proxy.type.startsWith("socks")) {
+        const { SocksProxyAgent } = require("socks-proxy-agent");
+        agent = new SocksProxyAgent(agentUrl);
+      } else {
+        const { HttpsProxyAgent } = require("https-proxy-agent");
+        agent = new HttpsProxyAgent(agentUrl);
+      }
 
       const response = await fetch(targetUrl, { agent, timeout: 10000 });
       if (!response.ok) {

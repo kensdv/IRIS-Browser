@@ -15,10 +15,13 @@ export interface Settings {
   usePatchedEngine?: boolean;
   /* Octo-parity preferences */
   theme?: "light" | "dark" | "system";
+  accent?: string;
   compactDensity?: boolean;
   autoSignOut30Days?: boolean;
   workspaceEmail?: string;
   workspaceLabel?: string;
+  /** Last time the app was opened, used by autoSignOut30Days. */
+  lastActiveAt?: number;
 }
 
 // The canonical settings table (migration 001) is a key/value store:
@@ -38,10 +41,12 @@ type SettingsColumn =
   | "onboarding_completed"
   | "use_patched_engine"
   | "theme"
+  | "accent"
   | "compact_density"
   | "auto_sign_out_30_days"
   | "workspace_email"
-  | "workspace_label";
+  | "workspace_label"
+  | "last_active_at";
 
 const FIELD_TO_COLUMN: Record<keyof Settings, SettingsColumn> = {
   apiToken: "api_token",
@@ -56,10 +61,12 @@ const FIELD_TO_COLUMN: Record<keyof Settings, SettingsColumn> = {
   onboardingCompleted: "onboarding_completed",
   usePatchedEngine: "use_patched_engine",
   theme: "theme",
+  accent: "accent",
   compactDensity: "compact_density",
   autoSignOut30Days: "auto_sign_out_30_days",
   workspaceEmail: "workspace_email",
-  workspaceLabel: "workspace_label"
+  workspaceLabel: "workspace_label",
+  lastActiveAt: "last_active_at"
 };
 
 const BOOLEAN_FIELDS: (keyof Settings)[] = [
@@ -72,7 +79,7 @@ const BOOLEAN_FIELDS: (keyof Settings)[] = [
   "autoSignOut30Days"
 ];
 
-const NUMBER_FIELDS: (keyof Settings)[] = ["apiPort"];
+const NUMBER_FIELDS: (keyof Settings)[] = ["apiPort", "lastActiveAt"];
 
 interface TableInfo {
   name: string;

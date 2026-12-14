@@ -9,7 +9,7 @@ interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
 
 export function Select({ label, error, options, className, ...props }: SelectProps) {
   const baseStyles =
-    "h-[34px] w-full cursor-pointer rounded-md border border-iris-border bg-iris-bg-raised px-2.5 text-[13px] text-iris-text transition-colors hover:border-iris-border-light focus-visible:border-iris-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent/20 disabled:cursor-not-allowed disabled:opacity-50";
+    "h-[34px] w-full cursor-pointer rounded-[var(--iris-radius-md)] border border-iris-border bg-iris-bg-inset px-2.5 text-[13px] text-iris-text shadow-[var(--iris-inset-depth)] transition-[border-color,box-shadow,background-color] duration-200 ease-[var(--iris-ease-out)] hover:border-iris-border-light hover:bg-iris-bg-raised focus-visible:border-iris-accent focus-visible:bg-iris-bg-raised focus-visible:outline-none focus-visible:shadow-[var(--iris-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50";
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -19,7 +19,7 @@ export function Select({ label, error, options, className, ...props }: SelectPro
       <select
         className={cn(
           baseStyles,
-          error && "border-iris-danger focus-visible:border-iris-danger focus-visible:ring-iris-danger/20",
+          error && "border-iris-danger focus-visible:border-iris-danger focus-visible:shadow-[0_0_0_3px_var(--iris-danger-soft)]",
           className
         )}
         {...props}

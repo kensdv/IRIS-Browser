@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import https from "https";
@@ -36,6 +37,7 @@ function writeMarker(dir: string, marker: CacheMarker): void {
 }
 
 function findManifestDir(root: string): string | undefined {
+  if (!root || !fs.existsSync(root)) return undefined;
   if (fs.existsSync(path.join(root, "manifest.json"))) return root;
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
@@ -57,7 +59,93 @@ function crxZipOffset(buffer: Buffer): number {
   return 0;
 }
 
-function extractArchive(archivePath: string, target: string): void {
+function readVarint(buffer: Buffer, start: number): { value: number; next: number } {
+  let value = 0;
+  let shift = 0;
+  let i = start;
+  while (i < buffer.length) {
+    const byte = buffer[i++];
+    value += (byte & 0x7f) * Math.pow(2, shift);
+    if ((byte & 0x80) === 0) break;
+    shift += 7;
+  }
+  return { value, next: i };
+}
+
+/**
+ * The CRX3 header carries the public key that defines the extension id.
+ * Chrome adds it to the installed manifest as `key`; a plain Web Store zip
+ * does not. Injecting it keeps the original id, so the harvested vault
+ * (`Local Extension Settings/<id>`) is still found after a fresh install.
+ */
+/** Chrome id = first 16 bytes of SHA-256(public key), nibbles mapped to a-p. */
+function extensionIdForKey(key: Buffer): string {
+  const hash = crypto.createHash("sha256").update(key).digest();
+  let id = "";
+  for (let i = 0; i < 16; i++) {
+    id += String.fromCharCode(97 + (hash[i] >> 4));
+    id += String.fromCharCode(97 + (hash[i] & 0x0f));
+  }
+  return id;
+}
+
+/** All public keys in a CRX3 header (a CRX can carry several proofs). */
+function crxPublicKeys(buffer: Buffer): Buffer[] {
+  const keys: Buffer[] = [];
+  if (buffer.length < 12 || buffer.toString("ascii", 0, 4) !== "Cr24") return keys;
+  if (buffer.readUInt32LE(4) !== 3) return keys;
+  const headerSize = buffer.readUInt32LE(8);
+  const header = buffer.subarray(12, 12 + headerSize);
+  let i = 0;
+  while (i < header.length) {
+    const tag = header[i++];
+    const field = tag >> 3;
+    const wire = tag & 7;
+    if (wire === 2) {
+      const len = readVarint(header, i);
+      i = len.next;
+      if (field === 2 || field === 3) {
+        // AsymmetricKeyProof { bytes public_key = 1; bytes signature = 2; }
+        const msg = header.subarray(i, i + len.value);
+        let j = 0;
+        while (j < msg.length) {
+          const t = msg[j++];
+          const innerField = t >> 3;
+          const innerWire = t & 7;
+          if (innerWire === 2) {
+            const l = readVarint(msg, j);
+            j = l.next;
+            if (innerField === 1) keys.push(Buffer.from(msg.subarray(j, j + l.value)));
+            j += l.value;
+          } else if (innerWire === 0) {
+            const l = readVarint(msg, j);
+            j = l.next;
+          } else {
+            break;
+          }
+        }
+      }
+      i += len.value;
+    } else if (wire === 0) {
+      const len = readVarint(header, i);
+      i = len.next;
+    } else {
+      break;
+    }
+  }
+  return keys;
+}
+
+export function crxPublicKey(buffer: Buffer, expectedId?: string): Buffer | undefined {
+  const keys = crxPublicKeys(buffer);
+  if (expectedId) {
+    const match = keys.find((key) => extensionIdForKey(key) === expectedId);
+    if (match) return match;
+  }
+  return keys[0];
+}
+
+function extractArchive(archivePath: string, target: string, expectedId?: string): void {
   const raw = fs.readFileSync(archivePath);
   const offset = crxZipOffset(raw);
   const zipBuffer = offset > 0 ? raw.subarray(offset) : raw;
@@ -65,6 +153,23 @@ function extractArchive(archivePath: string, target: string): void {
   fs.mkdirSync(target, { recursive: true });
   const zip = new AdmZip(zipBuffer);
   zip.extractAllTo(target, true);
+
+  if (offset > 0) {
+    const key = crxPublicKey(raw, expectedId);
+    const manifestDir = findManifestDir(target);
+    if (key && manifestDir) {
+      const manifestPath = path.join(manifestDir, "manifest.json");
+      try {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+        if (!manifest.key) {
+          manifest.key = key.toString("base64");
+          fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+        }
+      } catch {
+        /* a malformed manifest is reported later */
+      }
+    }
+  }
 }
 
 function download(url: string, redirects = 0): Promise<Buffer> {
@@ -137,7 +242,7 @@ async function prepareFileExtension(extension: Extension): Promise<string | unde
   }
 
   try {
-    extractArchive(sourcePath, unpacked);
+    extractArchive(sourcePath, unpacked, webstoreId(extension));
     writeMarker(dir, {
       sourcePath,
       sourceMtime: stat.mtimeMs,
@@ -170,16 +275,19 @@ async function prepareWebstoreExtension(extension: Extension): Promise<string | 
     return cachedManifest;
   }
 
+  // The Web Store returns 204 ("no update") for some extensions when
+  // prodversion is old (MetaMask, for one). Advertise a current engine so the
+  // CRX is served.
   const url =
     `https://clients2.google.com/service/update2/crx?response=redirect` +
-    `&prodversion=120.0.0.0&acceptformat=crx2,crx3&x=id%3D${id}%26uc`;
+    `&prodversion=158.0.0.0&acceptformat=crx2,crx3&x=id%3D${id}%26uc`;
   try {
     console.log(`[IRIS] Downloading extension ${extension.name} (${id}) from the Chrome Web Store`);
     const crx = await download(url);
     fs.mkdirSync(dir, { recursive: true });
     const crxPath = path.join(dir, `${id}.crx`);
     fs.writeFileSync(crxPath, crx);
-    extractArchive(crxPath, unpacked);
+    extractArchive(crxPath, unpacked, id);
     writeMarker(dir, { webstoreId: id, downloadedAt: Date.now() });
     const manifestDir = findManifestDir(unpacked);
     if (!manifestDir) {

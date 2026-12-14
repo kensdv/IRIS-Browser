@@ -5,14 +5,14 @@ import { cn } from "../../../lib/utils";
 import type { Tag } from "../../../../shared/ipc";
 
 const TAG_COLORS = [
-  "#5B8DEF",
-  "#22A06B",
-  "#D97706",
+  "#0B7285",
+  "#0F7B52",
+  "#B7791F",
   "#C2410C",
-  "#9333EA",
-  "#DB2777",
+  "#6D5BD0",
+  "#C2417A",
   "#0891B2",
-  "#65A30D"
+  "#5B8C2A"
 ];
 
 interface TagSelectorProps {

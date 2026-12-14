@@ -28,8 +28,9 @@ export function Tooltip({ content, children, position = "top" }: TooltipProps) {
       {children}
       {isVisible && (
         <div
+          role="tooltip"
           className={cn(
-            "pointer-events-none absolute z-50 whitespace-nowrap rounded-md border border-iris-border bg-iris-bg-raised px-2 py-1 text-[11px] font-medium text-iris-text shadow-pop",
+            "iris-pop-in pointer-events-none absolute z-50 whitespace-nowrap rounded-[var(--iris-radius-sm)] border border-iris-border bg-iris-bg-raised px-2 py-1 text-[11px] font-medium text-iris-text shadow-pop",
             positionStyles[position]
           )}
         >

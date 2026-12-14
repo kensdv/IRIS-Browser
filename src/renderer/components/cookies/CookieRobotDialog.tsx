@@ -177,7 +177,12 @@ export function CookieRobotDialog({
       if (onLaunchProfile) {
         await onLaunchProfile();
       } else {
-        await window.iris.browser.launch(profileId);
+        const result = await window.iris.browser.launch(profileId);
+        if (result && result.ok === false) {
+          throw new Error(
+            `IP does not match this profile (${result.egress.mismatches.join("; ")}). Launch it from Profiles to pick a proxy or continue direct.`
+          );
+        }
       }
       for (let attempt = 0; attempt < 20; attempt++) {
         await delay(1000);

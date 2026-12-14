@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Button } from "./ui";
-import { ArrowRight, Check, Plus, Folder as FolderIcon } from "lucide-react";
+import { Logo } from "./brand";
+import { ArrowRight, Check, Plus } from "lucide-react";
 
 interface OnboardingProps {
   onComplete: () => void;
@@ -31,13 +32,13 @@ export function Onboarding({ onComplete }: OnboardingProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="bg-iris-bg-raised border border-iris-border rounded-lg p-8 max-w-lg w-full">
+    <div className="iris-animate-in fixed inset-0 z-50 flex items-center justify-center bg-[rgba(4,10,14,0.6)] p-4 backdrop-blur-md">
+      <div className="iris-scale-in w-full max-w-lg rounded-[var(--iris-radius-2xl)] border border-iris-border bg-iris-bg-raised p-8 shadow-pop">
         {step === 1 && (
           <div className="space-y-6">
             <div className="text-center">
-              <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-iris-accent flex items-center justify-center">
-                <FolderIcon className="w-10 h-10 text-iris-gold" />
+              <div className="mx-auto mb-4 h-20 w-20 overflow-hidden rounded-2xl shadow-glow ring-1 ring-iris-accent/30">
+                <Logo size={80} className="rounded-none" />
               </div>
               <h1 className="text-2xl font-bold text-iris-text mb-2">Welcome to IRIS Browser</h1>
               <p className="text-iris-text-dim">
@@ -45,7 +46,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
               </p>
             </div>
             <div className="flex justify-end">
-              <Button onClick={() => setStep(2)}>
+              <Button magnetic onClick={() => setStep(2)}>
                 Get Started
                 <ArrowRight className="w-4 h-4 ml-2" />
               </Button>

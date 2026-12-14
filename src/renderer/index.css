@@ -18,6 +18,9 @@
   --color-iris-accent: var(--iris-accent);
   --color-iris-accent-hi: var(--iris-accent-hi);
   --color-iris-accent-soft: var(--iris-accent-soft);
+  --color-iris-accent-ink: var(--iris-accent-ink);
+  --color-iris-accent-2: var(--iris-accent-2);
+  --color-iris-accent-2-soft: var(--iris-accent-2-soft);
 
   --color-iris-gold: var(--iris-gold);
   --color-iris-gold-soft: var(--iris-gold-soft);
@@ -40,9 +43,12 @@
   --shadow-pop: var(--iris-shadow-pop);
   --shadow-glow: var(--iris-shadow-glow);
 
-  --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
+  --radius-xs: var(--iris-radius-xs);
+  --radius-sm: var(--iris-radius-sm);
+  --radius-md: var(--iris-radius-md);
+  --radius-lg: var(--iris-radius-lg);
+  --radius-xl: var(--iris-radius-xl);
+  --radius-2xl: var(--iris-radius-2xl);
 }
 
 html,
@@ -58,9 +64,88 @@ body {
   color: var(--iris-text);
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: var(--iris-text-base);
+  font-feature-settings: "cv02" 1, "cv03" 1, "cv04" 1, "cv11" 1;
   position: relative;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--iris-accent-soft);
+  color: var(--iris-text);
+}
+
+/* Numeric discipline: every counter, timer, percentage and price uses
+   tabular figures so digits never jitter horizontally while animating. */
+.iris-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "cv11" 1;
+}
+
+/* Tactile press: springy scale on pointer-down, snappy release. */
+.iris-tactile {
+  transition:
+    transform var(--iris-dur-fast) var(--iris-ease-spring),
+    background-color var(--iris-dur) var(--iris-ease-out),
+    border-color var(--iris-dur) var(--iris-ease-out),
+    box-shadow var(--iris-dur) var(--iris-ease-out),
+    color var(--iris-dur) var(--iris-ease-out),
+    opacity var(--iris-dur) var(--iris-ease-out);
+}
+
+.iris-tactile:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Soft lift used by cards, rows and menu items. */
+.iris-lift {
+  transition:
+    transform var(--iris-dur) var(--iris-ease-out),
+    box-shadow var(--iris-dur) var(--iris-ease-out),
+    border-color var(--iris-dur) var(--iris-ease-out),
+    background-color var(--iris-dur) var(--iris-ease-out);
+}
+
+.iris-lift:hover {
+  transform: translateY(-1px);
+}
+
+/* A subtle top rim light gives flat surfaces a tactile edge. */
+.iris-rim {
+  box-shadow: var(--iris-rim);
+}
+
+/* Diagonal specular sweep for skeleton / live-activity states. */
+.iris-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.iris-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.07) 45%,
+    rgba(255, 255, 255, 0.12) 50%,
+    rgba(255, 255, 255, 0.07) 55%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+  animation: iris-shimmer-sweep 1.6s var(--iris-ease-soft) infinite;
+}
+
+[data-theme="light"] .iris-shimmer::after {
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.55) 45%,
+    rgba(255, 255, 255, 0.9) 50%,
+    rgba(255, 255, 255, 0.55) 55%,
+    transparent 80%
+  );
 }
 
 /* Quiet light surface behind the app shell. */
@@ -79,25 +164,28 @@ body::before {
   isolation: isolate;
 }
 
-button {
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-}
+@layer base {
+  button {
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+  }
 
-button:disabled {
-  cursor: not-allowed;
-}
+  button:disabled {
+    cursor: not-allowed;
+  }
 
-img,
-svg {
-  display: block;
-}
+  img,
+  svg {
+    display: block;
+  }
 
-/* Focus visible styles using gold token */
-*:focus-visible {
-  outline: 2px solid var(--iris-gold);
-  outline-offset: 2px;
+  /* Focus visible styles using the Aura accent token. In the base layer so a
+     component's focus-visible:outline-none + ring utilities can replace it. */
+  *:focus-visible {
+    outline: 2px solid var(--iris-accent);
+    outline-offset: 2px;
+  }
 }
 
 /* Electron draggable regions */
@@ -137,6 +225,18 @@ svg {
   background: var(--iris-border-strong);
   border: 3px solid transparent;
   background-clip: padding-box;
+}
+
+/* Density: compact tightens table rows and settings rows without changing
+   the layout structure, so large profile lists fit more per screen. */
+[data-density="compact"] tr.h-10,
+[data-density="compact"] td.h-10 {
+  height: 2rem;
+}
+
+[data-density="compact"] .iris-density-row {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
 }
 
 /* Surfaces */
@@ -202,7 +302,41 @@ svg {
 }
 
 .iris-animate-in {
-  animation: iris-fade-in 0.16s ease-out;
+  animation: iris-fade-in var(--iris-dur) var(--iris-ease-soft) both;
+}
+
+@keyframes iris-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.iris-scale-in {
+  animation: iris-scale-in var(--iris-dur) var(--iris-ease-spring) both;
+}
+
+@keyframes iris-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.iris-pop-in {
+  animation: iris-pop-in var(--iris-dur) var(--iris-ease-spring) both;
 }
 
 @keyframes iris-slide-in {
@@ -217,5 +351,63 @@ svg {
 }
 
 .iris-slide-in {
-  animation: iris-slide-in 0.2s ease-out;
+  animation: iris-slide-in var(--iris-dur-slow) var(--iris-ease-out) both;
+}
+
+@keyframes iris-shimmer-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes iris-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.35);
+  }
+}
+
+.iris-breathe {
+  animation: iris-breathe 2.4s var(--iris-ease-soft) infinite;
+}
+
+@keyframes iris-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes iris-toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.iris-toast-progress {
+  transform-origin: left;
+  animation: iris-toast-progress linear forwards;
+}
+
+/* Respect the OS motion preference: keep state changes, drop travel. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .iris-lift:hover {
+    transform: none;
+  }
 }

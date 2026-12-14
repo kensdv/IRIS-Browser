@@ -69,6 +69,57 @@ export class FingerprintGenerator {
   }
 
   /**
+   * A single realistic desktop machine (Windows Chrome), used for imported
+   * cookie sessions.
+   *
+   * Cookie logs were minted on someone's real device. A random OS draw (Linux
+   * on a session created on Windows, Android UA with a desktop screen) reads as
+   * "new device" to Facebook and friends, which then refuses the session. One
+   * stable, coherent device per profile — with the cookie's country pinned —
+   * looks like the machine that created the cookies.
+   */
+  generatePinned(geo?: FingerprintGeo): Fingerprint {
+    const base: Fingerprint = {
+      fingerprintVersion: 2,
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      platform: "Win32",
+      appVersion: "5.0 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      vendor: "Google Inc.",
+      language: "en-US",
+      languages: ["en-US", "en"],
+      timezone: "America/New_York",
+      locale: "en-US",
+      screen: {
+        width: 1920,
+        height: 1080,
+        availWidth: 1920,
+        availHeight: 1040,
+        colorDepth: 24,
+        pixelRatio: 1
+      },
+      hardware: {
+        hardwareConcurrency: 8,
+        deviceMemory: 8
+      },
+      webgl: {
+        vendor: "Google Inc.",
+        renderer: "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0)"
+      },
+      canvasNoiseSeed: Math.floor(Math.random() * 100000),
+      audioNoiseSeed: Math.floor(Math.random() * 100000),
+      fonts: ["Arial", "Times New Roman", "Calibri", "Verdana"],
+      webrtcMode: "proxy",
+      mediaDevices: {
+        audioInput: 1,
+        audioOutput: 1,
+        videoInput: 1
+      }
+    };
+    return this.applyGeo(base, geo);
+  }
+
+  /**
    * Pin the fingerprint to the user's chosen country/timezone. Locale drives
    * language, locale and the languages list together so analyzers never see a
    * "en-US navigator, de-DE Intl" mismatch.

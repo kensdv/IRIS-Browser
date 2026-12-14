@@ -21,7 +21,7 @@ export interface BrandingProfile {
 }
 
 const ICON_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256];
-const BADGE_COLORS = ["#2E6BE6", "#7C3AED", "#DB2777", "#DC2626", "#D97706", "#059669", "#0891B2", "#4F46E5"];
+const BADGE_COLORS = ["#0B7285", "#0F7B52", "#B7791F", "#1A7F8C", "#2F9E6B", "#0A5E6E", "#3F8F5A", "#8A6A1F"];
 
 function shortHash(value: string): string {
   return crypto.createHash("sha1").update(value).digest("hex").slice(0, 10);
@@ -38,29 +38,42 @@ function badgeColor(profile: BrandingProfile): string {
   return BADGE_COLORS[hash % BADGE_COLORS.length];
 }
 
-function readLogoInner(): string {
+let cachedLogoDataUri: string | null | undefined;
+
+function readLogoDataUri(): string | null {
+  if (cachedLogoDataUri !== undefined) return cachedLogoDataUri;
   const candidates = [
-    path.join(app.getAppPath(), "assets", "branding", "iris-logo-icon.svg"),
-    path.join(process.resourcesPath, "app.asar", "assets", "branding", "iris-logo-icon.svg"),
-    path.join(process.resourcesPath, "assets", "branding", "iris-logo-icon.svg")
+    path.join(app.getAppPath(), "assets", "branding", "aura-logo.png"),
+    path.join(process.resourcesPath, "app.asar", "assets", "branding", "aura-logo.png"),
+    path.join(process.resourcesPath, "assets", "branding", "aura-logo.png"),
+    path.join(app.getAppPath(), "assets", "branding", "aura-logo-1024.png"),
+    path.join(process.resourcesPath, "app.asar", "assets", "branding", "aura-logo-1024.png")
   ];
   for (const candidate of candidates) {
     try {
-      const raw = fs.readFileSync(candidate, "utf8");
-      const inner = raw.replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>[\s\S]*$/, "");
-      if (inner.trim()) return inner;
+      if (fs.existsSync(candidate)) {
+        cachedLogoDataUri = `data:image/png;base64,${fs.readFileSync(candidate).toString("base64")}`;
+        return cachedLogoDataUri;
+      }
     } catch {
       // Try the next location.
     }
   }
-  // Minimal fallback: burgundy ring with a gold accent.
+  cachedLogoDataUri = null;
+  return null;
+}
+
+function readLogoInner(): string {
+  const dataUri = readLogoDataUri();
+  if (dataUri) {
+    return `<image href="${dataUri}" x="0" y="0" width="64" height="64" preserveAspectRatio="xMidYMid slice"/>`;
+  }
+  // Minimal fallback: deep teal disc with an Aura cyan/green ribbon.
   return `
-    <circle cx="32" cy="32" r="28" fill="#4A0E1A"/>
-    <circle cx="32" cy="32" r="22" fill="#8B2E3E"/>
-    <path d="M 32 4 A 28 28 0 0 1 56.25 46 L 51 43 A 22 22 0 0 0 32 10 Z" fill="#D4AF37"/>
-    <circle cx="32" cy="32" r="16" fill="#4A0E1A"/>
-    <circle cx="32" cy="32" r="10" fill="#2A0A10"/>
-    <circle cx="29" cy="29" r="3" fill="#F5F5F5"/>`;
+    <circle cx="32" cy="32" r="30" fill="#0E1C22"/>
+    <path d="M 14 44 C 22 20, 42 20, 50 44" fill="none" stroke="#2DD4E8" stroke-width="7" stroke-linecap="round"/>
+    <path d="M 14 20 C 22 44, 42 44, 50 20" fill="none" stroke="#3FD99B" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="32" cy="32" r="5" fill="#E7B567"/>`;
 }
 
 function escapeXml(value: string): string {
@@ -87,7 +100,8 @@ export function buildIconSvg(profile: BrandingProfile): string {
     : escapeXml((profile.name || "IRIS").trim().charAt(0).toUpperCase() || "I");
   const fontSize = isSingleGlyph ? 54 : 60;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-    <g transform="scale(4)">${logo}</g>
+    <defs><clipPath id="irisMarkClip"><rect x="0" y="0" width="256" height="256" rx="56" ry="56"/></clipPath></defs>
+    <g clip-path="url(#irisMarkClip)"><g transform="scale(4)">${logo}</g></g>
     <circle cx="196" cy="196" r="56" fill="#ffffff"/>
     <circle cx="196" cy="196" r="47" fill="${color}"/>
     <text x="196" y="${196 + fontSize * 0.36}" font-family="Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, Segoe UI, Arial, sans-serif" font-size="${fontSize}" font-weight="600" fill="#ffffff" text-anchor="middle">${glyph}</text>
@@ -137,7 +151,8 @@ async function buildIco(profile: BrandingProfile, target: string): Promise<void>
 /** The plain IRIS mark, without a profile badge. */
 export function buildGenericIconSvg(): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-    <g transform="scale(4)">${readLogoInner()}</g>
+    <defs><clipPath id="irisMarkClip"><rect x="0" y="0" width="256" height="256" rx="56" ry="56"/></clipPath></defs>
+    <g clip-path="url(#irisMarkClip)"><g transform="scale(4)">${readLogoInner()}</g></g>
   </svg>`;
 }
 

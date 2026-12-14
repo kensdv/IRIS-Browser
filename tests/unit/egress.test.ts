@@ -38,4 +38,57 @@ describe('EgressService', () => {
     expect(EgressService.getTimezoneFromGeo('AE', 'Dubai')).toBe('Asia/Dubai');
     expect(EgressService.getTimezoneFromGeo('XX', 'Unknown')).toBe('UTC');
   });
+
+  const actualNigeria = {
+    ip: '197.210.1.1',
+    country: 'Nigeria',
+    countryCode: 'NG',
+    region: 'Lagos',
+    city: 'Lagos',
+    asn: 'AS29465',
+    ipType: 'residential' as const,
+    timezone: 'Africa/Lagos'
+  };
+
+  it('matches an ISO country code against the full name ip-api returns', async () => {
+    vi.spyOn(EgressService, 'getCurrentEgress').mockResolvedValue(actualNigeria);
+
+    const result = await EgressService.checkEgressMatch(
+      'profile-1',
+      'proxy',
+      undefined,
+      JSON.stringify({ country: 'NG', timezone: 'Africa/Lagos' })
+    );
+
+    expect(result.passed).toBe(true);
+    expect(result.mismatches).toEqual([]);
+  });
+
+  it('does not compare a city or timezone the profile never specified', async () => {
+    vi.spyOn(EgressService, 'getCurrentEgress').mockResolvedValue(actualNigeria);
+
+    const result = await EgressService.checkEgressMatch(
+      'profile-2',
+      'proxy',
+      undefined,
+      JSON.stringify({ country: 'NG' })
+    );
+
+    expect(result.passed).toBe(true);
+    expect(result.mismatches).toEqual([]);
+  });
+
+  it('still reports a real country mismatch', async () => {
+    vi.spyOn(EgressService, 'getCurrentEgress').mockResolvedValue(actualNigeria);
+
+    const result = await EgressService.checkEgressMatch(
+      'profile-3',
+      'proxy',
+      undefined,
+      JSON.stringify({ country: 'US', timezone: 'America/New_York' })
+    );
+
+    expect(result.passed).toBe(false);
+    expect(result.mismatches.join(' ')).toContain('Country mismatch');
+  });
 });

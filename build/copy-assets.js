@@ -11,6 +11,8 @@ if (!fs.existsSync(destDir)) {
 
 // Copy branding assets
 const brandingFiles = [
+  'aura-logo.png',
+  'aura-logo-1024.png',
   'iris-logo-full.svg',
   'iris-logo-icon.svg',
   'iris-logo-mono.svg',

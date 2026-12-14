@@ -6,6 +6,14 @@ export interface BundleManifest {
     name: string;
     note?: string;
     startUrl?: string;
+    startUrls?: string[];
+    bookmarks?: unknown;
+    storage?: unknown;
+    extensions?: unknown;
+    icon?: string;
+    flags?: string;
+    sourceBrowser?: string;
+    sourceOs?: string;
   };
   fingerprint?: any;
   proxy?: {

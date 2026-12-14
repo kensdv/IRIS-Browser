@@ -1,25 +1,11 @@
 import { exec } from "child_process";
 import { promisify } from "util";
+import type { EgressGeo, EgressCheckResult } from "../../shared/egress";
 
 const execAsync = promisify(exec);
 
-export interface GeoData {
-  ip: string;
-  country: string;
-  region: string;
-  city: string;
-  asn: string;
-  ipType: "residential" | "isp" | "datacenter" | "vpn";
-  timezone: string;
-}
-
-export interface EgressCheckResult {
-  passed: boolean;
-  actual: GeoData;
-  expected: GeoData | null;
-  mismatches: string[];
-  warnings: string[];
-}
+export type GeoData = EgressGeo;
+export type { EgressCheckResult } from "../../shared/egress";
 
 export class EgressService {
   private static currentEgress: GeoData | null = null;
@@ -39,7 +25,7 @@ export class EgressService {
       try {
         const options: any = {};
         if (proxy) {
-          options.agent = new (require("https-proxy-agent"))(proxy);
+          options.agent = this.proxyAgent(proxy);
         }
         const response = await fetch(endpoint, options);
         if (response.ok) {
@@ -51,6 +37,27 @@ export class EgressService {
     }
 
     throw new Error("Failed to get public IP from all endpoints");
+  }
+
+  /**
+   * node-fetch needs a real Agent instance. Passing the Proxy row straight to
+   * https-proxy-agent (or using the module object as a constructor) fails, and
+   * SOCKS5 proxies need their own agent, so build the URL here.
+   */
+  private static proxyAgent(proxy: any): any {
+    const type = String(proxy.type || "http").toLowerCase();
+    const auth = proxy.username
+      ? `${encodeURIComponent(proxy.username)}:${encodeURIComponent(proxy.password || "")}@`
+      : "";
+    const url = `${type}://${auth}${proxy.host}:${proxy.port}`;
+
+    if (type.startsWith("socks")) {
+      const { SocksProxyAgent } = require("socks-proxy-agent");
+      return new SocksProxyAgent(url);
+    }
+
+    const { HttpsProxyAgent } = require("https-proxy-agent");
+    return new HttpsProxyAgent(url);
   }
 
   static async geolocateIP(ip: string): Promise<GeoData> {
@@ -69,12 +76,15 @@ export class EgressService {
     // Infer IP type
     const ipType = this.inferIPType(asn, data.isp);
 
-    // Derive timezone from country/region (simplified)
-    const timezone = this.getTimezoneFromGeo(data.country, data.region);
+    // ip-api returns the IANA timezone; only fall back to the small mapping
+    // when an endpoint omits it.
+    const countryCode = String(data.countryCode || "").toUpperCase();
+    const timezone = data.timezone || this.getTimezoneFromGeo(countryCode, data.region);
 
     return {
       ip: data.query,
       country: data.country,
+      countryCode,
       region: data.regionName,
       city: data.city,
       asn,
@@ -155,28 +165,36 @@ export class EgressService {
     expectedGeoJson?: string
   ): Promise<EgressCheckResult> {
     const actual = await this.getCurrentEgress(egressMode === "proxy" ? proxy : undefined);
-    const expected = expectedGeoJson ? JSON.parse(expectedGeoJson) : null;
+    const expected: EgressGeo | null = expectedGeoJson ? JSON.parse(expectedGeoJson) : null;
 
     const mismatches: string[] = [];
     const warnings: string[] = [];
 
     if (expected) {
-      // Country must match
-      if (actual.country !== expected.country) {
-        mismatches.push(`Country mismatch: expected ${expected.country}, got ${actual.country}`);
+      const expectedCountry = String(expected.countryCode || expected.country || "").trim();
+      const actualCountry = String(actual.countryCode || actual.country || "").trim();
+
+      if (expectedCountry && !this.countryMatches(expectedCountry, actualCountry, expected.country, actual.country)) {
+        mismatches.push(
+          `Country mismatch: expected ${expected.countryCode || expected.country}, got ${
+            actual.countryCode || actual.country
+          }`
+        );
       }
 
-      // City should match
-      if (actual.city !== expected.city) {
-        if (actual.region === expected.region) {
-          warnings.push(`City mismatch: expected ${expected.city}, got ${actual.city} (same region)`);
-        } else {
-          mismatches.push(`City mismatch: expected ${expected.city}, got ${actual.city} (different region)`);
+      // Only compare fields the profile actually specifies. A Quick Profile
+      // that picks a country and timezone must not fail because it has no city.
+      if (expected.city && actual.city) {
+        if (this.normalize(expected.city) !== this.normalize(actual.city)) {
+          if (expected.region && actual.region && this.normalize(expected.region) === this.normalize(actual.region)) {
+            warnings.push(`City mismatch: expected ${expected.city}, got ${actual.city} (same region)`);
+          } else {
+            mismatches.push(`City mismatch: expected ${expected.city}, got ${actual.city} (different region)`);
+          }
         }
       }
 
-      // Timezone should match
-      if (actual.timezone !== expected.timezone) {
+      if (expected.timezone && actual.timezone && expected.timezone !== actual.timezone) {
         mismatches.push(`Timezone mismatch: expected ${expected.timezone}, got ${actual.timezone}`);
       }
 
@@ -195,6 +213,29 @@ export class EgressService {
       mismatches,
       warnings
     };
+  }
+
+  private static normalize(value?: string): string {
+    return String(value || "").trim().toLowerCase();
+  }
+
+  /**
+   * Expected geo may carry either an ISO code ("NG") or a full country name
+   * ("Nigeria"), depending on where the profile came from. Compare both forms
+   * so a code never falsely mismatches the full name returned by ip-api.
+   */
+  private static countryMatches(
+    expected: string,
+    actual: string,
+    expectedName?: string,
+    actualName?: string
+  ): boolean {
+    if (!expected) return true;
+    if (this.normalize(expected) === this.normalize(actual)) return true;
+    if (expectedName && actualName && this.normalize(expectedName) === this.normalize(actualName)) {
+      return true;
+    }
+    return false;
   }
 
   static startEgressPoll(callback: (egress: GeoData) => void): void {

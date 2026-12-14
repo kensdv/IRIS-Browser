@@ -7,6 +7,7 @@ import { TagSelector } from "./TagSelector";
 import { StorageTab, type StorageSettings } from "./StorageTab";
 import { AdditionalTab } from "./AdditionalTab";
 import type { Folder, Proxy, Tag, Template } from "../../../../shared/ipc";
+import { PROFILE_NAME_MAX, PROFILE_NOTE_MAX } from "../../../../shared/limits";
 
 interface GeneralTabProps {
   icon: string;
@@ -133,11 +134,12 @@ export function GeneralTab(props: GeneralTabProps) {
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Input
-            label="Profile name"
+            label={`Profile name (${name.length}/${PROFILE_NAME_MAX})`}
             value={name}
             onChange={(e) => onNameChange(e.target.value)}
             placeholder="Profile name"
             error={nameError}
+            maxLength={PROFILE_NAME_MAX}
             required
           />
           <Select
@@ -194,11 +196,12 @@ export function GeneralTab(props: GeneralTabProps) {
           </div>
 
           <Textarea
-            label="Description"
+            label={`Description (${note.length}/${PROFILE_NOTE_MAX})`}
             value={note}
             onChange={(e) => onNoteChange(e.target.value)}
             placeholder="Optional description"
             rows={2}
+            maxLength={PROFILE_NOTE_MAX}
           />
         </div>
       </section>

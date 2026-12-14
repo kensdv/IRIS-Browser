@@ -29,7 +29,7 @@
   !define MUI_FINISHPAGE_TEXT "${PRODUCT_NAME} has been installed on your computer.$\r$\n$\r$\nClick 'Finish' to close the Setup Wizard."
 !endif
 
-; Progress page colors (burgundy background, white text).
+; Progress page colors (deep teal background, white text).
 !ifndef MUI_INSTFILESPAGE_COLORS
-  !define MUI_INSTFILESPAGE_COLORS "FFFFFF 4A0E1A"
+  !define MUI_INSTFILESPAGE_COLORS "FFFFFF 0E1C22"
 !endif

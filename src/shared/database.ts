@@ -31,6 +31,7 @@ export interface Profile {
   imported_at?: number;
   egress_mode?: "proxy" | "vpn" | "direct";
   expected_geo_json?: string;
+  egress_warning_disabled?: 0 | 1;
 
   /* Octo-parity fields */
   icon?: string;
@@ -236,6 +237,7 @@ export interface CreateProfile {
   imported_at?: number;
   egress_mode?: "proxy" | "vpn" | "direct";
   expected_geo_json?: string;
+  egress_warning_disabled?: 0 | 1;
   icon?: string;
   start_urls_json?: string;
   bookmarks_json?: string;

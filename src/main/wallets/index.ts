@@ -1,0 +1,1 @@
+export { WalletVaultService } from "./walletVaultService";

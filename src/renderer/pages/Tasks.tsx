@@ -143,7 +143,7 @@ function ProfilePickerModal({ open, mode, profiles, onClose, onConfirm }: Picker
                     className={cn(
                       "grid h-4 w-4 shrink-0 place-items-center rounded border",
                       active
-                        ? "border-iris-accent bg-iris-accent text-white"
+                        ? "border-iris-accent bg-iris-accent text-iris-accent-ink"
                         : "border-iris-border bg-iris-bg-base"
                     )}
                     aria-hidden="true"

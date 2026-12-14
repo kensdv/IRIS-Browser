@@ -9,7 +9,7 @@ playwright-report/
 test-results/
 ui-shots/
 # Local cookie fixtures and probe scripts used for manual verification
-Cookies/
+/Cookies/
 probe-*.js
 tmp-*.js
 package.log

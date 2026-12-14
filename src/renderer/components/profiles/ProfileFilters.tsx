@@ -90,16 +90,22 @@ export function FolderTabs({
           event.preventDefault();
           onDropProfile(id === "all" || id === "ungrouped" ? null : id);
         }}
+        title={`${label} (${count})`}
         className={cn(
-          "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-gold",
+          "inline-flex h-7 w-[136px] shrink-0 items-center gap-1.5 overflow-hidden rounded-md border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent",
           active
             ? "border-iris-accent-hi/50 bg-iris-accent-soft text-iris-text"
             : "border-transparent text-iris-text-dim hover:bg-iris-bg-hover hover:text-iris-text"
         )}
       >
         {color && <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />}
-        <span className="max-w-[140px] truncate">{label}</span>
-        <span className={cn("text-[10px] tabular-nums", active ? "text-iris-text-dim" : "text-iris-text-muted")}>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span
+          className={cn(
+            "shrink-0 text-[10px] tabular-nums",
+            active ? "text-iris-text-dim" : "text-iris-text-muted"
+          )}
+        >
           {count}
         </span>
       </button>
@@ -246,7 +252,7 @@ export function ProfileFilters({
             <TagIcon className="h-3.5 w-3.5" />
             Tags
             {selectedTagIds.size > 0 && (
-              <span className="rounded bg-iris-accent px-1.5 text-[10px] font-semibold text-white">
+              <span className="rounded bg-iris-accent px-1.5 text-[10px] font-semibold text-iris-accent-ink">
                 {selectedTagIds.size}
               </span>
             )}
@@ -269,7 +275,7 @@ export function ProfileFilters({
             <span
               className={cn(
                 "grid h-3.5 w-3.5 place-items-center rounded border",
-                noTags ? "border-iris-accent bg-iris-accent text-white" : "border-iris-border"
+                noTags ? "border-iris-accent bg-iris-accent text-iris-accent-ink" : "border-iris-border"
               )}
             >
               {noTags && <Check className="h-2.5 w-2.5" />}
@@ -291,7 +297,7 @@ export function ProfileFilters({
                 <span
                   className={cn(
                     "grid h-3.5 w-3.5 shrink-0 place-items-center rounded border",
-                    active ? "border-iris-accent bg-iris-accent text-white" : "border-iris-border"
+                    active ? "border-iris-accent bg-iris-accent text-iris-accent-ink" : "border-iris-border"
                   )}
                   style={!active ? { borderColor: `${tag.color}66` } : undefined}
                 >
@@ -334,7 +340,7 @@ export function ProfileFilters({
             <Filter className="h-3.5 w-3.5" />
             Filters
             {activeFilterCount > 0 && (
-              <span className="rounded bg-iris-accent px-1.5 text-[10px] font-semibold text-white">
+              <span className="rounded bg-iris-accent px-1.5 text-[10px] font-semibold text-iris-accent-ink">
                 {activeFilterCount}
               </span>
             )}

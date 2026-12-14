@@ -4,6 +4,7 @@ import {
   Boxes,
   CheckCircle,
   ChevronLeft,
+  Cookie,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
@@ -32,6 +33,7 @@ import {
 } from "../components/ui";
 import { ProfilePanel } from "../components/profiles/ProfilePanel";
 import { CookieRobotDialog } from "../components/cookies/CookieRobotDialog";
+import { EgressMismatchDialog } from "../components/profiles/EgressMismatchDialog";
 import {
   DEFAULT_COLUMNS,
   OPTIONAL_COLUMNS,
@@ -52,6 +54,8 @@ import {
 import { QuickProfileMenu, OS_OPTIONS, type QuickOs } from "../components/profiles/QuickProfileMenu";
 import { COUNTRY_OPTIONS } from "../../shared/geo";
 import { BulkCreateDialog } from "../components/profiles/BulkCreateDialog";
+import { CookieLogImportDialog } from "../components/profiles/CookieLogImportDialog";
+import { BrowserHarvestImportDialog } from "../components/profiles/BrowserHarvestImportDialog";
 import { cn } from "../lib/utils";
 import type {
   BundleExportOptions,
@@ -59,6 +63,8 @@ import type {
   ConsistencyIssue,
   CreateProfile,
   DiscoveredProfile,
+  EgressCheckResult,
+  EgressLaunchOptions,
   Fingerprint,
   FingerprintGeo,
   FingerprintMode,
@@ -73,6 +79,13 @@ import type {
   Template,
   VerifierReport
 } from "../../shared/ipc";
+import {
+  PROFILE_NAME_MAX,
+  PROFILE_NOTE_MAX,
+  clampText,
+  clampProfileName,
+  clampProfileNote
+} from "../../shared/limits";
 
 const PROFILE_LIMIT = 350;
 const PAGE_SIZES = [10, 25, 50, 100];
@@ -169,6 +182,11 @@ export function Profiles() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState<Profile | undefined>();
   const [consistencyIssues, setConsistencyIssues] = useState<ConsistencyIssue[]>([]);
+  const [egressPrompt, setEgressPrompt] = useState<{
+    profile: ProfileWithTags;
+    egress: EgressCheckResult;
+  } | null>(null);
+  const [egressBusy, setEgressBusy] = useState(false);
   const [verifyingProfileId, setVerifyingProfileId] = useState<string | null>(null);
   const [verifierReport, setVerifierReport] = useState<VerifierReport | null>(null);
   const [quickCreating, setQuickCreating] = useState(false);
@@ -176,6 +194,8 @@ export function Profiles() {
   const [quickCountry, setQuickCountry] = useState("US");
   const [quickTimezone, setQuickTimezone] = useState("America/New_York");
   const [bulkCreateOpen, setBulkCreateOpen] = useState(false);
+  const [cookieLogOpen, setCookieLogOpen] = useState(false);
+  const [harvestImportOpen, setHarvestImportOpen] = useState(false);
 
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportingProfileId, setExportingProfileId] = useState<string | null>(null);
@@ -399,7 +419,8 @@ export function Profiles() {
       const match = pattern.exec(profile.name);
       if (match) highest = Math.max(highest, Number(match[1]));
     }
-    return `${prefix} ${highest + 1}`;
+    const suffix = ` ${highest + 1}`;
+    return `${clampText(prefix, Math.max(1, PROFILE_NAME_MAX - suffix.length))}${suffix}`;
   };
 
   const handleCreate = () => {
@@ -476,7 +497,9 @@ export function Profiles() {
         await window.iris.log.add(
           targetId,
           "browser_data_imported",
-          `Imported ${result.filesCopied} files, ${result.cookiesAdded} cookies, ${result.extensionsImported} extensions from ${stagedBrowserData.folder}`
+          `Imported ${result.filesCopied} files, ${result.cookiesAdded} cookies, ${result.extensionsImported} extensions${
+            result.wallets && result.wallets.length > 0 ? `, wallets: ${result.wallets.join(", ")}` : ""
+          } from ${stagedBrowserData.folder}`
         );
       } catch (error) {
         await window.iris.log.add(
@@ -533,7 +556,10 @@ export function Profiles() {
         // every later Start. "manual" means "use the fingerprint_json below".
         fingerprint_mode: geo ? "manual" : mode,
         fingerprint_preset_id: geo ? undefined : presetId,
-        fingerprint_json: JSON.stringify(fingerprint)
+        fingerprint_json: JSON.stringify(fingerprint),
+        expected_geo_json: geo
+          ? JSON.stringify({ country: geo.country, timezone: geo.timezone, locale: geo.locale })
+          : undefined
       };
       const created = await window.iris.profiles.create(data);
       if (template?.tag_ids_json) {
@@ -589,7 +615,7 @@ export function Profiles() {
     await reload();
   };
 
-  const launchProfile = async (profileId: string) => {
+  const launchProfile = async (profileId: string, options?: EgressLaunchOptions) => {
     const profile = profiles.find((item) => item.id === profileId);
     if (!profile) return;
     const mode = (profile.fingerprint_mode as FingerprintMode) || "preset";
@@ -602,20 +628,69 @@ export function Profiles() {
       return;
     }
     try {
-      await window.iris.browser.launch(
+      const result = await window.iris.browser.launch(
         profileId,
         mode,
         presetId,
         manual,
         profile.start_url,
         false,
-        profile.proxy_id
+        profile.proxy_id,
+        options
       );
+      if (result && result.ok === false) {
+        if (result.code === "EGRESS_MISMATCH") {
+          setEgressPrompt({ profile, egress: result.egress });
+        }
+        return;
+      }
       await window.iris.profiles.updateLastLaunched(profileId);
       await window.iris.log.add(profileId, "profile_launched", `Profile launched: ${profile.name}`);
       await reload();
     } catch (error) {
       alert(`Launch failed: ${(error as Error).message}`);
+    }
+  };
+
+  const handleEgressUseProxy = async (proxy: Proxy) => {
+    if (!egressPrompt) return;
+    const { profile } = egressPrompt;
+    setEgressBusy(true);
+    try {
+      await window.iris.profiles.update(profile.id, {
+        proxy_id: proxy.id,
+        egress_mode: "proxy"
+      });
+      setEgressPrompt(null);
+      await launchProfile(profile.id, {
+        proxyId: proxy.id,
+        egressMode: "proxy"
+      });
+    } catch (error) {
+      alert(`Could not apply proxy: ${(error as Error).message}`);
+    } finally {
+      setEgressBusy(false);
+    }
+  };
+
+  const handleEgressContinueDirect = async (dontWarnAgain: boolean) => {
+    if (!egressPrompt) return;
+    const { profile } = egressPrompt;
+    setEgressBusy(true);
+    try {
+      if (dontWarnAgain) {
+        await window.iris.profiles.update(profile.id, { egress_warning_disabled: 1 });
+      }
+      setEgressPrompt(null);
+      await launchProfile(profile.id, {
+        egressMode: "direct",
+        proxyId: null,
+        skipEgressCheck: true
+      });
+    } catch (error) {
+      alert(`Launch failed: ${(error as Error).message}`);
+    } finally {
+      setEgressBusy(false);
     }
   };
 
@@ -697,11 +772,12 @@ export function Profiles() {
 
   const handleQuickEditSave = async () => {
     if (!quickEditProfile || !quickEditName.trim()) return;
+    const name = clampProfileName(quickEditName);
     await window.iris.profiles.update(quickEditProfile.id, {
-      name: quickEditName.trim(),
-      note: quickEditNote.trim() || undefined
+      name,
+      note: (clampProfileNote(quickEditNote.trim()) as string) || undefined
     });
-    await window.iris.log.add(quickEditProfile.id, "profile_updated", `Quick edit: ${quickEditName.trim()}`);
+    await window.iris.log.add(quickEditProfile.id, "profile_updated", `Quick edit: ${name}`);
     setQuickEditProfile(null);
     await reload();
   };
@@ -993,7 +1069,7 @@ export function Profiles() {
   const handleCreateFolder = async () => {
     const name = prompt("Folder name:");
     if (!name?.trim()) return;
-    await window.iris.folders.create({ name: name.trim(), color: "#2E6BE6" });
+    await window.iris.folders.create({ name: name.trim(), color: "#0B7285" });
     await reload();
   };
 
@@ -1135,6 +1211,7 @@ export function Profiles() {
             <QuickProfileMenu templates={templates} creating={quickCreating} onCreate={requestQuickCreate} />
             <Button
               size="sm"
+              magnetic
               onClick={() => window.dispatchEvent(new CustomEvent("iris:create-profile"))}
             >
               <Plus className="h-3.5 w-3.5" />
@@ -1161,6 +1238,13 @@ export function Profiles() {
               </MenuItem>
               <MenuItem icon={<Monitor className="h-3.5 w-3.5" />} onSelect={handleDiscovery}>
                 Import from this machine
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem icon={<Cookie className="h-3.5 w-3.5" />} onSelect={() => setCookieLogOpen(true)}>
+                Import Cookie from LOG files
+              </MenuItem>
+              <MenuItem icon={<Boxes className="h-3.5 w-3.5" />} onSelect={() => setHarvestImportOpen(true)}>
+                Import Browser Harvest (.zip)
               </MenuItem>
             </Menu>
           </div>
@@ -1591,17 +1675,21 @@ export function Profiles() {
         <ModalShell title="Quick edit" onClose={() => setQuickEditProfile(null)}>
           <div className="space-y-3">
             <Input
-              label="Name"
+              label={`Name (${quickEditName.length}/${PROFILE_NAME_MAX})`}
               value={quickEditName}
               onChange={(event) => setQuickEditName(event.target.value)}
+              maxLength={PROFILE_NAME_MAX}
               autoFocus
             />
             <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-iris-text-dim">Description</span>
+              <span className="text-xs font-medium text-iris-text-dim">
+                Description ({quickEditNote.length}/{PROFILE_NOTE_MAX})
+              </span>
               <textarea
                 value={quickEditNote}
                 onChange={(event) => setQuickEditNote(event.target.value)}
                 rows={3}
+                maxLength={PROFILE_NOTE_MAX}
                 placeholder="Optional description"
                 className="w-full resize-y rounded-md border border-iris-border bg-iris-bg-inset px-2.5 py-2 text-[13px] text-iris-text placeholder:text-iris-text-muted focus:border-iris-accent focus:outline-none focus:ring-2 focus:ring-iris-accent/20"
               />
@@ -2042,6 +2130,18 @@ export function Profiles() {
         </ModalShell>
       )}
 
+      {egressPrompt && (
+        <EgressMismatchDialog
+          profileName={egressPrompt.profile.name}
+          egress={egressPrompt.egress}
+          proxies={proxies}
+          busy={egressBusy}
+          onUseProxy={handleEgressUseProxy}
+          onContinueDirect={handleEgressContinueDirect}
+          onClose={() => setEgressPrompt(null)}
+        />
+      )}
+
       {robotProfileId && (
         <CookieRobotDialog
           isOpen
@@ -2055,6 +2155,22 @@ export function Profiles() {
           onFinished={() => reload()}
         />
       )}
+
+      <CookieLogImportDialog
+        isOpen={cookieLogOpen}
+        onClose={() => setCookieLogOpen(false)}
+        onImported={() => {
+          void reload();
+        }}
+      />
+
+      <BrowserHarvestImportDialog
+        isOpen={harvestImportOpen}
+        onClose={() => setHarvestImportOpen(false)}
+        onImported={() => {
+          void reload();
+        }}
+      />
 
       <ProfilePanel
         isOpen={panelOpen}

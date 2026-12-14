@@ -29,7 +29,7 @@ function createDIBHeader(width, height) {
   return buffer;
 }
 
-// Fill with burgundy color (#4A0E1A) = R=74, G=14, B=26
+// Fill with deep teal (#0E1C22) = R=14, G=28, B=34
 function createBurgundyPixelData(width, height) {
   const rowSize = Math.ceil((width * 24) / 32) * 4; // Padded to 4 bytes
   const pixelData = Buffer.alloc(rowSize * height);
@@ -37,9 +37,9 @@ function createBurgundyPixelData(width, height) {
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const offset = y * rowSize + x * 3;
-      pixelData[offset] = 26;     // B
-      pixelData[offset + 1] = 14; // G
-      pixelData[offset + 2] = 74; // R
+      pixelData[offset] = 34;     // B
+      pixelData[offset + 1] = 28; // G
+      pixelData[offset + 2] = 14; // R
     }
   }
   return pixelData;

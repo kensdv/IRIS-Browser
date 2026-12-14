@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Copy, RefreshCw, Upload } from "lucide-react";
 import {
   Button,
+  CountryFlag,
   Input,
   Modal,
   SegmentedControl,
@@ -11,7 +12,7 @@ import {
 } from "../ui";
 import { cn } from "../../lib/utils";
 import type { CreateProxy, Proxy, ProxyCheckResult } from "../../../shared/ipc";
-import { copyText, countryFlag, formatProxyUrl } from "./helpers";
+import { copyText, formatProxyUrl } from "./helpers";
 
 type ProxyTab = "proxy" | "vpn";
 
@@ -417,7 +418,7 @@ export function ProxyFormModal({ open, proxy, onClose, onChanged }: ProxyFormMod
                   </span>
                   {checkResult.success && resultCountryCode && (
                     <span className="inline-flex items-center gap-1 text-iris-text-dim">
-                      <span className="text-sm leading-none">{countryFlag(resultCountryCode)}</span>
+                      <CountryFlag code={resultCountryCode} size={15} />
                       {resultCountryCode.toUpperCase()}
                     </span>
                   )}

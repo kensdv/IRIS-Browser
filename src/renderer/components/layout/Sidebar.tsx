@@ -4,6 +4,7 @@ import { HelpCircle } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { Logo } from "../brand";
 import { NotificationBell } from "../notifications/NotificationBell";
+import { SpringNumber } from "../ui/Motion";
 
 interface NavItem {
   id: string;
@@ -70,14 +71,19 @@ export function Sidebar() {
     <div className="flex h-[56px] shrink-0 items-center gap-3 border-b border-iris-border bg-iris-bg-base px-4">
       <NavLink
         to="/profiles"
-        className="iris-no-drag flex shrink-0 items-center gap-2 rounded-md pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent"
+        className="iris-no-drag group flex shrink-0 items-center gap-2 rounded-[var(--iris-radius-md)] pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent"
         aria-label="IRIS home"
       >
-        <Logo size={22} />
+        <span className="grid h-8 w-8 place-items-center rounded-[var(--iris-radius-sm)] border border-iris-border bg-iris-bg-raised shadow-[var(--iris-rim)] transition-transform duration-300 ease-[var(--iris-ease-spring)] group-hover:rotate-[-6deg] group-hover:scale-105">
+          <Logo size={20} />
+        </span>
         <span className="text-[15px] font-semibold tracking-[0.2em] text-iris-text">IRIS</span>
       </NavLink>
 
-      <nav className="iris-no-drag flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto" aria-label="Primary">
+      <nav
+        className="iris-no-drag flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+        aria-label="Primary"
+      >
         {navItems.map((item) => {
           const count = item.countKey ? counts[item.countKey] : 0;
           return (
@@ -86,10 +92,10 @@ export function Sidebar() {
               to={item.path}
               className={({ isActive }) =>
                 cn(
-                  "relative flex shrink-0 items-center gap-1.5 px-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent",
+                  "iris-tactile relative flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--iris-radius-md)] px-2.5 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent",
                   isActive
-                    ? "font-medium text-iris-accent"
-                    : "text-iris-text-dim hover:text-iris-text"
+                    ? "bg-iris-accent-soft font-medium text-iris-accent shadow-[inset_0_0_0_1px_var(--iris-accent-soft)]"
+                    : "text-iris-text-dim hover:bg-iris-bg-hover hover:text-iris-text"
                 )
               }
             >
@@ -99,19 +105,15 @@ export function Sidebar() {
                   {count > 0 && (
                     <span
                       className={cn(
-                        "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums leading-none",
-                        isActive ? "bg-iris-accent-soft text-iris-accent" : "bg-iris-bg-hover text-iris-text-muted"
+                        "rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none",
+                        isActive
+                          ? "bg-iris-accent/15 text-iris-accent"
+                          : "bg-iris-bg-hover text-iris-text-muted"
                       )}
                     >
-                      {count}
+                      <SpringNumber value={count} />
                     </span>
                   )}
-                  <span
-                    className={cn(
-                      "absolute inset-x-2 bottom-0 h-0.5 rounded-full transition-colors",
-                      isActive ? "bg-iris-accent" : "bg-transparent"
-                    )}
-                  />
                 </>
               )}
             </NavLink>
@@ -121,15 +123,18 @@ export function Sidebar() {
 
       <div className="iris-no-drag ml-auto flex shrink-0 items-center gap-1.5">
         <div
-          className="flex items-center gap-2 rounded-full border border-iris-border bg-iris-bg-inset px-3 py-1.5"
+          className="flex items-center gap-2 rounded-full border border-iris-border bg-iris-bg-inset px-3 py-1.5 shadow-[var(--iris-inset-depth)]"
           title="Local workspace"
         >
-          <span className="h-1.5 w-1.5 rounded-full bg-iris-success" />
+          <span className="relative flex h-1.5 w-1.5">
+            <span className="iris-breathe absolute inset-0 rounded-full bg-iris-success" />
+            <span className="relative h-1.5 w-1.5 rounded-full bg-iris-success" />
+          </span>
           <span className="text-[12px] font-medium text-iris-text-dim">Local workspace</span>
         </div>
         <button
           type="button"
-          className="grid h-8 w-8 place-items-center rounded-md text-iris-text-dim transition-colors hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent"
+          className="iris-tactile grid h-8 w-8 place-items-center rounded-[var(--iris-radius-md)] text-iris-text-dim hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent"
           aria-label="Help"
           title="Help & documentation"
         >

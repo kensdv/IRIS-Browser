@@ -19,8 +19,10 @@ import {
   Upload,
   Zap
 } from "lucide-react";
-import { Checkbox, IconButton, Menu, MenuItem, MenuLabel, MenuSeparator, StatusDot } from "../ui";
+import { Checkbox, CountryFlag, IconButton, Menu, MenuItem, MenuLabel, MenuSeparator, StatusDot } from "../ui";
+import { ProfileIconValue } from "./SocialIcon";
 import { cn } from "../../lib/utils";
+import { PROFILE_NAME_MAX, PROFILE_NOTE_MAX } from "../../../shared/limits";
 import type {
   Folder,
   Profile,
@@ -75,11 +77,18 @@ export const COLUMN_LABEL: Record<ColumnKey, string> = OPTIONAL_COLUMNS.reduce(
   {} as Record<ColumnKey, string>
 );
 
-export function countryFlag(countryCode?: string): string {
-  if (!countryCode) return "";
-  const code = countryCode.trim().toUpperCase();
-  if (code.length !== 2 || !/^[A-Z]{2}$/.test(code)) return "";
-  return String.fromCodePoint(...code.split("").map((char) => 127397 + char.charCodeAt(0)));
+/** Country the profile is supposed to look like, from its stored expected geo. */
+export function profileCountry(profile: Profile): { code?: string; name?: string } | null {
+  if (!profile.expected_geo_json) return null;
+  try {
+    const geo = JSON.parse(profile.expected_geo_json) as { country?: string; countryCode?: string };
+    if (geo.countryCode || geo.country) {
+      return { code: geo.countryCode, name: geo.country };
+    }
+  } catch {
+    // Ignore malformed legacy rows.
+  }
+  return null;
 }
 
 export function timeAgo(ts?: number): string {
@@ -138,11 +147,11 @@ function parseFingerprint(profile: Profile) {
 export function profileOs(profile: Profile): { label: string; emoji: string } {
   const fingerprint = parseFingerprint(profile);
   const raw = `${fingerprint?.platform || ""} ${profile.source_os || ""}`.toLowerCase();
-  if (raw.includes("android")) return { label: "Android", emoji: "🤖" };
-  if (raw.includes("mac") || raw.includes("darwin")) return { label: "macOS", emoji: "🍎" };
-  if (raw.includes("linux")) return { label: "Linux", emoji: "🐧" };
-  if (raw.includes("win")) return { label: "Windows", emoji: "🪟" };
-  return { label: "Unknown", emoji: "🖥️" };
+  if (raw.includes("android")) return { label: "Android", emoji: "ðŸ¤–" };
+  if (raw.includes("mac") || raw.includes("darwin")) return { label: "macOS", emoji: "ðŸŽ" };
+  if (raw.includes("linux")) return { label: "Linux", emoji: "ðŸ§" };
+  if (raw.includes("win")) return { label: "Windows", emoji: "ðŸªŸ" };
+  return { label: "Unknown", emoji: "ðŸ–¥ï¸" };
 }
 
 function profileStatus(profile: Profile, instance?: RunningInstance) {
@@ -154,6 +163,20 @@ function profileStatus(profile: Profile, instance?: RunningInstance) {
   if (profile.status === "error") return { label: "Error", tone: "danger" as const, pulse: false };
   if (profile.status === "draft") return { label: "Draft", tone: "warn" as const, pulse: false };
   return { label: "Stopped", tone: "idle" as const, pulse: false };
+}
+
+/** Existing profiles may predate the cap; keep the table to one tidy line. */
+function displayName(name: string): string {
+  const chars = Array.from(name);
+  if (chars.length <= PROFILE_NAME_MAX) return name;
+  return `${chars.slice(0, PROFILE_NAME_MAX - 1).join("")}…`;
+}
+
+function displayNote(note: string | null | undefined): string | null {
+  if (!note) return null;
+  const chars = Array.from(note);
+  if (chars.length <= PROFILE_NOTE_MAX) return note;
+  return `${chars.slice(0, PROFILE_NOTE_MAX - 1).join("")}…`;
 }
 
 function orderedTags(profile: ProfileWithTags): Tag[] {
@@ -288,7 +311,7 @@ export function ProfileTable({
 
   return (
     <table className="w-full min-w-[960px] border-separate border-spacing-0 text-[12px]">
-      <thead className="sticky top-0 z-10 bg-iris-bg-base">
+      <thead className="sticky top-0 z-10 bg-iris-bg-base/95 backdrop-blur-sm">
         <tr className="h-8 [&>th]:border-b [&>th]:border-iris-border">
           <th className="w-9 px-2.5 text-left">
             <Checkbox
@@ -299,7 +322,7 @@ export function ProfileTable({
           </th>
           {headerCell("Title", "name", "min-w-[240px]")}
           {columns.map((column) => headerCell(COLUMN_LABEL[column], column, COL_WIDTH[column]))}
-          <th className="sticky right-0 z-20 w-[104px] bg-iris-bg-base px-2 text-right text-[10px] font-semibold uppercase tracking-[0.08em] text-iris-text-muted">
+          <th className="sticky right-0 z-20 w-[116px] bg-iris-bg-base px-2 text-right text-[10px] font-semibold uppercase tracking-[0.08em] text-iris-text-muted">
             Actions
           </th>
         </tr>
@@ -316,7 +339,9 @@ export function ProfileTable({
           const counts = taskCounts[profile.id];
           const storage = parseStorage(profile);
           const os = profileOs(profile);
-          const flag = countryFlag(proxy?.country_code);
+          const expected = profileCountry(profile);
+          const countryCode = expected?.code || proxy?.country_code;
+          const countryLabel = expected?.name || proxy?.country;
 
           return (
             <tr
@@ -326,8 +351,8 @@ export function ProfileTable({
               onDragEnd={onDragEnd}
               onClick={() => onOpen(profile)}
               className={cn(
-                "group h-10 transition-colors [&>td]:border-b [&>td]:border-iris-border/70 hover:bg-iris-bg-hover/70",
-                selected.has(profile.id) && "bg-iris-accent-soft",
+                "group h-10 transition-[background-color,border-color] duration-150 [&>td]:border-b [&>td]:border-iris-border/70 [&>td:first-child]:border-l-2 [&>td:first-child]:border-l-transparent hover:bg-iris-bg-hover/70 hover:[&>td:first-child]:border-l-iris-accent",
+                selected.has(profile.id) && "bg-iris-accent-soft [&>td:first-child]:border-l-iris-accent",
                 running && "bg-iris-success-soft/30"
               )}
             >
@@ -342,10 +367,10 @@ export function ProfileTable({
               <td className="max-w-[320px] px-2.5 py-0">
                 <div className="flex min-w-0 items-center gap-2">
                   <span
-                    className="grid h-6 w-6 shrink-0 place-items-center rounded border border-iris-border bg-iris-bg-inset text-[13px] leading-none"
+                    className="grid h-6 w-6 shrink-0 place-items-center rounded-[var(--iris-radius-xs)] border border-iris-border bg-iris-bg-inset text-[13px] leading-none shadow-[var(--iris-rim)] transition-transform duration-200 ease-[var(--iris-ease-spring)] group-hover:scale-105"
                     title={os.label}
                   >
-                    {profile.icon || os.emoji}
+                    <ProfileIconValue icon={profile.icon} fallback={os.emoji} />
                   </span>
                   <div className="min-w-0 flex-1 leading-tight">
                     <div className="flex min-w-0 items-center gap-1.5">
@@ -355,11 +380,18 @@ export function ProfileTable({
                           event.stopPropagation();
                           onEdit(profile);
                         }}
-                        className="truncate text-left text-[12.5px] font-semibold text-iris-text hover:text-iris-accent-hi hover:underline"
+                        className="truncate text-left text-[12.5px] font-semibold tracking-[-0.01em] text-iris-text transition-colors hover:text-iris-accent-hi hover:underline"
                         title={profile.name}
                       >
-                        {profile.name}
+                        {displayName(profile.name)}
                       </button>
+                      <CountryFlag
+                        code={countryCode}
+                        name={countryLabel}
+                        size={15}
+                        className="shrink-0"
+                        title={countryLabel || "No country set"}
+                      />
                       <StatusDot tone={status.tone} pulse={status.pulse} label={status.label} />
                       {running && (
                         <span className="hidden shrink-0 text-[10px] font-medium text-iris-success xl:inline">
@@ -385,13 +417,13 @@ export function ProfileTable({
                 <td key={column} className={cn("truncate px-2.5 py-0 text-[11.5px] text-iris-text-dim", COL_WIDTH[column])}>
                   {column === "description" && (
                     <span className="block truncate" title={profile.note}>
-                      {profile.note || <span className="text-iris-text-muted">—</span>}
+                      {displayNote(profile.note) || <span className="text-iris-text-muted">—</span>}
                     </span>
                   )}
                   {column === "proxy" && (
                     proxy ? (
                       <span className="inline-flex min-w-0 items-center gap-1.5" title={`${proxy.label} · ${proxy.host}:${proxy.port}`}>
-                        <span className="text-[13px] leading-none">{flag || "🌐"}</span>
+                        <CountryFlag code={proxy.country_code} name={proxy.country} size={14} />
                         <span className="truncate">{proxy.label}</span>
                       </span>
                     ) : (
@@ -470,7 +502,7 @@ export function ProfileTable({
 
               <td
                 className={cn(
-                  "sticky right-0 z-[1] px-1.5 py-0",
+                  "sticky right-0 z-[1] w-[116px] px-1.5 py-0",
                   selected.has(profile.id)
                     ? "bg-[color-mix(in_srgb,var(--iris-accent)_9%,var(--iris-bg-base))]"
                     : running
@@ -479,13 +511,13 @@ export function ProfileTable({
                 )}
                 onClick={(event) => event.stopPropagation()}
               >
-                <div className="flex items-center justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                <div className="flex items-center justify-end gap-1">
                   {instance ? (
                     <button
                       type="button"
                       onClick={() => onStop(profile.id)}
                       title="Stop profile"
-                      className="grid h-6 w-6 place-items-center rounded-full bg-iris-accent text-white shadow-sm transition-colors hover:bg-iris-accent-hi"
+                      className="grid h-6 w-6 place-items-center rounded-full bg-iris-accent text-iris-accent-ink shadow-sm transition-colors hover:bg-iris-accent-hi"
                     >
                       <Square className="h-3 w-3" fill="currentColor" />
                     </button>
@@ -494,7 +526,7 @@ export function ProfileTable({
                       type="button"
                       onClick={() => onLaunch(profile.id)}
                       title="Launch profile"
-                      className="grid h-6 w-6 place-items-center rounded-full bg-iris-accent text-white shadow-sm transition-colors hover:bg-iris-accent-hi"
+                      className="grid h-6 w-6 place-items-center rounded-full bg-iris-accent text-iris-accent-ink shadow-sm transition-colors hover:bg-iris-accent-hi"
                     >
                       <Play className="ml-[1px] h-3 w-3" fill="currentColor" />
                     </button>

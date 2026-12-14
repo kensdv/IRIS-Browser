@@ -1,5 +1,11 @@
 import { getDatabase } from "../index";
 import type { Profile, CreateProfile, UpdateProfile } from "../../../shared/database";
+import {
+  PROFILE_NAME_MAX,
+  clampProfileName,
+  clampProfileNote,
+  clampText
+} from "../../../shared/limits";
 
 const PROFILE_COLUMNS = [
   "name",
@@ -17,6 +23,7 @@ const PROFILE_COLUMNS = [
   "imported_at",
   "egress_mode",
   "expected_geo_json",
+  "egress_warning_disabled",
   "icon",
   "start_urls_json",
   "bookmarks_json",
@@ -153,8 +160,8 @@ export const profilesRepository = {
     const now = Date.now();
 
     const values: Record<string, unknown> = {
-      name: data.name,
-      note: data.note ?? null,
+      name: clampProfileName(data.name) || "Profile",
+      note: clampProfileNote(data.note) ?? null,
       folder_id: data.folder_id ?? null,
       status: data.status || "active",
       fingerprint_json: data.fingerprint_json ?? null,
@@ -169,6 +176,7 @@ export const profilesRepository = {
       // egress_mode is NOT NULL with a DB default, so never insert null here.
       egress_mode: data.egress_mode ?? "proxy",
       expected_geo_json: data.expected_geo_json ?? null,
+      egress_warning_disabled: data.egress_warning_disabled ?? 0,
       icon: data.icon ?? null,
       start_urls_json: data.start_urls_json ?? null,
       bookmarks_json: data.bookmarks_json ?? null,
@@ -208,7 +216,13 @@ export const profilesRepository = {
       if (Object.prototype.hasOwnProperty.call(data, column)) {
         updates.push(`${column} = ?`);
         const value = (data as Record<string, unknown>)[column];
-        params.push(column === "egress_mode" ? value ?? "proxy" : value ?? null);
+        if (column === "name") {
+          params.push(clampProfileName(String(value ?? "")) || "Profile");
+        } else if (column === "note") {
+          params.push(clampProfileNote(value as string | null | undefined) ?? null);
+        } else {
+          params.push(column === "egress_mode" ? value ?? "proxy" : value ?? null);
+        }
       }
     }
 
@@ -346,7 +360,7 @@ export const profilesRepository = {
     for (let i = 0; i < count; i++) {
       const suffix = count > 1 ? ` (${i + 1})` : " (copy)";
       const profile = profilesRepository.create({
-        name: `${source.name}${suffix}`,
+        name: `${clampText(source.name, Math.max(1, PROFILE_NAME_MAX - suffix.length))}${suffix}`,
         note: source.note,
         folder_id: source.folder_id,
         status: "active",
@@ -355,6 +369,9 @@ export const profilesRepository = {
         fingerprint_json: source.fingerprint_json,
         proxy_id: source.proxy_id,
         start_url: source.start_url,
+        egress_mode: source.egress_mode,
+        expected_geo_json: source.expected_geo_json,
+        egress_warning_disabled: source.egress_warning_disabled,
         icon: source.icon,
         start_urls_json: source.start_urls_json,
         bookmarks_json: source.bookmarks_json,

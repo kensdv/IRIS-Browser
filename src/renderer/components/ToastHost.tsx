@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useCallback } from "react";
+import { AlertCircle, AlertTriangle, CheckCircle, Info } from "lucide-react";
 
 type ToastVariant = "success" | "error" | "warning" | "info";
 
@@ -14,6 +15,20 @@ interface ToastContextType {
 
 const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
+const toastAccent: Record<ToastVariant, string> = {
+  success: "bg-iris-success",
+  error: "bg-iris-danger",
+  warning: "bg-iris-warn",
+  info: "bg-iris-accent"
+};
+
+const toastIcon: Record<ToastVariant, React.ReactNode> = {
+  success: <CheckCircle className="h-4 w-4 text-iris-success" />,
+  error: <AlertCircle className="h-4 w-4 text-iris-danger" />,
+  warning: <AlertTriangle className="h-4 w-4 text-iris-warn" />,
+  info: <Info className="h-4 w-4 text-iris-accent" />
+};
+
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -28,21 +43,22 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2">
+      <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2">
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className={`px-4 py-3 rounded-lg border shadow-lg text-sm text-iris-text ${
-              toast.variant === "success"
-                ? "border-iris-success bg-iris-bg-base"
-                : toast.variant === "error"
-                ? "border-iris-danger bg-iris-bg-base"
-                : toast.variant === "warning"
-                ? "border-iris-warn bg-iris-bg-base"
-                : "border-iris-accent bg-iris-bg-base"
-            }`}
+            role="status"
+            aria-live="polite"
+            className="iris-slide-in pointer-events-auto relative flex items-center gap-3 overflow-hidden rounded-[var(--iris-radius-lg)] border border-iris-border bg-iris-bg-raised/95 px-4 py-3 text-[13px] text-iris-text shadow-pop backdrop-blur-md"
           >
-            {toast.message}
+            <span className={`absolute left-0 top-0 h-full w-[3px] ${toastAccent[toast.variant]}`} />
+            {toastIcon[toast.variant]}
+            <span>{toast.message}</span>
+            <span
+              aria-hidden
+              className={`iris-toast-progress absolute bottom-0 left-0 h-[2px] w-full opacity-60 ${toastAccent[toast.variant]}`}
+              style={{ animationDuration: "3000ms" }}
+            />
           </div>
         ))}
       </div>

@@ -41,16 +41,29 @@ export type CookiePlatform =
   | "unknown";
 
 export interface CookieLogImportOptions {
-  /** Folders and/or .zip files to scan. */
+  /** Folders, .zip files, or .rar/.7z archives (via 7-Zip) to scan. */
   sources: string[];
+  /**
+   * Password for encrypted .zip archives. Passed through for one run only;
+   * never stored in settings, the profile note, the database or the result.
+   */
+  password?: string;
   /** Test each cookie set against the platform (slower, only valid sessions import). */
   validate?: boolean;
+  /**
+   * Import only sets the platform answered as logged in. Requires validate.
+   * Structural checks and untested sets are dropped, so a run over sites the
+   * validators cannot reach imports nothing.
+   */
+  requireVerified?: boolean;
   /** Safety cap for the number of files/zip entries read. */
   maxFiles?: number;
   /** Safety cap for online tests. 0 means no cap. */
   maxNetworkTests?: number;
   /** Parallel online tests. */
   concurrency?: number;
+  /** Only read files/archives modified after this epoch ms. */
+  modifiedAfter?: number;
   /** Optional platform allow-list. */
   platforms?: CookiePlatform[];
   /** Scan and test without creating profiles. */
@@ -63,12 +76,27 @@ export interface CookieLogProgress {
   phase: "scan" | "validate" | "import" | "done";
   scanned: number;
   candidates: number;
+  /** Sets that will be tested online (network platforms, intact sessions). */
+  toTest?: number;
   tested: number;
   valid: number;
   imported: number;
   skipped: number;
+  /** Wall-clock time since the run started, for an ETA. */
+  elapsedMs?: number;
   current?: string;
   message?: string;
+}
+
+/** Answer to "can this folder/zip be read, and does it need a password?". */
+export interface CookieLogInspectResult {
+  sources: Array<{
+    source: string;
+    kind: "folder" | "zip" | "archive" | "file" | "missing";
+    /** Archives inside this source that are encrypted. */
+    lockedArchives: string[];
+  }>;
+  needsPassword: boolean;
 }
 
 export interface CookieLogProfileResult {
@@ -82,6 +110,14 @@ export interface CookieLogProfileResult {
   cookieCount: number;
   source: string;
   icon: string;
+  /** The short description written onto the profile. */
+  note?: string;
+  /**
+   * True only when the site itself answered as logged in. Structural checks
+   * (cookie count, expiry) never set this: a set can pass them and still be
+   * dead or behind a security checkpoint.
+   */
+  verified?: boolean;
 }
 
 export interface CookieLogImportResult {
@@ -90,11 +126,17 @@ export interface CookieLogImportResult {
   candidates: number;
   tested: number;
   valid: number;
+  /** Of `valid`, the ones the platform actually answered as logged in. */
+  verified?: number;
   imported: number;
   skipped: number;
   duplicates: number;
   profiles: CookieLogProfileResult[];
+  /** First few hundred de-duplicated sets, for diagnostics and previews. */
+  candidatesSummary: CookieLogCandidateSummary[];
   errors: string[];
+  /** Archives that could not be read because a password was missing or wrong. */
+  needsPassword?: string[];
   aborted?: boolean;
 }
 
@@ -108,4 +150,8 @@ export interface CookieLogCandidateSummary {
   source: string;
   expiresAt?: number;
   requiredPresent: boolean;
+  valid?: boolean;
+  /** True only when the platform answered as logged in (not a checkpoint). */
+  verified?: boolean;
+  reason?: string;
 }

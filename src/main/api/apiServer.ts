@@ -71,6 +71,7 @@ const PROFILE_FIELDS = [
   "imported_at",
   "egress_mode",
   "expected_geo_json",
+  "egress_warning_disabled",
   "icon",
   "start_urls_json",
   "bookmarks_json",

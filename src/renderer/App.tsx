@@ -184,10 +184,12 @@ function AppContent() {
   if (isLoading) {
     return (
       <div className="flex h-full items-center justify-center bg-iris-bg-deep">
-        <div className="flex flex-col items-center gap-3">
-          <Logo size={44} className="animate-pulse" />
-          <div className="h-1 w-24 overflow-hidden rounded-full bg-iris-bg-hover">
-            <div className="h-full w-1/2 animate-[iris-fade-in_1s_ease-in-out_infinite_alternate] rounded-full bg-iris-accent" />
+        <div className="flex flex-col items-center gap-4">
+          <div className="grid h-16 w-16 place-items-center rounded-[var(--iris-radius-2xl)] border border-iris-border bg-iris-bg-raised shadow-[var(--iris-rim),var(--iris-shadow-pop)]">
+            <Logo size={44} className="animate-pulse" />
+          </div>
+          <div className="iris-shimmer h-1 w-28 overflow-hidden rounded-full bg-iris-bg-hover">
+            <div className="h-full w-1/2 rounded-full bg-[linear-gradient(90deg,var(--iris-accent),var(--iris-accent-2))]" />
           </div>
         </div>
       </div>

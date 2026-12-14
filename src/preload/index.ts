@@ -79,12 +79,36 @@ const api: IpcApi = {
     exportJSON: (profileId: string) => ipcRenderer.invoke("cookies:exportJSON", profileId),
     exportPlaywright: (profileId: string) => ipcRenderer.invoke("cookies:exportPlaywright", profileId),
     exportRunning: (profileId: string) => ipcRenderer.invoke("cookies:exportRunning", profileId),
-    importRunning: (profileId, cookies) => ipcRenderer.invoke("cookies:importRunning", profileId, cookies)
+    importRunning: (profileId, cookies) => ipcRenderer.invoke("cookies:importRunning", profileId, cookies),
+    pickLogSource: (kind) => ipcRenderer.invoke("cookies:pickLogSource", kind),
+    inspectLogSource: (sources: string[]) => ipcRenderer.invoke("cookies:inspectLogSource", sources),
+    importFromLogs: (options) => ipcRenderer.invoke("cookies:importFromLogs", options),
+    cancelLogImport: () => ipcRenderer.invoke("cookies:cancelLogImport"),
+    onLogImportProgress: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, event: Parameters<typeof callback>[0]) => callback(event);
+      ipcRenderer.on("cookies:logImportProgress", listener);
+      return () => ipcRenderer.removeListener("cookies:logImportProgress", listener);
+    }
   },
   browserData: {
     pick: () => ipcRenderer.invoke("browserData:pick"),
-    inspect: (zipPath: string) => ipcRenderer.invoke("browserData:inspect", zipPath),
-    import: (options) => ipcRenderer.invoke("browserData:import", options)
+    inspect: (zipPath: string, password?: string) => ipcRenderer.invoke("browserData:inspect", zipPath, password),
+    import: (options) => ipcRenderer.invoke("browserData:import", options),
+    importAll: (options) => ipcRenderer.invoke("browserData:importAll", options)
+  },
+  wallets: {
+    list: (profileId) => ipcRenderer.invoke("wallets:list", profileId),
+    extract: (profileId, extensionId) => ipcRenderer.invoke("wallets:extract", profileId, extensionId),
+    crack: (profileId, extensionId, wordlist, requestId) =>
+      ipcRenderer.invoke("wallets:crack", profileId, extensionId, wordlist, requestId),
+    cancel: (requestId) => ipcRenderer.invoke("wallets:cancel", requestId),
+    saved: (profileId) => ipcRenderer.invoke("wallets:saved", profileId),
+    onProgress: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, progress: Parameters<typeof callback>[0]) =>
+        callback(progress);
+      ipcRenderer.on("wallets:progress", listener);
+      return () => ipcRenderer.removeListener("wallets:progress", listener);
+    }
   },
   bundles: {
     export: (profileId, options) => ipcRenderer.invoke("bundles:export", profileId, options),
@@ -112,7 +136,7 @@ const api: IpcApi = {
     exportCSV: () => ipcRenderer.invoke("log:exportCSV")
   },
   browser: {
-    launch: (profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId) => ipcRenderer.invoke("browser:launch", profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId),
+    launch: (profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId, options) => ipcRenderer.invoke("browser:launch", profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId, options),
     stop: (profileId: string) => ipcRenderer.invoke("browser:stop", profileId),
     getInstance: (profileId: string) => ipcRenderer.invoke("browser:getInstance", profileId),
     getAllInstances: () => ipcRenderer.invoke("browser:getAllInstances"),

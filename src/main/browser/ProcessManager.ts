@@ -358,7 +358,11 @@ export class ProcessManager extends EventEmitter {
       `--user-data-dir=${userDataDir}`,
       "--no-first-run",
       "--no-default-browser-check",
-      "--disable-features=Translate",
+      // Chrome reads only the last --disable-features switch, so every
+      // feature belongs in one list. Device Bound Session Credentials bind a
+      // Google sign-in to this machine's TPM; with them off, a session
+      // created in IRIS (and exported cookies) works on another machine.
+      "--disable-features=Translate,site-per-process,EnableBoundSessionCredentials,DeviceBoundSessions,DeviceBoundSessionsForRestrictedSites",
       `--remote-debugging-port=${port}`,
       "--disable-background-networking",
       "--disable-background-timer-throttling",
@@ -366,7 +370,6 @@ export class ProcessManager extends EventEmitter {
       "--disable-breakpad",
       "--disable-component-extensions-with-background-pages",
       "--disable-dev-shm-usage",
-      "--disable-features=site-per-process",
       "--enable-unsafe-extension-debugging",
       "--disable-gpu",
       "--disable-sync",
