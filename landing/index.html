@@ -1,0 +1,1112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IRIS Browser — The browser that becomes the machine</title>
+  <meta name="description" content="IRIS is a local-first anti-detect browser for operators who work from anywhere, as anyone. Isolated profiles, consistent fingerprints, pre-flighted egress, whole-session import and a local automation API.">
+  <meta name="theme-color" content="#051216">
+  <link rel="canonical" href="https://irisbrowser.vip/">
+  <meta property="og:url" content="https://irisbrowser.vip/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="IRIS Browser — The browser that becomes the machine">
+  <meta property="og:description" content="Every identity gets its own folder, fingerprint and exit route. Local-first, Windows, v0.1.20.">
+  <meta property="og:image" content="https://irisbrowser.vip/assets/img/promo-cover.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="assets/img/favicon.png">
+  <link rel="preload" href="assets/fonts/manrope-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/instrument-serif-italic-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- Icon sprite -->
+  <svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 19h16"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.9 5.3 3.9 8.5s-1.3 6.1-3.9 8.5c-2.6-2.4-3.9-5.3-3.9-8.5S9.4 5.9 12 3.5Z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.7c0 4.3-2.9 7.6-7 8.8-4.1-1.2-7-4.5-7-8.8V6l7-2.5Z"/><path d="m9 12 2.2 2.2L15.2 10"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 4 8 4.2-8 4.2-8-4.2L12 4Z"/><path d="m4 12.4 8 4.2 8-4.2M4 16.4l8 4.2 8-4.2"/></symbol>
+    <symbol id="i-fingerprint" viewBox="0 0 24 24"><path d="M5.2 10.2a7.4 7.4 0 0 1 13.6-.2M7.3 13.3a5 5 0 0 1 9.6-.7c.2 2.4-.2 4.8-1.2 7M9.5 16.6a3 3 0 0 1 5.5-.6c0 1.6-.2 2.8-.6 3.9M12 9.5v4.2"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8m-2.5 2.5 2.5 2.5M14 9l2 2"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="m7.5 9.5 3 2.8-3 2.8M12.5 15h4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.6l2 2.3H18a2.5 2.5 0 0 1 2.5 2.5v6.7A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5v-9Z"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 3 5.5 13.5H11L10 21l7.5-10.5H12L13 3Z"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6Z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5c.6 4.6 2.9 6.9 7.5 7.5-4.6.6-6.9 2.9-7.5 7.5-.6-4.6-2.9-6.9-7.5-7.5 4.6-.6 6.9-2.9 7.5-7.5Z"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.5 8-4.5 4 4.5 4M15.5 8l4.5 4-4.5 4M13.5 5.5l-3 13"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3.5V7m4-3.5V7m-4 10v3.5m4-3.5v3.5M3.5 10H7m-3.5 4H7m10-4h3.5m-3.5 4h3.5"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9Z"/><path d="M4 9h16M15 13.5h2"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.4-3.2 2.5-5 5.5-5s5.1 1.8 5.5 5M16 6a3 3 0 0 1 0 5.7M17.5 14.3c1.8.5 2.9 2 3.1 4.2"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9 7V4.5h6V7m-8 0 .8 12.5h8.4L17 7M10 11v5m4-5v5"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19 5l-8 8M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
+  </svg>
+
+  <div class="site-bg" aria-hidden="true">
+    <div class="bg-grid"></div>
+    <div class="bg-glow glow-a"></div>
+    <div class="bg-glow glow-b"></div>
+    <div class="bg-glow glow-c"></div>
+    <div class="bg-noise"></div>
+  </div>
+
+  <!-- Announcement -->
+  <div class="topline">
+    <div class="container topline-inner">
+      <span class="topline-copy"><i class="live-dot"></i><strong>IRIS 0.1.20 for Windows is live</strong><span class="topline-sep">/</span><span class="topline-extra">Full browser-session import, wallet vaults, Aura workspace</span></span>
+      <a class="topline-link" href="#/download">Release notes <svg class="icon"><use href="#i-arrow"/></svg></a>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="site-header" id="siteHeader">
+    <div class="container header-inner">
+      <a class="brand" href="#/home" aria-label="IRIS Browser — home">
+        <img class="brand-mark" src="assets/img/aura-logo.webp" alt="" width="36" height="36">
+        <span class="brand-word">IRIS</span>
+        <span class="brand-divider" aria-hidden="true"></span>
+        <span class="brand-sub">Browser</span>
+      </a>
+
+      <nav class="tabs" id="primaryNav" aria-label="Primary navigation">
+        <span class="tab-indicator" aria-hidden="true"></span>
+        <a class="tab" href="#/home" data-route="home">Home</a>
+        <a class="tab" href="#/features" data-route="features">Features</a>
+        <a class="tab" href="#/pricing" data-route="pricing">Pricing</a>
+        <a class="tab" href="#/docs" data-route="docs">Docs</a>
+        <a class="tab" href="#/faq" data-route="faq">FAQ</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn btn-primary btn-sm header-cta" href="https://github.com/kensdv/IRIS-Browser/releases/download/v0.1.20/IRIS-Browser-Setup-0.1.20.exe" download>
+          <svg class="icon"><use href="#i-download"/></svg><span>Download</span>
+        </a>
+        <button class="menu-toggle" id="menuToggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileMenu">
+          <svg class="icon icon-menu"><use href="#i-menu"/></svg>
+          <svg class="icon icon-close"><use href="#i-close"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="mobile-menu" id="mobileMenu" hidden>
+      <nav class="container mobile-nav" aria-label="Mobile navigation">
+        <a href="#/home" data-route="home">Home <span>01</span></a>
+        <a href="#/features" data-route="features">Features <span>02</span></a>
+        <a href="#/pricing" data-route="pricing">Pricing <span>03</span></a>
+        <a href="#/docs" data-route="docs">Docs <span>04</span></a>
+        <a href="#/faq" data-route="faq">FAQ <span>05</span></a>
+        <a href="#/download" data-route="download">Download <span>06</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+
+    <!-- ================================================================== -->
+    <!-- HOME                                                               -->
+    <!-- ================================================================== -->
+    <section class="view" data-view="home" aria-label="Home">
+
+      <!-- Hero -->
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <div class="hero-pills">
+              <span class="pill pill-live"><i class="live-dot"></i>v0.1.20 · Windows</span>
+              <span class="pill">Local-first</span>
+              <span class="pill">Chromium-based</span>
+            </div>
+            <h1>Every identity,<br><em>in its own light.</em></h1>
+            <p class="lede">IRIS is the anti-detect browser that becomes the machine. Import a real session, match its fingerprint to its exit, and run every account as if it had its own laptop — from one desk.</p>
+            <div class="hero-actions">
+              <a class="btn btn-primary btn-lg" href="https://github.com/kensdv/IRIS-Browser/releases/download/v0.1.20/IRIS-Browser-Setup-0.1.20.exe" download>
+                <svg class="icon"><use href="#i-download"/></svg>Download for Windows
+              </a>
+              <a class="btn btn-ghost btn-lg" href="#/docs/getting-started">Read the docs <svg class="icon"><use href="#i-arrow"/></svg></a>
+            </div>
+            <ul class="hero-points">
+              <li><svg class="icon"><use href="#i-check"/></svg>One-time $100 licence</li>
+              <li><svg class="icon"><use href="#i-check"/></svg>No account required</li>
+              <li><svg class="icon"><use href="#i-check"/></svg>Data stays on your machine</li>
+            </ul>
+            <dl class="hero-stats">
+              <div><dt>20+</dt><dd>fingerprint presets</dd></div>
+              <div><dt>5</dt><dd>cookie formats</dd></div>
+              <div><dt>100</dt><dd>point health score</dd></div>
+            </dl>
+          </div>
+
+          <div class="hero-stage" aria-hidden="true">
+            <div class="stage-aura"></div>
+            <svg class="stage-rings" viewBox="0 0 600 600" fill="none">
+              <circle cx="300" cy="300" r="286" stroke="rgba(168,224,226,.10)"/>
+              <circle cx="300" cy="300" r="246" stroke="rgba(168,224,226,.08)" stroke-dasharray="2 9"/>
+              <circle cx="300" cy="300" r="196" stroke="rgba(168,224,226,.08)"/>
+              <g class="orbit-spin">
+                <circle cx="300" cy="300" r="246" stroke="url(#orbitGrad)" stroke-width="1.6" stroke-dasharray="190 1356" stroke-linecap="round"/>
+              </g>
+              <g class="orbit-spin-rev">
+                <circle cx="300" cy="300" r="286" stroke="rgba(231,181,103,.55)" stroke-width="1.2" stroke-dasharray="46 1750" stroke-linecap="round"/>
+              </g>
+              <defs>
+                <linearGradient id="orbitGrad" x1="80" y1="60" x2="520" y2="540" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#2dd4e8"/><stop offset=".55" stop-color="#3fd99b"/><stop offset="1" stop-color="#e7b567"/>
+                </linearGradient>
+              </defs>
+            </svg>
+
+            <div class="stage-core">
+              <div class="core-ring core-ring-1"></div>
+              <div class="core-ring core-ring-2"></div>
+              <div class="core-ring core-ring-3"></div>
+              <div class="core-glow"></div>
+              <img class="core-logo" src="assets/img/aura-logo.webp" alt="" width="260" height="260">
+              <span class="core-tag core-tag-top">IDENTITY · 01</span>
+              <span class="core-tag core-tag-bottom">SYNCED · 98</span>
+              <div class="core-scan"></div>
+            </div>
+
+            <div class="float-card fc-profile">
+              <div class="fc-head"><span class="fc-label"><i class="live-dot"></i>Live profile</span><span class="fc-code">DE</span></div>
+              <div class="fc-title">Atelier Nord</div>
+              <div class="fc-sub">Berlin · Chrome 131 · Win 11</div>
+              <div class="fc-chips"><span>Residential</span><span>Warmup</span></div>
+              <div class="fc-meter"><span>Health</span><div class="meter"><i style="--v:98%"></i></div><b>98</b></div>
+            </div>
+
+            <div class="float-card fc-egress">
+              <div class="fc-head"><span class="fc-label">Egress route</span><span class="fc-code fc-code-ok">Aligned</span></div>
+              <div class="route route-sm">
+                <div class="route-node"><span class="route-dot"></span><b>Profile</b></div>
+                <div class="route-line"><i></i></div>
+                <div class="route-node"><span class="route-dot route-dot-accent"></span><b>fra.exit</b><small>Frankfurt</small></div>
+                <div class="route-line"><i></i></div>
+                <div class="route-node"><span class="route-dot route-dot-end"></span><b>Target</b></div>
+              </div>
+              <div class="fc-foot"><span>socks5</span><span>42 ms</span><span>Europe/Berlin</span></div>
+            </div>
+
+            <div class="float-card fc-signals">
+              <div class="fc-head"><span class="fc-label">Fingerprint consistency</span><b class="fc-score">98</b></div>
+              <div class="sig-row"><span>Canvas</span><div class="meter"><i style="--v:99%"></i></div><b>99</b></div>
+              <div class="sig-row"><span>WebGL</span><div class="meter"><i style="--v:98%"></i></div><b>98</b></div>
+              <div class="sig-row"><span>Audio</span><div class="meter"><i style="--v:100%"></i></div><b>100</b></div>
+              <div class="sig-row"><span>WebRTC</span><div class="meter"><i style="--v:97%"></i></div><b>97</b></div>
+            </div>
+          </div>
+        </div>
+        <div class="hero-fade" aria-hidden="true"></div>
+      </section>
+
+      <!-- Ticker -->
+      <div class="ticker" aria-label="Built for operators in">
+        <div class="container ticker-label"><span>Built for operators in</span></div>
+        <div class="ticker-track">
+          <div class="ticker-group">
+            <span>E-commerce</span><i>✦</i><span>Affiliate media buying</span><i>✦</i><span>Web scraping</span><i>✦</i><span>Bonus hunting</span><i>✦</i><span>Ticketing</span><i>✦</i><span>Crypto &amp; airdrops</span><i>✦</i><span>Digital agencies</span><i>✦</i><span>Remote support</span><i>✦</i><span>Creator channels</span><i>✦</i><span>Privacy research</span><i>✦</i>
+          </div>
+          <div class="ticker-group" aria-hidden="true">
+            <span>E-commerce</span><i>✦</i><span>Affiliate media buying</span><i>✦</i><span>Web scraping</span><i>✦</i><span>Bonus hunting</span><i>✦</i><span>Ticketing</span><i>✦</i><span>Crypto &amp; airdrops</span><i>✦</i><span>Digital agencies</span><i>✦</i><span>Remote support</span><i>✦</i><span>Creator channels</span><i>✦</i><span>Privacy research</span><i>✦</i>
+          </div>
+        </div>
+      </div>
+
+      <!-- 01 · The IRIS way -->
+      <section class="section" id="way">
+        <div class="container split-intro">
+          <div class="section-head reveal">
+            <p class="eyebrow"><span>01</span>The IRIS way</p>
+            <h2>A copied session is still <em>a stranger.</em></h2>
+          </div>
+          <div class="section-copy reveal" style="--d:.08s">
+            <p>The cookies are real — the browser around them isn't. So the site asks who you are, all over again: a code here, a password there, a checkout that never finishes.</p>
+            <p>IRIS brings the whole machine across. The fingerprint, timezone, language, storage, extensions and wallet vault arrive together, so the first page loads already signed in.</p>
+          </div>
+        </div>
+
+        <div class="container versus reveal">
+          <div class="versus-col versus-old">
+            <header>
+              <span class="mono-tag">The old way</span>
+              <h3>Cookies pasted into a blank browser.</h3>
+            </header>
+            <ul>
+              <li><span class="v-icon"><svg class="icon"><use href="#i-x"/></svg></span><div><b>Cookies get re-injected</b><small>But the browser around them looks brand new.</small></div></li>
+              <li><span class="v-icon"><svg class="icon"><use href="#i-x"/></svg></span><div><b>Passwords get retyped</b><small>And every login triggers another verification loop.</small></div></li>
+              <li><span class="v-icon"><svg class="icon"><use href="#i-x"/></svg></span><div><b>The machine doesn't match</b><small>Wrong timezone, wrong fonts, wrong GPU — flagged.</small></div></li>
+              <li><span class="v-icon"><svg class="icon"><use href="#i-x"/></svg></span><div><b>One mismatch stops the day</b><small>You find out after the account is already locked.</small></div></li>
+            </ul>
+          </div>
+          <div class="versus-col versus-new">
+            <header>
+              <span class="mono-tag">The IRIS way</span>
+              <h3>The browser becomes the machine.</h3>
+            </header>
+            <ul>
+              <li><span class="v-icon"><svg class="icon"><use href="#i-check"/></svg></span><div><b>Import the whole session</b><small>Cookies, passwords, history, autofill, cards, extensions and wallet vaults.</small></div></li>
+              <li><span class="v-icon"><svg class="icon"><use href="#i-check"/></svg></span><div><b>Fingerprint, timezone &amp; language agree</b><small>Every layer a site checks arrives with the profile.</small></div></li>
+              <li><span class="v-icon"><svg class="icon"><use href="#i-check"/></svg></span><div><b>Egress is pre-flighted</b><small>If the exit disagrees with the expected geography, IRIS tells you before launch.</small></div></li>
+              <li><span class="v-icon"><svg class="icon"><use href="#i-check"/></svg></span><div><b>Storage comes along</b><small>Local Storage, IndexedDB and Service Workers arrive intact.</small></div></li>
+              <li><span class="v-icon"><svg class="icon"><use href="#i-check"/></svg></span><div><b>Everything stays local</b><small>Profiles, cookies, vaults and tokens live on your machine.</small></div></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="container stats-row reveal">
+          <div class="stat"><dt>20<span>+</span></dt><dd><b>Fingerprint presets</b><small>Windows, macOS, Linux and Android identities, plus random and manual modes.</small></dd></div>
+          <div class="stat"><dt>5</dt><dd><b>Cookie formats</b><small>Netscape, EditThisCookie, Playwright, JSON and document.cookie.</small></dd></div>
+          <div class="stat"><dt>100</dt><dd><b>Point health score</b><small>IP, timezone, fingerprint, cookie freshness and WebRTC — weighted.</small></dd></div>
+          <div class="stat"><dt>0</dt><dd><b>Cloud dependencies</b><small>No account, no sync server, no telemetry in the way of your work.</small></dd></div>
+        </div>
+      </section>
+
+      <!-- 02 · Bento -->
+      <section class="section section-bordered" id="workspace">
+        <div class="container section-head-row">
+          <div class="section-head reveal">
+            <p class="eyebrow"><span>02</span>The workspace</p>
+            <h2>Quietly powerful, <em>end to end.</em></h2>
+          </div>
+          <div class="section-side reveal" style="--d:.08s">
+            <p>Five systems work as one: identity, network, session, storage and automation. You only see the part you need.</p>
+            <a class="text-link" href="#/features">Explore all features <svg class="icon"><use href="#i-arrow"/></svg></a>
+          </div>
+        </div>
+
+        <div class="container bento">
+          <article class="bento-card span-7 reveal spotlight">
+            <div class="card-top"><span class="card-icon"><svg class="icon"><use href="#i-fingerprint"/></svg></span><span class="card-index">A · Identity</span></div>
+            <h3>Fingerprints that agree with each other.</h3>
+            <p>Canvas, WebGL, audio, fonts, WebRTC, headers, locale and timezone are generated from one coherent identity — then validated before the first page loads.</p>
+            <div class="console-panel" aria-hidden="true">
+              <div class="console-head"><span><i class="live-dot"></i>Consistency check</span><span class="console-ok">6 / 6 matched</span></div>
+              <div class="console-row"><span>User-Agent</span><b>Chrome 131 · Windows 11</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
+              <div class="console-row"><span>Platform</span><b>Win32</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
+              <div class="console-row"><span>WebGL</span><b>ANGLE · NVIDIA</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
+              <div class="console-row"><span>Timezone</span><b>Europe/Berlin · UTC+1</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
+              <div class="console-row"><span>Locale</span><b>de-DE, en</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
+              <div class="console-row"><span>IP country</span><b>Germany</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
+            </div>
+          </article>
+
+          <article class="bento-card span-5 reveal spotlight" style="--d:.06s">
+            <div class="card-top"><span class="card-icon card-icon-mint"><svg class="icon"><use href="#i-globe"/></svg></span><span class="card-index">B · Network</span></div>
+            <h3>Your egress, pre-flighted.</h3>
+            <p>Attach HTTP, HTTPS, SOCKS5 or SSH exits — or a system VPN. IRIS checks the real route against the profile's story before anything opens.</p>
+            <div class="route-visual" aria-hidden="true">
+              <div class="route">
+                <div class="route-node"><span class="route-dot"></span><b>Profile</b><small>Berlin</small></div>
+                <div class="route-line"><i></i></div>
+                <div class="route-node"><span class="route-dot route-dot-accent"></span><b>Exit</b><small>Frankfurt</small></div>
+                <div class="route-line"><i></i></div>
+                <div class="route-node"><span class="route-dot route-dot-end"></span><b>Target</b><small>example.com</small></div>
+              </div>
+              <div class="chip-row"><span class="chip chip-ok"><svg class="icon"><use href="#i-check"/></svg>Timezone aligned</span><span class="chip">Residential</span><span class="chip">42 ms</span></div>
+            </div>
+          </article>
+
+          <article class="bento-card span-4 reveal spotlight">
+            <div class="card-top"><span class="card-icon card-icon-amber"><svg class="icon"><use href="#i-layers"/></svg></span><span class="card-index">C · Session</span></div>
+            <h3>Bring the whole session.</h3>
+            <p>Import from the browsers already on your machine. Passwords, history, autofill, extensions and wallet vaults come too.</p>
+            <div class="browser-visual" aria-hidden="true">
+              <div class="browser-grid">
+                <span><i class="b-dot b-chrome"></i>Chrome</span>
+                <span><i class="b-dot b-edge"></i>Edge</span>
+                <span><i class="b-dot b-brave"></i>Brave</span>
+                <span><i class="b-dot b-firefox"></i>Firefox</span>
+                <span><i class="b-dot b-vivaldi"></i>Vivaldi</span>
+                <span><i class="b-dot b-opera"></i>Opera</span>
+              </div>
+              <div class="bundle-pill"><svg class="icon"><use href="#i-check"/></svg><span>session.irisport</span><b>Imported</b></div>
+            </div>
+          </article>
+
+          <article class="bento-card span-4 reveal spotlight" style="--d:.06s">
+            <div class="card-top"><span class="card-icon"><svg class="icon"><use href="#i-folder"/></svg></span><span class="card-index">D · Profiles</span></div>
+            <h3>Every profile, its own world.</h3>
+            <p>Folders, tags, templates, tasks and bulk actions keep hundreds of identities calm and findable.</p>
+            <div class="mini-list" aria-hidden="true">
+              <div class="mini-row"><span class="mini-avatar">A</span><div><b>Atelier Nord</b><small>Frankfurt · Residential</small></div><span class="mini-health">98</span></div>
+              <div class="mini-row"><span class="mini-avatar mini-avatar-mint">M</span><div><b>Maison Lumen</b><small>Paris · Fiber</small></div><span class="mini-health">96</span></div>
+              <div class="mini-row"><span class="mini-avatar mini-avatar-amber">N</span><div><b>Northstar Tickets</b><small>London · Mobile</small></div><span class="mini-health">92</span></div>
+            </div>
+          </article>
+
+          <article class="bento-card span-4 reveal spotlight" style="--d:.12s">
+            <div class="card-top"><span class="card-icon card-icon-amber"><svg class="icon"><use href="#i-terminal"/></svg></span><span class="card-index">E · Automation</span></div>
+            <h3>Automate from localhost.</h3>
+            <p>A REST API bound to 127.0.0.1, Bearer tokens, batch operations and a CDP WebSocket for every running profile.</p>
+            <div class="code-mini" aria-hidden="true">
+              <div class="code-mini-bar"><span><i></i><i></i><i></i></span><b>POST /profiles/:id/start</b></div>
+              <pre><code><span class="c-cyan">curl</span> -X POST <span class="c-str">http://127.0.0.1:50325/api/v1/profiles/$ID/start</span> \
+  -H <span class="c-str">"Authorization: Bearer $IRIS_TOKEN"</span>
+
+<span class="c-mint">{ "status": "running", "cdp": "ws://…" }</span></code></pre>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 03 · Real app screenshots -->
+      <section class="section section-bordered" id="inside">
+        <div class="container split-intro">
+          <div class="section-head reveal">
+            <p class="eyebrow"><span>03</span>Inside the app</p>
+            <h2>This is the actual app. <em>No mockups.</em></h2>
+          </div>
+          <div class="section-copy reveal" style="--d:.08s">
+            <p>Captured from IRIS 0.1.20 on Windows. Eight profiles across four folders, five exits, four templates — every pixel is the workspace you'll download.</p>
+            <a class="text-link" href="#/features">See what's under the hood <svg class="icon"><use href="#i-arrow"/></svg></a>
+          </div>
+        </div>
+
+        <div class="container showcase reveal">
+          <div class="showcase-tabs" role="tablist" aria-label="IRIS workspace screenshots">
+            <button class="shot-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="shot-profiles" id="tab-profiles" data-shot="profiles">Profiles</button>
+            <button class="shot-tab" type="button" role="tab" aria-selected="false" aria-controls="shot-proxies" id="tab-proxies" data-shot="proxies" tabindex="-1">Proxies &amp; VPN</button>
+            <button class="shot-tab" type="button" role="tab" aria-selected="false" aria-controls="shot-templates" id="tab-templates" data-shot="templates" tabindex="-1">Templates</button>
+            <button class="shot-tab" type="button" role="tab" aria-selected="false" aria-controls="shot-create" id="tab-create" data-shot="create" tabindex="-1">New profile</button>
+            <span class="shot-hint"><svg class="icon"><use href="#i-eye"/></svg>Real screenshots · click to switch</span>
+          </div>
+
+          <div class="showcase-frame">
+            <div class="frame-bar" aria-hidden="true">
+              <span class="frame-dots"><i></i><i></i><i></i></span>
+              <span class="frame-title">IRIS Browser <i>/</i> Local workspace</span>
+              <span class="frame-version">v0.1.20 · Windows</span>
+            </div>
+            <div class="shot-stack">
+              <figure class="shot is-active" id="shot-profiles" role="tabpanel" aria-labelledby="tab-profiles" data-shot="profiles">
+                <img src="assets/img/app-profiles.png" alt="IRIS Browser Profiles screen showing eight isolated profiles across E-commerce, Social, Crypto and Creators folders." width="1440" height="900" fetchpriority="high">
+              </figure>
+              <figure class="shot" id="shot-proxies" role="tabpanel" aria-labelledby="tab-proxies" data-shot="proxies" hidden>
+                <img src="assets/img/app-proxies.png" alt="IRIS Browser Proxies and VPN screen listing five exit routes across Germany, France, the United Kingdom, the United States and Singapore." width="1440" height="900" loading="lazy">
+              </figure>
+              <figure class="shot" id="shot-templates" role="tabpanel" aria-labelledby="tab-templates" data-shot="templates" hidden>
+                <img src="assets/img/app-templates.png" alt="IRIS Browser Templates screen showing four reusable setups: Clean Windows, Crypto and Airdrops, Social Media and US E-commerce." width="1440" height="900" loading="lazy">
+              </figure>
+              <figure class="shot" id="shot-create" role="tabpanel" aria-labelledby="tab-create" data-shot="create" hidden>
+                <img src="assets/img/app-create-profile.png" alt="IRIS Browser New profile panel with identity, browser, social, network and tag settings." width="1440" height="900" loading="lazy">
+              </figure>
+            </div>
+          </div>
+
+          <div class="showcase-foot">
+            <p class="showcase-caption" id="showcaseCaption" aria-live="polite"><b>Profiles.</b> Eight identities, four folders, one searchable table. Tags, health, proxy and actions stay visible without opening a single panel.</p>
+            <div class="showcase-dots" aria-hidden="true">
+              <i class="is-active" data-shot="profiles"></i><i data-shot="proxies"></i><i data-shot="templates"></i><i data-shot="create"></i>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 04 · Film -->
+      <section class="section section-bordered" id="film">
+        <div class="container split-intro">
+          <div class="section-head reveal">
+            <p class="eyebrow"><span>04</span>The film</p>
+            <h2>Watch IRIS become <em>the machine.</em></h2>
+          </div>
+          <div class="section-copy reveal" style="--d:.08s">
+            <p>From "verify it's you" to a browser that already knows the answer. A short walk through the IRIS way — the problem, the import, the match and the launch.</p>
+          </div>
+        </div>
+
+        <div class="container reveal">
+          <div class="film-frame" id="filmFrame">
+            <video id="promoVideo" class="film-video" poster="assets/img/promo-poster.jpg" muted loop playsinline autoplay preload="metadata" aria-label="IRIS Browser promo film">
+              <source src="assets/iris-promo.mp4" type="video/mp4">
+            </video>
+            <div class="film-top">
+              <span class="film-label"><i class="live-dot"></i>IRIS Browser · Film 01</span>
+              <span class="film-version">v0.1.20</span>
+            </div>
+            <div class="film-bottom">
+              <button class="film-toggle" id="filmToggle" type="button" aria-label="Pause film" aria-pressed="true">
+                <svg class="icon icon-pause"><use href="#i-pause"/></svg>
+                <svg class="icon icon-play"><use href="#i-play"/></svg>
+                <span>Pause</span>
+              </button>
+              <div class="film-progress" aria-hidden="true"><i id="filmProgress"></i></div>
+              <span class="film-time" id="filmTime">0:00</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 05 · Steps -->
+      <section class="section section-bordered" id="how">
+        <div class="container section-head-row">
+          <div class="section-head reveal">
+            <p class="eyebrow"><span>05</span>Getting started</p>
+            <h2>From blank slate to fleet in <em>three moves.</em></h2>
+          </div>
+          <div class="section-side reveal" style="--d:.08s">
+            <p>No onboarding calls, no cloud migrations. The first profile takes about two minutes; the next hundred take an API call.</p>
+            <a class="text-link" href="#/docs/first-profile">Read the quick start <svg class="icon"><use href="#i-arrow"/></svg></a>
+          </div>
+        </div>
+
+        <div class="container steps-grid">
+          <article class="step-card reveal">
+            <div class="step-top"><span class="step-num">01</span><span class="card-icon"><svg class="icon"><use href="#i-download"/></svg></span></div>
+            <h3>Create or import</h3>
+            <p>Start clean with a preset, or bring a real session across from Chrome, Edge, Brave, Firefox, Vivaldi or Opera — wallet vault included.</p>
+            <div class="step-foot"><span>~ 2 min</span><span class="chip">Import from this machine</span></div>
+          </article>
+          <article class="step-card reveal" style="--d:.08s">
+            <div class="step-top"><span class="step-num">02</span><span class="card-icon card-icon-mint"><svg class="icon"><use href="#i-globe"/></svg></span></div>
+            <h3>Align the machine</h3>
+            <p>Attach an exit, set the expected country and timezone, and let the consistency engine check every signal before launch.</p>
+            <div class="step-foot"><span>Pre-flight guard</span><span class="chip chip-ok"><svg class="icon"><use href="#i-check"/></svg>TZ aligned</span></div>
+          </article>
+          <article class="step-card reveal" style="--d:.16s">
+            <div class="step-top"><span class="step-num">03</span><span class="card-icon card-icon-amber"><svg class="icon"><use href="#i-terminal"/></svg></span></div>
+            <h3>Launch, automate, repeat</h3>
+            <p>Press play in the workspace, or drive profiles from localhost with the REST API. Batch start, stop, clone and ephemeral one-time profiles.</p>
+            <div class="step-foot"><span>REST + CDP</span><span class="chip">127.0.0.1:50325</span></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 06 · Field notes -->
+      <section class="section section-bordered" id="field-notes">
+        <div class="container section-head-row">
+          <div class="section-head reveal">
+            <p class="eyebrow"><span>06</span>From the field</p>
+            <h2>Operators notice the <em>difference.</em></h2>
+          </div>
+          <div class="section-side reveal" style="--d:.08s">
+            <p>What changes when the browser stops being a container and starts being the machine.</p>
+          </div>
+        </div>
+        <div class="container quotes-grid">
+          <figure class="quote-card reveal">
+            <div class="stars" aria-label="5 out of 5">★★★★★</div>
+            <blockquote>“We stopped asking clients to re-login. Their real session arrives in IRIS, wallet vault and all, and the first page loads already signed in.”</blockquote>
+            <figcaption><span class="quote-avatar">MR</span><div><b>Maya R.</b><small>Operations lead · e-commerce agency</small></div></figcaption>
+          </figure>
+          <figure class="quote-card reveal" style="--d:.08s">
+            <div class="stars" aria-label="5 out of 5">★★★★★</div>
+            <blockquote>“The pre-flight guard has saved more ad accounts than any proxy I've bought. If the timezone and exit disagree, IRIS simply won't launch.”</blockquote>
+            <figcaption><span class="quote-avatar quote-avatar-mint">DK</span><div><b>Daniel K.</b><small>Media buyer · affiliate team</small></div></figcaption>
+          </figure>
+          <figure class="quote-card reveal" style="--d:.16s">
+            <div class="stars" aria-label="5 out of 5">★★★★★</div>
+            <blockquote>“I run research profiles across six countries from one Windows desk. The local API does the repetitive part; I just read the results.”</blockquote>
+            <figcaption><span class="quote-avatar quote-avatar-amber">PS</span><div><b>Priya S.</b><small>Automation consultant</small></div></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- Final CTA -->
+      <section class="cta-final">
+        <div class="container cta-inner reveal">
+          <div class="cta-rings" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <img class="cta-logo" src="assets/img/aura-logo.webp" alt="" width="96" height="96">
+          <p class="eyebrow eyebrow-center">IRIS Browser · Windows · v0.1.20</p>
+          <h2>The browser that becomes <em>the machine.</em></h2>
+          <p class="cta-lede">One download. Every identity gets its own folder, fingerprint and exit route — and you keep the keys.</p>
+          <div class="btn-row btn-row-center">
+            <a class="btn btn-primary btn-lg" href="https://github.com/kensdv/IRIS-Browser/releases/download/v0.1.20/IRIS-Browser-Setup-0.1.20.exe" download><svg class="icon"><use href="#i-download"/></svg>Download for Windows</a>
+            <a class="btn btn-ghost btn-lg" href="#/pricing">See pricing <svg class="icon"><use href="#i-arrow"/></svg></a>
+          </div>
+          <p class="cta-fine">One-time $100 licence · 148.7 MB installer · Windows 10 &amp; 11 (x64)</p>
+        </div>
+      </section>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- FEATURES                                                           -->
+    <!-- ================================================================== -->
+    <section class="view" data-view="features" aria-label="Features" hidden>
+      <div class="page-hero">
+        <div class="container page-hero-inner">
+          <p class="eyebrow"><span>Features</span></p>
+          <h1>Five systems.<br><em>One believable machine.</em></h1>
+          <p class="lede">An anti-detect browser is only as strong as its weakest signal. IRIS treats identity, network, session, storage and automation as one instrument — so nothing contradicts anything else.</p>
+          <div class="btn-row">
+            <a class="btn btn-primary" href="https://github.com/kensdv/IRIS-Browser/releases/download/v0.1.20/IRIS-Browser-Setup-0.1.20.exe" download><svg class="icon"><use href="#i-download"/></svg>Try it on Windows</a>
+            <a class="btn btn-ghost" href="#/docs/getting-started">Read the docs <svg class="icon"><use href="#i-arrow"/></svg></a>
+          </div>
+        </div>
+      </div>
+
+      <section class="section section-bordered">
+        <div class="container feature-rows">
+
+          <article class="feature-row reveal">
+            <div class="feature-copy">
+              <div class="feature-kicker"><span class="feature-num">01</span><span class="card-icon"><svg class="icon"><use href="#i-fingerprint"/></svg></span><span class="mono-tag">Fingerprint engine</span></div>
+              <h2>Consistency is <em>the feature.</em></h2>
+              <p>Anyone can spoof a user agent. IRIS generates the whole stack from one identity and checks that every layer agrees — from the GPU string to the language list.</p>
+              <ul class="check-list">
+                <li><svg class="icon"><use href="#i-check"/></svg>20+ ready presets, plus random, manual and remote modes</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Canvas, WebGL, audio, fonts, screen, CPU, memory and WebRTC</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Client Hints, headers, locale and timezone aligned at the network layer</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Injected into every frame, including out-of-process iframes and restored tabs</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Built-in verifier page and weighted health score</li>
+              </ul>
+              <a class="text-link" href="#/docs/fingerprints">Fingerprint guide <svg class="icon"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="feature-visual">
+              <div class="fv-card">
+                <div class="fv-head"><span><i class="live-dot"></i>Identity report</span><span class="chip chip-ok">Aligned</span></div>
+                <div class="score-hero">
+                  <div class="score-ring" style="--score:98"><div><b>98</b><small>/ 100</small></div></div>
+                  <div><b>Atelier Nord</b><p>Windows 11 · Chrome 131<br>Frankfurt residential exit · Europe/Berlin</p></div>
+                </div>
+                <div class="console-panel console-panel-flat">
+                  <div class="console-row"><span>User-Agent</span><b>Chrome 131 · Windows 11</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
+                  <div class="console-row"><span>Platform</span><b>Win32</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
+                  <div class="console-row"><span>WebGL</span><b>ANGLE · NVIDIA</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
+                  <div class="console-row"><span>Timezone</span><b>Europe/Berlin · UTC+1</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
+                  <div class="console-row"><span>Language</span><b>de-DE, en</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
+                  <div class="console-row"><span>WebRTC</span><b>No local IP leak</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature-row feature-row-flip reveal">
+            <div class="feature-copy">
+              <div class="feature-kicker"><span class="feature-num">02</span><span class="card-icon card-icon-mint"><svg class="icon"><use href="#i-globe"/></svg></span><span class="mono-tag">Egress &amp; proxies</span></div>
+              <h2>An exit route that <em>backs up the story.</em></h2>
+              <p>Fingerprints travel badly across borders. IRIS keeps the expected geography and the real exit in the same conversation, and scores how believable the combination is.</p>
+              <ul class="check-list">
+                <li><svg class="icon"><use href="#i-check"/></svg>HTTP, HTTPS, SOCKS5 and SSH with encrypted credentials</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Bulk add, CSV import, health checks and IP-type detection</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Proxy, VPN and direct egress modes per profile</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Pre-flight mismatch guard before every launch</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>VPN session scheduler with 60-second egress polling</li>
+              </ul>
+              <a class="text-link" href="#/docs/egress">Egress guide <svg class="icon"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="feature-visual">
+              <div class="fv-card">
+                <div class="fv-head"><span><i class="live-dot"></i>Health score</span><span class="chip">Proxy mode</span></div>
+                <div class="score-hero">
+                  <div class="score-ring score-ring-amber" style="--score:92"><div><b>92</b><small>/ 100</small></div></div>
+                  <div><b>Aligned in Frankfurt</b><p>PROXY mode · Residential IP<br>Europe/Berlin matches the exit</p></div>
+                </div>
+                <div class="score-list">
+                  <div><span>IP stability</span><div class="meter"><i style="--v:100%"></i></div><b>25 / 25</b></div>
+                  <div><span>Timezone / IP</span><div class="meter"><i style="--v:100%"></i></div><b>25 / 25</b></div>
+                  <div><span>Fingerprint</span><div class="meter"><i style="--v:100%"></i></div><b>20 / 20</b></div>
+                  <div><span>Cookie freshness</span><div class="meter"><i style="--v:73%"></i></div><b>11 / 15</b></div>
+                  <div><span>WebRTC leak</span><div class="meter"><i style="--v:73%"></i></div><b>11 / 15</b></div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature-row reveal">
+            <div class="feature-copy">
+              <div class="feature-kicker"><span class="feature-num">03</span><span class="card-icon"><svg class="icon"><use href="#i-folder"/></svg></span><span class="mono-tag">Profiles &amp; workspace</span></div>
+              <h2>Hundreds of identities, <em>zero clutter.</em></h2>
+              <p>The workspace is built for the way operators actually work: fast scanning, bulk actions, keyboard-first flows, and every important field visible without opening a drawer.</p>
+              <ul class="check-list">
+                <li><svg class="icon"><use href="#i-check"/></svg>Folders, colour-coded tags, search, filters and custom columns</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Templates bundle fingerprint, proxies, folder, tags and start URLs</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Tasks stay attached to the profile they belong to</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Trash bin with 30-day recovery before auto-purge</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Team seats, folder scopes, saved workspaces and an action log</li>
+              </ul>
+              <a class="text-link" href="#/docs/first-profile">Create a profile <svg class="icon"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="feature-visual">
+              <div class="fv-shot">
+                <div class="frame-bar" aria-hidden="true"><span class="frame-dots"><i></i><i></i><i></i></span><span class="frame-title">New profile <i>/</i> Configure a new browser identity</span><span class="frame-version">Live app</span></div>
+                <img src="assets/img/app-create-profile.png" alt="IRIS Browser New profile panel: icon, browser and social presets, name, template, folder, network and tags." width="1440" height="900" loading="lazy">
+              </div>
+            </div>
+          </article>
+
+          <article class="feature-row feature-row-flip reveal">
+            <div class="feature-copy">
+              <div class="feature-kicker"><span class="feature-num">04</span><span class="card-icon card-icon-amber"><svg class="icon"><use href="#i-layers"/></svg></span><span class="mono-tag">Import, bundles &amp; vault</span></div>
+              <h2>Bring the whole session. <em>Not a handful of cookies.</em></h2>
+              <p>IRIS imports real browser profiles from the machine, or receives an encrypted <code>.irisport</code> bundle from a client's machine. The identity arrives already lived in.</p>
+              <ul class="check-list">
+                <li><svg class="icon"><use href="#i-check"/></svg>Cookies, passwords, history, cards, addresses and autofill</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Extensions, wallet vaults, Local Storage, IndexedDB and Service Workers</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Fingerprint, timezone and language reconstructed from the source</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Passphrase-encrypted <code>.irisport</code> bundles with AES-256-GCM</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Portable <code>.iris</code> exports for backup, sharing or moving machines</li>
+              </ul>
+              <a class="text-link" href="#/docs/import">Import guide <svg class="icon"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="feature-visual">
+              <div class="fv-card">
+                <div class="fv-head"><span><i class="live-dot"></i>session.irisport</span><span class="chip chip-ok"><svg class="icon"><use href="#i-check"/></svg>Verified</span></div>
+                <div class="manifest">
+                  <div><span>manifest.json</span><b>source · version · timestamps</b><i>✓</i></div>
+                  <div><span>cookies.json</span><b>142 cookies · AES-256-GCM</b><i>✓</i></div>
+                  <div><span>localstorage.json</span><b>9 origins · key / value</b><i>✓</i></div>
+                  <div><span>fingerprint.json</span><b>seed from client machine</b><i>✓</i></div>
+                  <div><span>egress.json</span><b>Berlin, DE · residential</b><i>✓</i></div>
+                  <div><span>meta.json</span><b>SHA-256 checksums</b><i>✓</i></div>
+                </div>
+                <div class="session-chips">
+                  <span>Passwords</span><span>History</span><span>Cards</span><span>Addresses</span><span>Extensions</span><span>Wallet vault</span><span>IndexedDB</span><span>Service Workers</span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature-row reveal">
+            <div class="feature-copy">
+              <div class="feature-kicker"><span class="feature-num">05</span><span class="card-icon card-icon-amber"><svg class="icon"><use href="#i-terminal"/></svg></span><span class="mono-tag">Automation API</span></div>
+              <h2>Your fleet, <em>on localhost.</em></h2>
+              <p>Everything the workspace can do, the local API can do too. Build hybrid workflows in any language, or hand the repetitive parts to a script and keep the judgement for yourself.</p>
+              <ul class="check-list">
+                <li><svg class="icon"><use href="#i-check"/></svg>REST API on <code>127.0.0.1:50325/api/v1</code> with Bearer tokens</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Profiles, cookies, folders, tags, proxies, templates, tasks and extensions</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>Batch operations and ephemeral one-time profiles</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>CDP WebSocket endpoint for every running profile</li>
+                <li><svg class="icon"><use href="#i-check"/></svg>120 requests per minute per token, with <code>Retry-After</code> on 429</li>
+              </ul>
+              <a class="text-link" href="#/docs/api">API reference <svg class="icon"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="feature-visual">
+              <div class="fv-card fv-terminal">
+                <div class="term-bar"><span><i></i><i></i><i></i></span><b>iris-api — bash</b><button class="copy-btn" type="button" data-copy-target="#termCode" aria-label="Copy API example"><svg class="icon"><use href="#i-copy"/></svg><span>Copy</span></button></div>
+                <pre><code id="termCode"><span class="c-muted"># Launch a profile and grab its CDP socket</span>
+<span class="c-cyan">curl</span> -X POST <span class="c-str">http://127.0.0.1:50325/api/v1/profiles/$ID/start</span> \
+  -H <span class="c-str">"Authorization: Bearer $IRIS_TOKEN"</span>
+
+<span class="c-mint">{ "status": "running", "instance_id": "…" }</span>
+
+<span class="c-cyan">curl</span> <span class="c-str">http://127.0.0.1:50325/api/v1/profiles/$ID/ws</span> \
+  -H <span class="c-str">"Authorization: Bearer $IRIS_TOKEN"</span>
+
+<span class="c-mint">{ "ws": "ws://127.0.0.1:9222/devtools/browser/…" }</span></code></pre>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section section-bordered">
+        <div class="container section-head-row">
+          <div class="section-head reveal">
+            <p class="eyebrow"><span>Details</span>Small things, handled</p>
+            <h2>The unglamorous parts, <em>obsessively covered.</em></h2>
+          </div>
+          <div class="section-side reveal" style="--d:.08s">
+            <p>The difference between a demo and a daily driver is everything around the headline feature.</p>
+          </div>
+        </div>
+        <div class="container details-grid">
+          <article class="detail-card reveal"><span class="card-icon"><svg class="icon"><use href="#i-layers"/></svg></span><h3>Templates</h3><p>Save a fingerprint, proxy pool, folder, tags and start URLs as a single click. Starter setups included.</p></article>
+          <article class="detail-card reveal" style="--d:.05s"><span class="card-icon card-icon-mint"><svg class="icon"><use href="#i-clock"/></svg></span><h3>Tasks</h3><p>Attach follow-ups to a profile, see upcoming and triggered counts, and resolve them when done.</p></article>
+          <article class="detail-card reveal" style="--d:.1s"><span class="card-icon card-icon-amber"><svg class="icon"><use href="#i-trash"/></svg></span><h3>Trash &amp; recovery</h3><p>Deleted a profile too soon? It rests in the Trash bin for 30 days before auto-purge.</p></article>
+          <article class="detail-card reveal"><span class="card-icon"><svg class="icon"><use href="#i-code"/></svg></span><h3>Extensions</h3><p>Install extensions into an isolated profile rather than your daily browser. They travel with the profile.</p></article>
+          <article class="detail-card reveal" style="--d:.05s"><span class="card-icon card-icon-mint"><svg class="icon"><use href="#i-shield"/></svg></span><h3>VPN scheduler</h3><p>IRIS polls the OS egress every 60 seconds, greys out profiles that don't match, and warns if the exit changes mid-session.</p></article>
+          <article class="detail-card reveal" style="--d:.1s"><span class="card-icon card-icon-amber"><svg class="icon"><use href="#i-users"/></svg></span><h3>Team &amp; action log</h3><p>Invite teammates, scope folder access, switch saved workspaces, and see every change in the Action Log.</p></article>
+        </div>
+      </section>
+
+      <section class="section section-bordered">
+        <div class="container cta-band reveal">
+          <div><p class="eyebrow"><span>Next</span>See it run</p><h2>Give every account <em>its own machine.</em></h2></div>
+          <div class="btn-row"><a class="btn btn-primary btn-lg" href="https://github.com/kensdv/IRIS-Browser/releases/download/v0.1.20/IRIS-Browser-Setup-0.1.20.exe" download><svg class="icon"><use href="#i-download"/></svg>Download for Windows</a><a class="btn btn-ghost btn-lg" href="#/pricing">See licence pricing <svg class="icon"><use href="#i-arrow"/></svg></a></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- PRICING                                                            -->
+    <!-- ================================================================== -->
+    <section class="view" data-view="pricing" aria-label="Pricing" hidden>
+      <div class="page-hero page-hero-center" id="pricingRoot">
+        <div class="container page-hero-inner">
+          <p class="eyebrow eyebrow-center"><span>Pricing</span>One payment · no subscription</p>
+          <h1>One licence.<br><em>$100, paid once.</em></h1>
+          <p class="lede">No monthly fees, no yearly renewals, no tiers. Pay $100 once for the full IRIS Browser licence on Windows — and keep every profile, proxy, template and export on your own machine.</p>
+          <div class="license-pills">
+            <span class="pill pill-live"><i class="live-dot"></i>One-time $100</span>
+            <span class="pill">No subscription</span>
+            <span class="pill">Windows 10 &amp; 11</span>
+          </div>
+        </div>
+      </div>
+
+      <section class="section section-tight-top">
+        <div class="container license-layout">
+          <article class="license-card reveal">
+            <div class="featured-ribbon"><svg class="icon"><use href="#i-spark"/></svg>One-time licence</div>
+            <div class="license-card-head">
+              <span class="card-icon"><svg class="icon"><use href="#i-shield"/></svg></span>
+              <div>
+                <h2>IRIS Browser Licence</h2>
+                <p>The complete Windows app. Every feature. Yours for a single payment.</p>
+              </div>
+            </div>
+            <div class="license-price"><span class="cur">$</span><span class="price-num">100</span><span class="per">one-time</span></div>
+            <p class="license-bill">Pay once. No monthly or yearly billing.</p>
+            <div class="license-actions">
+              <a class="btn btn-primary btn-lg" href="https://github.com/kensdv/IRIS-Browser/releases/download/v0.1.20/IRIS-Browser-Setup-0.1.20.exe" download><svg class="icon"><use href="#i-download"/></svg>Get IRIS for Windows</a>
+              <a class="btn btn-ghost btn-lg" href="#/docs/getting-started">Read the docs <svg class="icon"><use href="#i-arrow"/></svg></a>
+            </div>
+            <p class="license-fine">One-time $100 payment (USD) · Full app licence · No account required</p>
+            <ul class="plan-list license-list">
+              <li><svg class="icon"><use href="#i-check"/></svg><span><b>20+</b> fingerprint presets, plus random, manual &amp; remote modes</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span>Consistency engine, health score &amp; pre-flight guard</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span>HTTP, HTTPS, SOCKS5 &amp; SSH proxies with VPN scheduler</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span>Whole-session browser import &amp; wallet vault recovery</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span>Encrypted <code>.irisport</code> bundles &amp; portable <code>.iris</code> exports</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span>Folders, tags, templates, tasks &amp; 30-day trash recovery</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span>Local REST API on <code>127.0.0.1</code> + CDP WebSocket</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span>Team workspace, folder scopes &amp; action log</span></li>
+            </ul>
+          </article>
+
+          <aside class="license-side" aria-label="Licence highlights">
+            <div class="license-point reveal" style="--d:.06s">
+              <span class="card-icon"><svg class="icon"><use href="#i-key"/></svg></span>
+              <div><b>Pay once</b><small>One $100 payment for the licence. No recurring subscription and no renewal date.</small></div>
+            </div>
+            <div class="license-point reveal" style="--d:.1s">
+              <span class="card-icon card-icon-mint"><svg class="icon"><use href="#i-spark"/></svg></span>
+              <div><b>Every feature included</b><small>Identity, network, import, storage and automation tools ship in the same licence.</small></div>
+            </div>
+            <div class="license-point reveal" style="--d:.14s">
+              <span class="card-icon card-icon-amber"><svg class="icon"><use href="#i-lock"/></svg></span>
+              <div><b>Local-first</b><small>Profiles, cookies, vaults and tokens stay in local storage on your own machine.</small></div>
+            </div>
+            <div class="license-point reveal" style="--d:.18s">
+              <span class="card-icon"><svg class="icon"><use href="#i-cpu"/></svg></span>
+              <div><b>Your Windows PCs</b><small>Install on the Windows machines you personally use and move profiles with <code>.iris</code> exports.</small></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="section section-bordered">
+        <div class="container section-head-row">
+          <div class="section-head reveal">
+            <p class="eyebrow"><span>Included</span>With your licence</p>
+            <h2>Everything IRIS can do, <em>unlocked.</em></h2>
+          </div>
+          <div class="section-side reveal" style="--d:.08s">
+            <p>One licence covers the whole workspace — identity, network, session import, storage and automation. No feature gates, no seat maths.</p>
+          </div>
+        </div>
+        <div class="container included-grid reveal">
+          <div><span class="card-icon"><svg class="icon"><use href="#i-fingerprint"/></svg></span><b>Fingerprint engine</b><small>Canvas, WebGL, audio, fonts, WebRTC, locale and timezone aligned from one identity.</small></div>
+          <div><span class="card-icon card-icon-mint"><svg class="icon"><use href="#i-globe"/></svg></span><b>Egress &amp; proxies</b><small>Proxy health checks, IP-type detection, pre-flight guard and a VPN session scheduler.</small></div>
+          <div><span class="card-icon card-icon-amber"><svg class="icon"><use href="#i-layers"/></svg></span><b>Whole-session import</b><small>Cookies, passwords, history, autofill, extensions and wallet vaults from real browsers.</small></div>
+          <div><span class="card-icon"><svg class="icon"><use href="#i-folder"/></svg></span><b>Workspace</b><small>Folders, tags, templates, tasks, bulk actions, 30-day trash and team tools.</small></div>
+          <div><span class="card-icon card-icon-amber"><svg class="icon"><use href="#i-terminal"/></svg></span><b>Local API</b><small>REST endpoints, batch operations, one-time profiles and a CDP WebSocket per session.</small></div>
+          <div><span class="card-icon card-icon-mint"><svg class="icon"><use href="#i-lock"/></svg></span><b>Local-first storage</b><small>SQLite on your disk, credentials protected by OS secure storage, no account required.</small></div>
+        </div>
+      </section>
+
+      <section class="section section-bordered">
+        <div class="container faq-split">
+          <div class="section-head reveal">
+            <p class="eyebrow"><span>Licence FAQ</span>Good to know</p>
+            <h2>Before you <em>get your licence.</em></h2>
+            <p class="faq-aside-copy">Everything else — setup, egress, bundles, API — lives in the <a href="#/docs/getting-started">docs</a> or the full <a href="#/faq">FAQ</a>.</p>
+          </div>
+          <div class="faq-list reveal" style="--d:.08s">
+            <details class="qa" open><summary>Is the $100 a subscription?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>No. $100 is a one-time payment for the IRIS Browser licence. There are no monthly fees and no yearly renewals.</p></div></details>
+            <details class="qa"><summary>What does the licence include?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>One licence unlocks the full Windows app: every fingerprint mode and preset, proxy and VPN egress tools, whole-session import, encrypted bundles, templates and tasks, the local API and team workspace features.</p></div></details>
+            <details class="qa"><summary>Can I use one licence on several PCs?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>Yes. Install IRIS on the Windows machines you personally use, and move profiles between them with <code>.iris</code> exports or encrypted bundles. Your profiles stay on your own disks.</p></div></details>
+            <details class="qa"><summary>Do I need an IRIS account?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>No account is required to use the app. Profiles, cookies, proxy credentials, templates and API tokens live on your machine in a local database.</p></div></details>
+            <details class="qa"><summary>Which payment methods do you accept?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>Major credit and debit cards. All prices are in US dollars and exclude local taxes where applicable.</p></div></details>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-bordered">
+        <div class="container cta-band reveal">
+          <div><p class="eyebrow"><span>Ready</span>One licence · every feature</p><h2>Pay once. Run every identity <em>as its own machine.</em></h2></div>
+          <div class="btn-row"><a class="btn btn-primary btn-lg" href="https://github.com/kensdv/IRIS-Browser/releases/download/v0.1.20/IRIS-Browser-Setup-0.1.20.exe" download><svg class="icon"><use href="#i-download"/></svg>Download for Windows</a><a class="btn btn-ghost btn-lg" href="#/docs/getting-started">Read the docs <svg class="icon"><use href="#i-arrow"/></svg></a></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- DOCS                                                               -->
+    <!-- ================================================================== -->
+    <section class="view" data-view="docs" aria-label="Documentation" hidden>
+      <div class="page-hero docs-hero">
+        <div class="container page-hero-inner">
+          <p class="eyebrow"><span>Docs</span>IRIS handbook · v0.1.20</p>
+          <h1>Everything you need to <em>become the machine.</em></h1>
+          <p class="lede">Setup, fingerprints, egress, whole-session import, bundles, the local API and the shortcuts that make it fast. Search a topic or browse the handbook.</p>
+          <div class="docs-search" id="docsSearchWrap">
+            <svg class="icon"><use href="#i-search"/></svg>
+            <input type="search" id="docsSearch" placeholder="Search guides — try “egress”, “irisport”, “429”…" autocomplete="off" spellcheck="false" aria-label="Search documentation" aria-controls="docsResults" aria-expanded="false">
+            <kbd>/</kbd>
+            <div class="docs-results" id="docsResults" role="listbox" aria-label="Search results" hidden></div>
+          </div>
+          <div class="docs-quick">
+            <span>Popular:</span>
+            <button type="button" data-doc-jump="api">Local API</button>
+            <button type="button" data-doc-jump="egress">Proxies &amp; egress</button>
+            <button type="button" data-doc-jump="import">Browser import</button>
+            <button type="button" data-doc-jump="bundles">.irisport bundles</button>
+            <button type="button" data-doc-jump="shortcuts">Shortcuts</button>
+          </div>
+        </div>
+      </div>
+
+      <section class="section section-tight-top docs-section">
+        <div class="container docs-layout">
+          <aside class="docs-side" aria-label="Documentation contents">
+            <div class="docs-side-head"><span>Handbook</span><small id="docsCount">11 guides</small></div>
+            <nav class="docs-nav" id="docsNav"></nav>
+            <div class="docs-side-card">
+              <span class="card-icon"><svg class="icon"><use href="#i-terminal"/></svg></span>
+              <b>Prefer the raw API reference?</b>
+              <p>Every endpoint, field and error code, with request and response examples.</p>
+              <button class="text-link" type="button" data-doc-jump="api">Open API guide <svg class="icon"><use href="#i-arrow"/></svg></button>
+            </div>
+          </aside>
+          <div class="docs-main">
+            <article class="doc-article" id="docArticle" aria-live="polite"></article>
+            <div class="doc-helpful" id="docHelpful">
+              <span>Was this guide useful?</span>
+              <button type="button" class="helpful-btn" data-helpful="yes"><svg class="icon"><use href="#i-check"/></svg>Yes</button>
+              <button type="button" class="helpful-btn" data-helpful="no"><svg class="icon"><use href="#i-x"/></svg>Not quite</button>
+              <small id="helpfulNote" aria-live="polite"></small>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- FAQ                                                                -->
+    <!-- ================================================================== -->
+    <section class="view" data-view="faq" aria-label="Frequently asked questions" hidden>
+      <div class="page-hero">
+        <div class="container page-hero-inner">
+          <p class="eyebrow"><span>FAQ</span>Questions, answered plainly</p>
+          <h1>Everything you might ask <em>before you switch.</em></h1>
+          <p class="lede">Product, privacy, pricing and automation — the short answers. Longer ones live in the <a href="#/docs/getting-started">handbook</a>.</p>
+        </div>
+      </div>
+
+      <section class="section section-tight-top">
+        <div class="container faq-layout">
+          <aside class="faq-side">
+            <div class="faq-side-card reveal">
+              <span class="card-icon card-icon-mint"><svg class="icon"><use href="#i-eye"/></svg></span>
+              <h2>Still curious?</h2>
+              <p>Tell us what you're running — e-commerce accounts, client sessions, a scraping fleet — and we'll tell you honestly whether IRIS fits.</p>
+              <a class="btn btn-primary btn-block" href="mailto:hello@irisbrowser.vip">Talk to a human <svg class="icon"><use href="#i-arrow"/></svg></a>
+              <small>Usually replies within one business day.</small>
+            </div>
+            <div class="faq-side-links reveal" style="--d:.08s">
+              <a href="#/docs/getting-started"><span>Getting started</span><svg class="icon"><use href="#i-arrow"/></svg></a>
+              <a href="#/docs/egress"><span>Proxies &amp; egress</span><svg class="icon"><use href="#i-arrow"/></svg></a>
+              <a href="#/docs/api"><span>Local API</span><svg class="icon"><use href="#i-arrow"/></svg></a>
+              <a href="#/docs/troubleshooting"><span>Troubleshooting</span><svg class="icon"><use href="#i-arrow"/></svg></a>
+            </div>
+          </aside>
+
+          <div class="faq-groups">
+            <div class="faq-group reveal">
+              <h2><span>01</span>Product</h2>
+              <details class="qa" open><summary>Is IRIS a Chromium fork or a wrapper?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>IRIS is a desktop workspace that launches bundled Chromium with a dedicated user-data directory for every profile. Fingerprint patches, headers, cookies and storage are applied to that real browser process, and each running profile gets its own window and taskbar entry.</p></div></details>
+              <details class="qa"><summary>Which platforms are supported?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>The current release, v0.1.20, is for Windows 10 and Windows 11 (x64). The workspace is local, so profiles can be moved between Windows machines with <code>.iris</code> exports or encrypted bundles.</p></div></details>
+              <details class="qa"><summary>Will sites treat IRIS like a real browser?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>That's the goal. A profile's user agent, Client Hints, platform, GPU, fonts, canvas, audio, WebRTC, locale and timezone are generated from one identity and validated for agreement. When you also match the exit country and timezone, the browser looks like the machine the account has always used.</p></div></details>
+              <details class="qa"><summary>Can I import profiles from my everyday browser?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>Yes. <strong>Import from This Machine</strong> discovers profiles in Chrome, Edge, Brave, Firefox, Vivaldi, Opera and Chromium forks, then brings across cookies, passwords, history, autofill, cards, addresses, extensions, wallet vaults, Local Storage, IndexedDB and Service Workers. Your source browser is only read, never modified.</p></div></details>
+            </div>
+
+            <div class="faq-group reveal">
+              <h2><span>02</span>Privacy &amp; data</h2>
+              <details class="qa"><summary>Where is my data stored?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>On your machine. Profiles, folders, tags, proxies, templates, tasks, extensions and logs live in a local SQLite database; each profile's browser data lives in its own folder. The local API binds to <code>127.0.0.1</code> only, and the app works with no IRIS account.</p></div></details>
+              <details class="qa"><summary>How are proxy passwords and wallet vaults protected?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>Credentials are encrypted at rest using the operating system's secure storage. Encrypted <code>.irisport</code> bundles use AES-256-GCM with a key derived from the passphrase; master keys are held in memory only while a bundle is extracted. Wallet vault material stays local with the profile.</p></div></details>
+              <details class="qa"><summary>Does IRIS phone home?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>No telemetry is required for the app to work, and no profile data leaves your machine. The only time IRIS talks to the outside world by itself is when you ask it to check for updates or check a proxy's exit — and both are ordinary HTTPS requests.</p></div></details>
+              <details class="qa"><summary>What happens to deleted profiles?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>Deleting a profile moves it to <strong>Trash bin</strong>, where it stays recoverable for 30 days. After that it is auto-purged. You can purge a profile immediately if you don't want it kept.</p></div></details>
+            </div>
+
+            <div class="faq-group reveal">
+              <h2><span>03</span>Pricing &amp; licence</h2>
+              <details class="qa"><summary>How much does IRIS cost?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>IRIS is a one-time $100 payment for a licence. There are no monthly fees, no yearly renewals and no tiers — one payment unlocks the full Windows app. See <a href="#/pricing">Pricing</a> for everything included.</p></div></details>
+              <details class="qa"><summary>Is it a subscription?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>No. $100 is paid once for the licence. There is no recurring billing and nothing renews automatically.</p></div></details>
+              <details class="qa"><summary>What does the licence include?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>The complete app: every fingerprint preset and mode, the consistency engine and health score, proxy and VPN egress tools, whole-session browser import, encrypted bundles, templates and tasks, the local API and team workspace features.</p></div></details>
+              <details class="qa"><summary>Can I use one licence on several PCs?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>Yes. Install IRIS on the Windows machines you personally use and move profiles between them with <code>.iris</code> exports or encrypted bundles. Your profiles stay on your own disks.</p></div></details>
+            </div>
+
+            <div class="faq-group reveal">
+              <h2><span>04</span>Automation &amp; troubleshooting</h2>
+              <details class="qa"><summary>How do I automate profiles?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>Use the local REST API at <code>http://127.0.0.1:50325/api/v1</code> with a Bearer token. You can create, update, clone, batch start/stop, and launch one-time profiles, then connect to a running profile's CDP WebSocket for page-level control. The limit is 120 requests per minute per token. See the <a href="#/docs/api">Local API guide</a>.</p></div></details>
+              <details class="qa"><summary>Why was my launch blocked?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>Almost always an egress mismatch: the proxy or VPN exit doesn't match the profile's expected country, city or timezone. Open <strong>Proxies &amp; VPN</strong>, re-check the assigned route, and compare its detected geography with the profile's expected geography. Non-blocking warnings can be launched through from the dialog.</p></div></details>
+              <details class="qa"><summary>How do I move a session from a client's machine?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>Ask the client to export an <code>.irisport</code> bundle (optionally passphrase-protected), then use <strong>Import Remote</strong> in Profiles. Review the source browser, cookie count, fingerprint completeness and client egress, pick a matching proxy or VPN, and create the profile. Details are in <a href="#/docs/bundles">Bundles &amp; wallet vaults</a>.</p></div></details>
+              <details class="qa"><summary>The API returns 401 or 429 — what now?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p><code>401</code> means the Bearer token is missing or wrong — copy it again from Settings → API and confirm the API is enabled. <code>429</code> means you've exceeded 120 requests in a minute for that token; wait for the seconds given in the <code>Retry-After</code> header and retry.</p></div></details>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-bordered">
+        <div class="container cta-band reveal">
+          <div><p class="eyebrow"><span>Try it</span>No account required</p><h2>See it with <em>your own accounts.</em></h2></div>
+          <div class="btn-row"><a class="btn btn-primary btn-lg" href="https://github.com/kensdv/IRIS-Browser/releases/download/v0.1.20/IRIS-Browser-Setup-0.1.20.exe" download><svg class="icon"><use href="#i-download"/></svg>Download for Windows</a><a class="btn btn-ghost btn-lg" href="#/docs/getting-started">Open the docs <svg class="icon"><use href="#i-arrow"/></svg></a></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- DOWNLOAD                                                           -->
+    <!-- ================================================================== -->
+    <section class="view" data-view="download" aria-label="Download" hidden>
+      <div class="page-hero download-hero">
+        <div class="container download-grid">
+          <div class="download-copy">
+            <p class="eyebrow"><span>Download</span>Windows 10 &amp; 11 · x64</p>
+            <h1>Your next identity starts <em>right here.</em></h1>
+            <p class="lede">IRIS 0.1.20 is a local-first Windows app. Install it, create a profile or import a real session, and launch a browser that already looks like the machine it claims to be.</p>
+            <div class="btn-row">
+              <a class="btn btn-primary btn-lg" href="https://github.com/kensdv/IRIS-Browser/releases/download/v0.1.20/IRIS-Browser-Setup-0.1.20.exe" download><svg class="icon"><use href="#i-download"/></svg>Download for Windows</a>
+              <a class="btn btn-ghost btn-lg" href="#/docs/getting-started">Install guide <svg class="icon"><use href="#i-arrow"/></svg></a>
+            </div>
+            <ul class="hero-points">
+              <li><svg class="icon"><use href="#i-check"/></svg>One-time $100 licence · no account needed</li>
+              <li><svg class="icon"><use href="#i-check"/></svg>148.7 MB installer</li>
+              <li><svg class="icon"><use href="#i-check"/></svg>Version 0.1.20</li>
+            </ul>
+          </div>
+
+          <aside class="download-card reveal" aria-label="Release details">
+            <div class="download-card-head">
+              <img src="assets/img/aura-logo.webp" alt="" width="64" height="64">
+              <div><b>IRIS Browser</b><small>Setup · Windows x64</small></div>
+              <span class="chip chip-ok"><i class="live-dot"></i>Latest</span>
+            </div>
+            <dl class="download-meta">
+              <div><dt>Version</dt><dd>0.1.20</dd></div>
+              <div><dt>File</dt><dd>IRIS-Browser-Setup-0.1.20.exe</dd></div>
+              <div><dt>Size</dt><dd>148.7 MB</dd></div>
+              <div><dt>Platform</dt><dd>Windows 10 / 11 (x64)</dd></div>
+              <div><dt>Released</dt><dd>December 2026</dd></div>
+              <div><dt>Licence</dt><dd>One-time · $100</dd></div>
+            </dl>
+            <div class="checksum">
+              <span>SHA-256</span>
+              <code id="sha256">8e09fcd42762a26b2fe440d7a9cf2ba5887721c8a821d1c985bd8bc88ce2c385</code>
+              <button class="copy-btn" type="button" data-copy-target="#sha256" aria-label="Copy SHA-256 checksum"><svg class="icon"><use href="#i-copy"/></svg><span>Copy</span></button>
+            </div>
+            <a class="btn btn-primary btn-block" href="https://github.com/kensdv/IRIS-Browser/releases/download/v0.1.20/IRIS-Browser-Setup-0.1.20.exe" download><svg class="icon"><use href="#i-download"/></svg>Download the installer</a>
+          </aside>
+        </div>
+      </div>
+
+      <section class="section section-bordered">
+        <div class="container install-grid">
+          <div class="section-head reveal">
+            <p class="eyebrow"><span>Install</span>Three steps, no wizardry</p>
+            <h2>From download to <em>first launch.</em></h2>
+          </div>
+          <div class="install-steps">
+            <article class="install-step reveal"><span class="step-num">01</span><div><h3>Run the installer</h3><p>Choose an install folder and finish setup. IRIS launches when it's done. The installer is per-user, so no administrator password is needed.</p></div></article>
+            <article class="install-step reveal" style="--d:.06s"><span class="step-num">02</span><div><h3>Create or import a profile</h3><p>Pick a preset like Windows 11 + Chrome 131, or use <strong>Import from This Machine</strong> to bring a real session across. Attach a proxy if you have one.</p></div></article>
+            <article class="install-step reveal" style="--d:.12s"><span class="step-num">03</span><div><h3>Press play</h3><p>IRIS checks egress and consistency, applies cookies and fingerprint signals, and opens the profile in its own browser window.</p></div></article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-bordered">
+        <div class="container release-grid">
+          <div class="section-head reveal">
+            <p class="eyebrow"><span>Release notes</span>What's new</p>
+            <h2>Version <em>0.1.20.</em></h2>
+            <p class="faq-aside-copy">The Aura release. If you're updating from an earlier build, your profiles, proxies and templates are kept in place.</p>
+          </div>
+          <div class="release-notes reveal" style="--d:.08s">
+            <article class="release-card">
+              <header><span class="release-ver">0.1.20</span><span class="chip chip-ok">Current</span><time>December 2026</time></header>
+              <ul class="check-list">
+                <li><svg class="icon"><use href="#i-check"/></svg><strong>Whole-session browser import</strong> — cookies, passwords, history, autofill, cards, addresses, extensions and wallet vaults come across together.</li>
+                <li><svg class="icon"><use href="#i-check"/></svg><strong>Wallet vault recovery</strong> — imported wallet vaults are restored so extensions find their accounts on first open.</li>
+                <li><svg class="icon"><use href="#i-check"/></svg><strong>Aura workspace</strong> — a refreshed dark-first interface with cyan, emerald and amber signals, plus a light theme.</li>
+                <li><svg class="icon"><use href="#i-check"/></svg><strong>Clearer imports</strong> — imported profiles are named after the machine or person, with real browser logos in the list.</li>
+                <li><svg class="icon"><use href="#i-check"/></svg><strong>New installer</strong> — branded setup, smaller download, same per-user install.</li>
+              </ul>
+            </article>
+            <article class="release-card release-card-old">
+              <header><span class="release-ver">0.1.19</span><time>Earlier</time></header>
+              <ul>
+                <li>Quick Profile gains country and timezone selection; browser windows open centred.</li>
+                <li>Rotated cookies sync back to the profile on stop; secure cookie import fixed.</li>
+                <li>Each running profile gets its own taskbar entry.</li>
+                <li>Fingerprint patches reach out-of-process iframes; headers, Client Hints, locale and timezone aligned.</li>
+                <li>WebRTC leak closed in restored and new tabs.</li>
+              </ul>
+            </article>
+            <article class="release-card release-card-old">
+              <header><span class="release-ver">0.1.18</span><time>Earlier</time></header>
+              <ul>
+                <li>Authenticated proxies routed through a local relay for reliable loopback operation.</li>
+                <li>Export and import profile groups.</li>
+                <li>Landing page logo fix and default start page polish.</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-bordered">
+        <div class="container cta-band reveal">
+          <div><p class="eyebrow"><span>Next</span>Need a hand?</p><h2>Read the guide, or <em>ask a human.</em></h2></div>
+          <div class="btn-row"><a class="btn btn-primary btn-lg" href="#/docs/getting-started"><svg class="icon"><use href="#i-eye"/></svg>Open the docs</a><a class="btn btn-ghost btn-lg" href="mailto:hello@irisbrowser.vip">Email support <svg class="icon"><use href="#i-arrow"/></svg></a></div>
+        </div>
+      </section>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-top">
+      <div class="footer-brand">
+        <a class="brand" href="#/home" aria-label="IRIS Browser — home">
+          <img class="brand-mark" src="assets/img/aura-logo.webp" alt="" width="36" height="36">
+          <span class="brand-word">IRIS</span><span class="brand-divider" aria-hidden="true"></span><span class="brand-sub">Browser</span>
+        </a>
+        <p>An anti-detect browser for operators who need to work from anywhere, as anyone. Local-first, Windows, built to disappear into the machine.</p>
+        <span class="footer-status"><i class="live-dot"></i>All systems local · v0.1.20</span>
+      </div>
+      <div class="footer-col">
+        <h4>Product</h4>
+        <a href="#/home">Home</a><a href="#/features">Features</a><a href="#/pricing">Pricing</a><a href="#/download">Download</a><a href="#/download">Release notes</a>
+      </div>
+      <div class="footer-col">
+        <h4>Resources</h4>
+        <a href="#/docs/getting-started">Documentation</a><a href="#/docs/api">Local API</a><a href="#/docs/shortcuts">Keyboard shortcuts</a><a href="#/docs/fingerprints">Fingerprint guide</a><a href="#/faq">FAQ</a>
+      </div>
+      <div class="footer-col">
+        <h4>Company</h4>
+        <a href="#/faq">Support</a><a href="mailto:hello@irisbrowser.vip">hello@irisbrowser.vip</a><a href="#/pricing">Licence</a><a href="#/download">Windows app</a>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <span>© 2026 IRIS Browser. Built for operators who value a clean exit.</span>
+      <span class="footer-legal"><a href="#/faq">Privacy</a><a href="#/faq">Terms</a><a href="#/download">Security</a></span>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="docs-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
