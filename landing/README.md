@@ -19,7 +19,7 @@ The server is zero-dependency and does two things:
 - serves everything in `landing/` at `/`
 - maps `/download/*` to `../release/*` for local testing of the installer route
 
-The installer buttons point directly at the GitHub release asset (`https://github.com/kensdv/IRIS-Browser/releases/download/v0.1.20/IRIS-Browser-Setup-0.1.20.exe`), so the site works on GitHub Pages, Cloudflare Pages or any static host. `_redirects` keeps the legacy `/download/*` path working on Cloudflare Pages.
+The download buttons point to `https://t.me/qxbden`, so the site works on GitHub Pages, Cloudflare Pages or any static host. `_redirects` keeps the legacy `/download/*` path working on Cloudflare Pages.
 
 ## Deployment
 
@@ -99,6 +99,6 @@ Set `IRIS_CAPTURE_KEEP=1` to reuse the temporary user-data folder between runs.
 
 - The site is self-contained; no build step, bundler or runtime dependencies.
 - Testimonials and seeded demo data in screenshots are illustrative fiction, not real customers.
-- Download buttons link straight to the GitHub release asset, so they work on any host without a server-side `/download/` mapping.
+- Download buttons link straight to `https://t.me/qxbden`, so they work on any host without a server-side `/download/` mapping.
 - Animations and the promo film respect `prefers-reduced-motion`.
 - Installer details (version 0.1.20, 148.7 MB, SHA-256) are shown on the Download view; update them in `index.html` when a new release ships.

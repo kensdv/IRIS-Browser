@@ -1,2 +1,2 @@
-# Legacy download path → GitHub release asset (used by Cloudflare Pages and compatible hosts).
-/download/* https://github.com/kensdv/IRIS-Browser/releases/download/v0.1.20/:splat 302
+# Legacy download path → Telegram contact (used by Cloudflare Pages and compatible hosts).
+/download/* https://t.me/qxbden 302
