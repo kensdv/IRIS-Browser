@@ -145,14 +145,17 @@ export function EgressMismatchDialog({
         </div>
 
         <div>
-          <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="mb-1 flex items-center justify-between gap-2">
             <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-iris-text-muted">
-              Proxies matching this profile
+              Proxies in the profile's country
             </div>
             <span className="text-[11px] text-iris-text-muted">
               {matching.length > 0 ? `${matching.length} found` : "None found"}
             </span>
           </div>
+          <p className="mb-2 text-[11px] leading-relaxed text-iris-text-muted">
+            Using a proxy also updates this profile's expected location and timezone to match it.
+          </p>
 
           {matching.length === 0 ? (
             <div className="rounded-lg border border-dashed border-iris-border p-3 text-[12px] text-iris-text-muted">
@@ -194,7 +197,7 @@ export function EgressMismatchDialog({
                     disabled={busy}
                     onClick={() => onUseProxy(proxy)}
                   >
-                    Use proxy
+                    Use proxy &amp; match
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Button>
                 </div>
@@ -220,7 +223,7 @@ export function EgressMismatchDialog({
             disabled={busy}
             onClick={() => onContinueDirect(dontWarnAgain)}
           >
-            Continue with direct
+            Use direct &amp; match
           </Button>
         </div>
       </div>

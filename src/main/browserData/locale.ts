@@ -46,6 +46,99 @@ export function applyLanguageList(fingerprint: Fingerprint, value?: string): Fin
   return fingerprint;
 }
 
+/** Read Firefox's intl.accept_languages / general.useragent.locale prefs. */
+export function localeFromFirefoxPrefs(
+  text: string | undefined
+): { locale: string; languages: string } | undefined {
+  if (!text) return undefined;
+  const languagesMatch = text.match(/user_pref\("intl\.accept_languages",\s*"([^"]*)"\)/);
+  const localeMatch = text.match(/user_pref\("general\.useragent\.locale",\s*"([^"]*)"\)/);
+  const languages = languagesMatch?.[1];
+  const locale = firstLanguage(localeMatch?.[1]) || firstLanguage(languages);
+  if (!locale) return undefined;
+  return { locale, languages: languages || locale };
+}
+
+/**
+ * Default locale for a UTC offset. Used only when the harvest has no browser
+ * Preferences (Firefox with an empty prefs.js, old v2.0 zips). Picking a
+ * random locale here was how a US profile ended up reporting ja-JP/zh-CN.
+ */
+const OFFSET_LOCALES: Record<number, string> = {
+  [-600]: "en-US",
+  [-540]: "en-US",
+  [-480]: "en-US",
+  [-420]: "en-US",
+  [-360]: "en-US",
+  [-300]: "en-US",
+  [-240]: "en-US",
+  [-180]: "pt-BR",
+  0: "en-GB",
+  60: "fr-FR",
+  120: "de-DE",
+  180: "ru-RU",
+  240: "en-AE",
+  270: "en-AE",
+  330: "en-IN",
+  345: "en-IN",
+  360: "en-US",
+  420: "th-TH",
+  480: "zh-CN",
+  540: "ja-JP",
+  570: "en-AU",
+  600: "en-AU",
+  660: "en-NZ",
+  720: "en-NZ"
+};
+
+export function localeForOffset(minutes?: number): string | undefined {
+  if (typeof minutes !== "number" || !Number.isFinite(minutes)) return undefined;
+  const rounded = Math.round(minutes / 15) * 15;
+  return OFFSET_LOCALES[rounded] || OFFSET_LOCALES[Math.round(minutes / 60) * 60];
+}
+
+const TIMEZONE_LOCALES: Array<[RegExp, string]> = [
+  [/^America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Anchorage|Honolulu|Detroit|Indiana|Boise|Juneau|Nome|Sitka|Adak|Yakutat|Metlakatla)/i, "en-US"],
+  [/^America\/(Toronto|Vancouver|Edmonton|Winnipeg|Halifax|St_Johns|Regina|Whitehorse|Yellowknife|Moncton|Goose_Bay|Glace_Bay|Thunder_Bay|Iqaluit|Coral_Harbour|Atikokan|Rainy_River|Resolute|Rankin_Inlet|Cambridge_Bay|Dawson_Creek|Fort_Nelson|Creston|Inuvik|Fort_Wayne|Kentucky|Louisville|Montreal|Nipigon|Pangnirtung|Swift_Current)/i, "en-CA"],
+  [/^America\/(Mexico_City|Cancun|Merida|Monterrey|Matamoros|Chihuahua|Ojinaga|Mazatlan|Bahia_Banderas|Hermosillo|Tijuana)/i, "es-MX"],
+  [/^America\/(Sao_Paulo|Bahia|Fortaleza|Recife|Maceio|Belem|Cuiaba|Campo_Grande|Manaus|Porto_Velho|Boa_Vista|Rio_Branco|Eirunepe|Araguaina|Santarem|Macapa|Noronha)/i, "pt-BR"],
+  [/^America\/(Argentina|Buenos_Aires|Cordoba|Mendoza|Rosario|Catamarca|Jujuy|La_Rioja|Rio_Gallegos|Salta|San_Juan|San_Luis|Tucuman|Ushuaia)/i, "es-AR"],
+  [/^America\/(Santiago|Punta_Arenas)/i, "es-CL"],
+  [/^America\/(Bogota|Lima|Guayaquil|Caracas|La_Paz|Asuncion|Montevideo)/i, "es-CO"],
+  [/^Europe\/(London|Belfast|Guernsey|Isle_of_Man|Jersey)/i, "en-GB"],
+  [/^Europe\/(Dublin)/i, "en-IE"],
+  [/^Europe\/(Paris|Monaco)/i, "fr-FR"],
+  [/^Europe\/(Berlin|Busingen|Vienna|Zurich|Amsterdam|Brussels|Luxembourg)/i, "de-DE"],
+  [/^Europe\/(Copenhagen)/i, "da-DK"],
+  [/^Europe\/(Oslo)/i, "nb-NO"],
+  [/^Europe\/(Stockholm)/i, "sv-SE"],
+  [/^Europe\/(Prague|Bratislava)/i, "cs-CZ"],
+  [/^Europe\/(Budapest)/i, "hu-HU"],
+  [/^Europe\/(Warsaw)/i, "pl-PL"],
+  [/^Europe\/(Ljubljana|Zagreb|Sarajevo|Belgrade|Podgorica|Skopje|Tirane)/i, "en-GB"],
+  [/^Europe\/(Andorra|Vaduz|San_Marino|Vatican)/i, "it-IT"],
+  [/^Europe\/(Madrid|Canary|Ceuta|Melilla)/i, "es-ES"],
+  [/^Europe\/(Rome|Malta)/i, "it-IT"],
+  [/^Europe\/(Lisbon|Azores|Madeira)/i, "pt-PT"],
+  [/^Europe\/(Athens|Bucharest|Sofia|Helsinki|Tallinn|Riga|Vilnius|Kyiv|Kiev|Chisinau|Istanbul|Nicosia)/i, "en-GB"],
+  [/^Europe\/(Moscow|Volgograd|Kirov|Samara|Saratov|Astrakhan|Ulyanovsk|Kaliningrad|Minsk|Simferopol)/i, "ru-RU"],
+  [/^Asia\/(Tokyo|Seoul|Pyongyang)/i, "ja-JP"],
+  [/^Asia\/(Shanghai|Chongqing|Harbin|Urumqi|Hong_Kong|Macau|Taipei)/i, "zh-CN"],
+  [/^Asia\/(Kolkata|Calcutta|Dhaka|Karachi|Kathmandu|Colombo|Yangon|Bangkok|Ho_Chi_Minh|Phnom_Penh|Vientiane|Jakarta|Pontianak|Makassar|Jayapura|Kuala_Lumpur|Kuching|Manila|Singapore|Brunei|Dili)/i, "en-IN"],
+  [/^Asia\/(Dubai|Muscat|Riyadh|Kuwait|Qatar|Bahrain|Baghdad|Tehran|Jerusalem|Beirut|Amman|Damascus|Aden)/i, "en-AE"],
+  [/^Australia\/(Sydney|Melbourne|Brisbane|Adelaide|Perth|Hobart|Darwin|Eucla|Lord_Howe)/i, "en-AU"],
+  [/^Pacific\/(Auckland|Chatham)/i, "en-NZ"],
+  [/^Africa\/(Johannesburg|Cairo|Lagos|Nairobi|Accra|Abidjan|Casablanca|Tunis|Algiers|Tripoli|Khartoum|Addis_Ababa|Dar_es_Salaam|Kampala|Kigali|Harare|Lusaka|Maputo|Windhoek|Gaborone|Maseru|Mbabane|Port_Louis|Antananarivo|Djibouti|Mogadishu)/i, "en-ZA"]
+];
+
+export function localeForTimezone(timezone?: string): string | undefined {
+  if (!timezone) return undefined;
+  for (const [pattern, locale] of TIMEZONE_LOCALES) {
+    if (pattern.test(timezone)) return locale;
+  }
+  return undefined;
+}
+
 /** True when a Google session carries Chrome's device-bound (DBSC) cookie. */
 export function isBoundGoogleSession(cookies: any[]): boolean {
   return cookies.some(

@@ -103,20 +103,30 @@ export class CookieParser {
     let skipped = 0;
 
     for (const cookie of cookiesArray) {
-      if (!cookie.domain || !cookie.name) {
+      // ChromElevator's raw cookies.raw.json uses host/is_secure/is_httponly.
+      const domain = cookie.domain || cookie.host;
+      const name = cookie.name;
+      if (!domain || !name) {
         skipped++;
         continue;
       }
-
+      let expiresValue = cookie.expirationDate ?? cookie.expires;
+      // Chromium raw exports use microseconds since 1601-01-01.
+      if (typeof expiresValue === "number" && expiresValue > 1e15) {
+        expiresValue = Math.floor(expiresValue / 1000) - 11644473600000;
+      }
+      const secure =
+        Boolean(cookie.secure ?? cookie.is_secure) ||
+        /^(__Secure-|__Host-)/i.test(String(name));
       cookies.push({
-        domain: cookie.domain,
-        name: cookie.name,
+        domain: String(domain),
+        name: String(name),
         value: cookie.value || "",
         path: cookie.path || "/",
-        expires: toMillis(cookie.expirationDate ?? cookie.expires),
-        httpOnly: cookie.httpOnly || false,
-        secure: cookie.secure || false,
-        sameSite: this.normalizeSameSite(cookie.sameSite)
+        expires: toMillis(expiresValue),
+        httpOnly: Boolean(cookie.httpOnly ?? cookie.is_httponly),
+        secure,
+        sameSite: this.normalizeSameSite(cookie.sameSite, String(name))
       });
     }
 
@@ -130,20 +140,28 @@ export class CookieParser {
     let skipped = 0;
 
     for (const cookie of cookiesArray) {
-      if (!cookie.domain || !cookie.name) {
+      const domain = cookie.domain || cookie.host;
+      const name = cookie.name;
+      if (!domain || !name) {
         skipped++;
         continue;
       }
-
+      let expiresValue = cookie.expires ?? cookie.expirationDate;
+      if (typeof expiresValue === "number" && expiresValue > 1e15) {
+        expiresValue = Math.floor(expiresValue / 1000) - 11644473600000;
+      }
+      const secure =
+        Boolean(cookie.secure ?? cookie.is_secure) ||
+        /^(__Secure-|__Host-)/i.test(String(name));
       cookies.push({
-        domain: cookie.domain,
-        name: cookie.name,
+        domain: String(domain),
+        name: String(name),
         value: cookie.value || "",
         path: cookie.path || "/",
-        expires: toMillis(cookie.expires ?? cookie.expirationDate),
-        httpOnly: cookie.httpOnly || false,
-        secure: cookie.secure || false,
-        sameSite: this.normalizeSameSite(cookie.sameSite)
+        expires: toMillis(expiresValue),
+        httpOnly: Boolean(cookie.httpOnly ?? cookie.is_httponly),
+        secure,
+        sameSite: this.normalizeSameSite(cookie.sameSite, String(name))
       });
     }
 
@@ -173,13 +191,22 @@ export class CookieParser {
     return { cookies, format: "Document.cookie", skipped: 0, conflicts: 0 };
   }
 
-  private normalizeSameSite(value: any): "strict" | "lax" | "none" {
-    if (!value) return "lax";
-    const normalized = String(value).toLowerCase();
-    if (normalized === "strict") return "strict";
-    // EditThisCookie exports SameSite=None as "no_restriction".
-    if (normalized === "none" || normalized === "no_restriction") return "none";
-    return "lax";
+  private normalizeSameSite(value: any, name?: string): "strict" | "lax" | "none" {
+    let result: "strict" | "lax" | "none" = "lax";
+    if (value) {
+      const normalized = String(value).toLowerCase();
+      if (normalized === "strict") result = "strict";
+      // EditThisCookie exports SameSite=None as "no_restriction".
+      else if (normalized === "none" || normalized === "no_restriction") result = "none";
+    }
+    // Google's cross-site auth cookies are always SameSite=None. Some old
+    // harvests lost the samesite column and wrote every cookie as Lax; those
+    // cookies are then dropped from accounts.google.com iframes and the
+    // session looks logged out. Restore the known cross-site ones by name.
+    if (result === "lax" && name && (/^__Secure-3P/i.test(name) || /^__Secure-OSID$/i.test(name))) {
+      return "none";
+    }
+    return result;
   }
 
   exportToNetscape(cookies: Cookie[]): string {

@@ -1,5 +1,6 @@
 import CDP from "chrome-remote-interface";
 import type { Cookie } from "@shared/database";
+import { repairGoogleRotatingCookies } from "./googleRotatingCookies";
 
 export interface CookieApplyResult {
   success: number;
@@ -37,8 +38,9 @@ export class CookieService {
         );
       }
 
-      for (let i = 0; i < cookies.length; i += batchSize) {
-        const batch = cookies.slice(i, i + batchSize);
+      const activeCookies = repairGoogleRotatingCookies(cookies);
+      for (let i = 0; i < activeCookies.length; i += batchSize) {
+        const batch = activeCookies.slice(i, i + batchSize);
 
         const promises = batch.map(async (cookie) => {
           try {

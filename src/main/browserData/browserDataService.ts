@@ -5,6 +5,7 @@ import { execFileSync } from "child_process";
 import Database from "better-sqlite3";
 import { app } from "electron";
 import { CookieParser } from "../cookies";
+import { repairGoogleRotatingCookies } from "../cookies/googleRotatingCookies";
 import { openZip, zipNeedsPassword, type ZipArchive } from "../cookies/zipArchive";
 import { cookiesRepository, extensionsRepository, foldersRepository, profilesRepository } from "../db/repositories";
 import { FingerprintGenerator } from "../fingerprint";
@@ -22,6 +23,9 @@ import {
   applySourceOs,
   firstLanguage,
   isBoundGoogleSession,
+  localeForOffset,
+  localeForTimezone,
+  localeFromFirefoxPrefs,
   localeFromPreferences,
   timezoneForOffset
 } from "./locale";
@@ -62,9 +66,42 @@ function normalize(name: string): string {
   return name.replace(/\\/g, "/");
 }
 
+/** Read the UTC offset from an ISO timestamp such as ...+04:00 or ...Z. */
+function parseIsoOffset(value: unknown): number | undefined {
+  if (typeof value !== "string") return undefined;
+  const match = /(Z|[+-]\d{2}:?\d{2})$/i.exec(value.trim());
+  if (!match) return undefined;
+  if (match[1].toUpperCase() === "Z") return 0;
+  const sign = match[1][0] === "-" ? -1 : 1;
+  const hours = Number(match[1].slice(1, 3));
+  const minutes = Number(match[1].slice(-2));
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return undefined;
+  return sign * (hours * 60 + minutes);
+}
+
 function numberOrZero(value: unknown): number {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
+}
+
+function sanitizeChromiumPreferences(profileDir: string): void {
+  // Chrome 146+ persists DBSC session state in Preferences. A harvested
+  // profile's bound-session params refer to the source machine's TPM key and
+  // make Google's session fail on another device. Drop them and force the
+  // profile pref that takes precedence over --disable-features to false.
+  try {
+    const prefsPath = path.join(profileDir, "Preferences");
+    if (!fs.existsSync(prefsPath)) return;
+    const text = fs.readFileSync(prefsPath, "utf8").replace(/^\uFEFF/, "");
+    const prefs = JSON.parse(text);
+    if (!prefs || typeof prefs !== "object") return;
+    delete prefs.bound_session_credentials_bound_session_params;
+    if (!prefs.signin || typeof prefs.signin !== "object") prefs.signin = {};
+    prefs.signin.bound_session_credentials_enabled = false;
+    fs.writeFileSync(prefsPath, JSON.stringify(prefs), "utf8");
+  } catch {
+    // A malformed Preferences file is not fatal; Chrome regenerates it.
+  }
 }
 
 function profileNames(preferences: any): { displayName?: string; accountName?: string } {
@@ -191,6 +228,7 @@ export class BrowserDataService {
 
   private async inspectArchive(zip: ZipArchive, zipPath: string, zipName: string): Promise<BrowserDataCatalog> {
     const manifest = (await readJsonEntry(zip, "manifest.json")) || {};
+    const manifestOffset = parseIsoOffset(manifest.collectedAt);
     const profiles: BrowserDataProfile[] = [];
 
     const fromManifest = Array.isArray(manifest.browsers) ? manifest.browsers : [];
@@ -213,7 +251,12 @@ export class BrowserDataService {
         locale: typeof row.locale === "string" && row.locale.trim() ? row.locale.trim() : undefined,
         languages: typeof row.languages === "string" && row.languages.trim() ? row.languages.trim() : undefined,
         timezone: typeof row.timezone === "string" && row.timezone.trim() ? row.timezone.trim() : undefined,
-        utcOffsetMinutes: Number.isFinite(Number(row.utcOffsetMinutes)) ? Number(row.utcOffsetMinutes) : undefined,
+        utcOffsetMinutes:
+          row.utcOffsetMinutes !== undefined &&
+          row.utcOffsetMinutes !== null &&
+          Number.isFinite(Number(row.utcOffsetMinutes))
+            ? Number(row.utcOffsetMinutes)
+            : undefined,
         boundSession: Boolean(row.boundSession)
       });
     }
@@ -276,6 +319,29 @@ export class BrowserDataService {
         if (names.accountName) profile.accountName = names.accountName;
       }
 
+      // Firefox stores its language in prefs.js instead of Preferences. Old
+      // harvests copied a 0-byte prefs.js when the browser held it open, so
+      // read it only when it actually has content.
+      if (!profile.locale && zip.has(`${profile.folder}/data/prefs.js`)) {
+        try {
+          const prefsText = (await zip.read(`${profile.folder}/data/prefs.js`)).toString("utf8");
+          const intl = localeFromFirefoxPrefs(prefsText);
+          if (intl) {
+            profile.locale = intl.locale;
+            profile.languages = intl.languages;
+          }
+        } catch {
+          // A missing/empty prefs.js falls back to the manifest offset below.
+        }
+      }
+
+      // v1/v2.0 harvests did not record a per-profile UTC offset. The zip's
+      // collection timestamp still carries the harvesting machine's offset,
+      // which is a much better timezone hint than the browser locale alone.
+      if (profile.utcOffsetMinutes === undefined && manifestOffset !== undefined) {
+        profile.utcOffsetMinutes = manifestOffset;
+      }
+
       if (profile.boundSession === undefined && Array.isArray(cookieList)) {
         profile.boundSession = isBoundGoogleSession(cookieList);
       }
@@ -291,15 +357,29 @@ export class BrowserDataService {
     };
   }
 
-  /** Build the locale/timezone the victim actually used. */
-  private geoFromProfile(profile: BrowserDataProfile): FingerprintGeo | undefined {
-    const locale = firstLanguage(profile.locale) || firstLanguage(profile.languages);
-    if (!locale) return undefined;
+  /**
+   * Build the locale/timezone the victim actually used. Never leave this
+   * empty for a real profile: a missing locale used to make the importer call
+   * the random generator, handing a US profile a random ja-JP/zh-CN language
+   * and a mismatched timezone. Infer from the harvest's timezone/UTC offset
+   * and, as a last resort, default to en-US / America/New_York.
+   */
+  private geoFromProfile(profile: BrowserDataProfile): FingerprintGeo {
+    const explicit = firstLanguage(profile.locale) || firstLanguage(profile.languages);
+    const locale =
+      explicit ||
+      localeForTimezone(profile.timezone) ||
+      localeForOffset(profile.utcOffsetMinutes) ||
+      "en-US";
     const normalized = locale.replace(/_/g, "-");
-    const countryCode = normalized.split("-").pop()?.toUpperCase();
+    const countryCode =
+      normalized.includes("-") ? normalized.split("-").pop()?.toUpperCase() : undefined;
     const country = findCountry(countryCode);
     const timezone =
-      profile.timezone || country?.timezone || timezoneForOffset(profile.utcOffsetMinutes);
+      profile.timezone ||
+      timezoneForOffset(profile.utcOffsetMinutes) ||
+      country?.timezone ||
+      "America/New_York";
     return { locale: normalized, timezone, country: country?.name };
   }
 
@@ -308,15 +388,20 @@ export class BrowserDataService {
     profile: BrowserDataProfile,
     geo?: FingerprintGeo
   ): Record<string, unknown> | undefined {
-    const locale = geo?.locale || firstLanguage(profile.locale);
-    if (!locale) return undefined;
-    const countryCode = locale.split("-").pop()?.toUpperCase();
+    const locale = geo?.locale || firstLanguage(profile.locale) || firstLanguage(profile.languages) || "en-US";
+    const countryCode =
+      locale.includes("-") ? locale.split("-").pop()?.toUpperCase() : undefined;
     const country = findCountry(countryCode);
-    if (!countryCode && !geo?.timezone) return undefined;
+    const timezone =
+      geo?.timezone ||
+      profile.timezone ||
+      timezoneForOffset(profile.utcOffsetMinutes) ||
+      country?.timezone ||
+      "America/New_York";
     return {
       country: country?.name || geo?.country,
       countryCode,
-      timezone: geo?.timezone || country?.timezone
+      timezone
     };
   }
 
@@ -468,7 +553,7 @@ export class BrowserDataService {
         result.profiles.push(row);
         if (profile.boundSession) {
           result.warnings.push(
-            `${profile.folder}: Google's session is device-bound (Chrome 146+). Google may ask you to sign in again on this machine; sign in once inside IRIS (or re-harvest with Device Bound Sessions disabled) for a portable session.`
+            `${profile.folder}: Google's session uses rotating device-bound cookies (Chrome 146+). IRIS extends the short-lived RTS token from its matching PSIDTS token and disables device binding; if Google still asks you to sign in, sign in once inside IRIS to refresh the portable session.`
           );
         }
         result.warnings.push(...imported.warnings.map((warning) => `${profile.folder}: ${warning}`));
@@ -529,7 +614,14 @@ export class BrowserDataService {
     // Firefox stores are NSS/SQLite files Chrome cannot read; its cookies and
     // bookmarks are imported separately, so only Chromium gets the native copy.
     const browserName = options.folder.split("/")[0].toLowerCase();
-    const isChromium = ["chrome", "chrome beta", "chromium", "edge", "brave", "avast", "opera", "opera gx", "vivaldi", "yandex"].includes(browserName);
+    const isChromium = [
+      "chrome", "chrome beta", "chrome dev", "chrome canary", "chromium",
+      "edge", "edge beta", "edge dev", "edge canary",
+      "brave", "brave beta", "brave nightly", "avast", "avg",
+      "opera", "opera gx", "vivaldi", "yandex", "thorium",
+      "srware iron", "comodo dragon", "slimjet", "360 browser",
+      "arc", "whale"
+    ].includes(browserName);
 
     for (const entry of zip.entries) {
       if (!isChromium) break;
@@ -538,6 +630,20 @@ export class BrowserDataService {
       if (!entryName.startsWith(`${prefix}data/`)) continue;
       const relative = entryName.slice(`${prefix}data/`.length);
       const top = relative.split("/")[0];
+
+      // Secure Preferences records extension install paths as absolute paths
+      // from the harvested machine (for example
+      // C:\Users\victim\AppData\Local\Google\Chrome\User Data\...). Copying it
+      // makes Chrome try to load extensions from those stale paths; on a
+      // machine where the same path exists it can even load another user's
+      // extensions into this profile, and missing paths can hang the renderer.
+      // Chrome regenerates this file on first launch.
+      if (relative === "Secure Preferences") continue;
+
+      // Service Worker registrations from the harvested machine point at old
+      // script/cache versions and can intercept the first navigation (Gmail's
+      // worker left the tab stuck on about:blank). Chrome rebuilds them.
+      if (top === "Service Worker") continue;
 
       if (top === "History" && !copyHistory) continue;
       if (top === "Bookmarks" && !copyBookmarks) continue;
@@ -556,26 +662,77 @@ export class BrowserDataService {
       result.bytesCopied += data.length;
     }
 
+    if (isChromium) {
+      sanitizeChromiumPreferences(targetDefault);
+    }
+
     if (copyExtensions) {
       result.extensionsImported = await this.importExtensions(zip, prefix, options.profileId, result);
     }
 
     if (options.importCookies !== false) {
+      const parser = new CookieParser();
       const cookiesJson = await readJsonEntry(zip, `${prefix}cookies.json`);
-      const rawList = Array.isArray(cookiesJson) ? cookiesJson : cookiesJson?.cookies;
-      let parsed = null;
-      if (Array.isArray(rawList)) {
-        const content = JSON.stringify({ cookies: rawList, origins: [] });
-        parsed = await new CookieParser().parse(content, "cookies.json");
-      } else if (zip.has(`${prefix}cookies.txt`)) {
-        const text = await zip.read(`${prefix}cookies.txt`);
-        parsed = await new CookieParser().parse(text.toString("utf8"), "cookies.txt");
+      let rawList = Array.isArray(cookiesJson) ? cookiesJson : cookiesJson?.cookies;
+      // Some harvesters only kept the ChromElevator output, or wrote a
+      // cookies.json whose values failed to decrypt while cookies.txt still has
+      // usable ones. Read every source and keep the best value per cookie.
+      if (!Array.isArray(rawList) && zip.has(`${prefix}cookies.raw.json`)) {
+        const raw = await readJsonEntry(zip, `${prefix}cookies.raw.json`);
+        if (Array.isArray(raw)) rawList = raw;
       }
-      if (parsed) {
-        const imported = cookiesRepository.batchUpsert(options.profileId, parsed.cookies, "overwrite");
+
+      const merged = new Map<string, any>();
+      const merge = (cookies: any[], preferNonEmpty = true) => {
+        for (const cookie of cookies || []) {
+          if (!cookie || !cookie.domain || !cookie.name) continue;
+          const key = `${cookie.domain}|${cookie.name}|${cookie.path || "/"}`;
+          const existing = merged.get(key);
+          if (!existing) {
+            merged.set(key, cookie);
+            continue;
+          }
+          if (preferNonEmpty && !existing.value && cookie.value) {
+            merged.set(key, { ...existing, value: cookie.value, expires: cookie.expires ?? existing.expires });
+          } else if (cookie.same_site === "none" && existing.same_site !== "none") {
+            merged.set(key, { ...existing, same_site: "none", secure: true });
+          }
+        }
+      };
+
+      if (Array.isArray(rawList) && rawList.length > 0) {
+        try {
+          const parsed = await parser.parse(
+            JSON.stringify({ cookies: rawList, origins: [] }),
+            "cookies.json"
+          );
+          merge(parsed.cookies);
+        } catch {
+          // Fall through to cookies.txt / raw JSON.
+        }
+      }
+      if (zip.has(`${prefix}cookies.txt`)) {
+        try {
+          const text = await zip.read(`${prefix}cookies.txt`);
+          const parsed = await parser.parse(text.toString("utf8"), "cookies.txt");
+          merge(parsed.cookies);
+        } catch {
+          // A broken Netscape file should not discard a valid cookies.json.
+        }
+      }
+
+      const parsedCookies = repairGoogleRotatingCookies(Array.from(merged.values()));
+      if (parsedCookies.length > 0) {
+        const imported = cookiesRepository.batchUpsert(options.profileId, parsedCookies, "overwrite");
         result.cookiesAdded = imported.added;
         result.cookiesUpdated = imported.updated;
         result.cookiesSkipped = imported.skipped;
+        const nonEmpty = parsedCookies.filter((cookie) => String(cookie.value || "").length > 0).length;
+        if (nonEmpty === 0) {
+          result.warnings.push(
+            `All ${parsedCookies.length} cookies have empty values (the harvest could not decrypt them). Re-harvest this browser with the updated IRIS-CookieHarvest.ps1.`
+          );
+        }
       }
     }
 

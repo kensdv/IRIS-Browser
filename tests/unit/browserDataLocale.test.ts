@@ -4,6 +4,9 @@ import {
   applySourceOs,
   firstLanguage,
   isBoundGoogleSession,
+  localeForOffset,
+  localeForTimezone,
+  localeFromFirefoxPrefs,
   localeFromPreferences,
   timezoneForOffset
 } from "../../src/main/browserData/locale";
@@ -80,9 +83,33 @@ describe("browser data locale import", () => {
 
   it("maps a UTC offset to a representative timezone", () => {
     expect(timezoneForOffset(-300)).toBe("America/New_York");
+    expect(timezoneForOffset(-480)).toBe("America/Los_Angeles");
     expect(timezoneForOffset(330)).toBe("Asia/Kolkata");
     expect(timezoneForOffset(0)).toBe("Europe/London");
     expect(timezoneForOffset(undefined)).toBeUndefined();
+  });
+
+  it("reads Firefox locale prefs and falls back to the harvest offset", () => {
+    const prefs = [
+      'user_pref("intl.accept_languages", "pt-BR, pt, en-US");',
+      'user_pref("general.useragent.locale", "pt-BR");'
+    ].join("\n");
+    expect(localeFromFirefoxPrefs(prefs)).toEqual({
+      locale: "pt-BR",
+      languages: "pt-BR, pt, en-US"
+    });
+    expect(localeFromFirefoxPrefs("")).toBeUndefined();
+    expect(localeFromFirefoxPrefs('user_pref("intl.accept_languages", "de-DE, de");')).toEqual({
+      locale: "de-DE",
+      languages: "de-DE, de"
+    });
+
+    expect(localeForOffset(-480)).toBe("en-US");
+    expect(localeForOffset(540)).toBe("ja-JP");
+    expect(localeForOffset(undefined)).toBeUndefined();
+    expect(localeForTimezone("America/Los_Angeles")).toBe("en-US");
+    expect(localeForTimezone("Europe/Berlin")).toBe("de-DE");
+    expect(localeForTimezone("Unknown/Zone")).toBeUndefined();
   });
 
   it("keeps the victim's language list in order", () => {

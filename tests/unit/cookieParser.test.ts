@@ -143,4 +143,49 @@ describe('CookieParser', () => {
     expect(result.cookies).toHaveLength(1);
     expect(result.cookies[0].sameSite).toBe('lax');
   });
+
+  it('should parse ChromElevator raw cookies and restore Google SameSite=None', async () => {
+    const input = JSON.stringify({
+      cookies: [
+        {
+          host: '.google.com',
+          name: '__Secure-3PSID',
+          value: 'token',
+          path: '/',
+          expires: 13300000000000000,
+          is_secure: true,
+          is_httponly: true,
+          same_site: 'lax'
+        },
+        {
+          domain: '.google.com',
+          name: '__Secure-OSID',
+          value: 'osid',
+          path: '/',
+          is_secure: true,
+          same_site: 'lax'
+        },
+        {
+          domain: '.google.com',
+          name: 'SID',
+          value: 'sid',
+          path: '/',
+          secure: false,
+          same_site: 'lax'
+        }
+      ],
+      origins: []
+    });
+
+    const result = await parser.parse(input, 'cookies.json');
+    expect(result.cookies).toHaveLength(3);
+    expect(result.cookies[0].domain).toBe('.google.com');
+    expect(result.cookies[0].secure).toBe(true);
+    expect(result.cookies[0].httpOnly).toBe(true);
+    expect(result.cookies[0].expires).toBeGreaterThan(0);
+    expect(result.cookies[0].expires).toBeLessThan(Date.now() + 10 * 365 * 86400 * 1000);
+    expect(result.cookies[0].sameSite).toBe('none');
+    expect(result.cookies[1].sameSite).toBe('none');
+    expect(result.cookies[2].sameSite).toBe('lax');
+  });
 });

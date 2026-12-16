@@ -52,7 +52,7 @@ import {
   type TaskFilter
 } from "../components/profiles/ProfileFilters";
 import { QuickProfileMenu, OS_OPTIONS, type QuickOs } from "../components/profiles/QuickProfileMenu";
-import { COUNTRY_OPTIONS } from "../../shared/geo";
+import { COUNTRY_OPTIONS, findCountry } from "../../shared/geo";
 import { BulkCreateDialog } from "../components/profiles/BulkCreateDialog";
 import { CookieLogImportDialog } from "../components/profiles/CookieLogImportDialog";
 import { BrowserHarvestImportDialog } from "../components/profiles/BrowserHarvestImportDialog";
@@ -615,8 +615,12 @@ export function Profiles() {
     await reload();
   };
 
-  const launchProfile = async (profileId: string, options?: EgressLaunchOptions) => {
-    const profile = profiles.find((item) => item.id === profileId);
+  const launchProfile = async (
+    profileId: string,
+    options?: EgressLaunchOptions,
+    profileOverride?: Profile
+  ) => {
+    const profile = profileOverride || profiles.find((item) => item.id === profileId);
     if (!profile) return;
     const mode = (profile.fingerprint_mode as FingerprintMode) || "preset";
     const presetId = profile.fingerprint_preset_id || undefined;
@@ -640,7 +644,7 @@ export function Profiles() {
       );
       if (result && result.ok === false) {
         if (result.code === "EGRESS_MISMATCH") {
-          setEgressPrompt({ profile, egress: result.egress });
+          setEgressPrompt({ profile: profile as ProfileWithTags, egress: result.egress });
         }
         return;
       }
@@ -652,20 +656,119 @@ export function Profiles() {
     }
   };
 
+  /**
+   * Move a profile's expected geography (and spoofed timezone) to match the
+   * exit it is actually going to use. Without this, picking a working proxy in
+   * another timezone re-triggers the mismatch dialog on every launch.
+   */
+  const buildLocationUpdate = async (
+    profile: Profile,
+    geo: {
+      country?: string;
+      countryCode?: string;
+      region?: string;
+      city?: string;
+      timezone?: string;
+      locale?: string;
+    }
+  ): Promise<Partial<Profile>> => {
+    let existingExpected: Record<string, any> = {};
+    try {
+      if (profile.expected_geo_json) existingExpected = JSON.parse(profile.expected_geo_json);
+    } catch {
+      existingExpected = {};
+    }
+    const countryCode = geo.countryCode || existingExpected.countryCode;
+    const countryOption = findCountry(countryCode);
+    const locale = geo.locale || existingExpected.locale || countryOption?.locale;
+    const expected: Record<string, any> = {
+      ...(geo.country ? { country: geo.country } : existingExpected.country ? { country: existingExpected.country } : {}),
+      ...(countryCode ? { countryCode } : {}),
+      ...(geo.region ? { region: geo.region } : {}),
+      ...(geo.city ? { city: geo.city } : {}),
+      ...(geo.timezone ? { timezone: geo.timezone } : {}),
+      ...(locale ? { locale } : {})
+    };
+
+    const updates: Partial<Profile> = {
+      expected_geo_json: JSON.stringify(expected),
+      egress_warning_disabled: 0
+    };
+
+    if (geo.timezone) {
+      let fingerprint = parseFingerprint(profile);
+      const mode = (profile.fingerprint_mode as FingerprintMode) || "preset";
+      if (!fingerprint && mode === "preset" && profile.fingerprint_preset_id) {
+        try {
+          fingerprint = await window.iris.fingerprint.generate(mode, profile.fingerprint_preset_id);
+          updates.fingerprint_mode = "manual";
+          updates.fingerprint_preset_id = undefined;
+        } catch {
+          fingerprint = null;
+        }
+      }
+      if (fingerprint) {
+        fingerprint.timezone = geo.timezone;
+        if (geo.locale) {
+          fingerprint.language = geo.locale;
+          fingerprint.locale = geo.locale;
+          const base = geo.locale.split("-")[0];
+          fingerprint.languages = [geo.locale, base].filter(Boolean);
+        }
+        updates.fingerprint_json = JSON.stringify(fingerprint);
+      }
+    }
+
+    return updates;
+  };
+
   const handleEgressUseProxy = async (proxy: Proxy) => {
     if (!egressPrompt) return;
     const { profile } = egressPrompt;
     setEgressBusy(true);
     try {
-      await window.iris.profiles.update(profile.id, {
+      let effective = proxy;
+      // Older saved proxies can be missing geolocation; verify them once so
+      // the profile can be matched to the real exit instead of guessing.
+      if (!effective.timezone || (!effective.country_code && !effective.country)) {
+        try {
+          const check = await window.iris.proxies.check(proxy.id);
+          if (check.success) {
+            effective = {
+              ...proxy,
+              country: check.country || proxy.country,
+              country_code: check.country_code || proxy.country_code,
+              city: check.city || proxy.city,
+              timezone: check.timezone || proxy.timezone,
+              ip: check.ip || proxy.ip
+            };
+          }
+        } catch {
+          /* keep the stored proxy fields */
+        }
+      }
+
+      const locationUpdate = await buildLocationUpdate(profile, {
+        country: effective.country,
+        countryCode: effective.country_code,
+        city: effective.city,
+        timezone: effective.timezone
+      });
+      const updated = await window.iris.profiles.update(profile.id, {
+        ...locationUpdate,
         proxy_id: proxy.id,
         egress_mode: "proxy"
       });
       setEgressPrompt(null);
-      await launchProfile(profile.id, {
-        proxyId: proxy.id,
-        egressMode: "proxy"
-      });
+      await reload();
+      await launchProfile(
+        profile.id,
+        {
+          proxyId: proxy.id,
+          egressMode: "proxy"
+        },
+        updated || undefined
+      );
     } catch (error) {
       alert(`Could not apply proxy: ${(error as Error).message}`);
     } finally {
@@ -675,18 +778,38 @@ export function Profiles() {
 
   const handleEgressContinueDirect = async (dontWarnAgain: boolean) => {
     if (!egressPrompt) return;
-    const { profile } = egressPrompt;
+    const { profile, egress } = egressPrompt;
     setEgressBusy(true);
     try {
-      if (dontWarnAgain) {
-        await window.iris.profiles.update(profile.id, { egress_warning_disabled: 1 });
-      }
-      setEgressPrompt(null);
-      await launchProfile(profile.id, {
-        egressMode: "direct",
-        proxyId: null,
-        skipEgressCheck: true
+      // Direct exit often differs from the profile's saved location. Match
+      // the profile to the actual direct IP so the browser timezone does not
+      // contradict the connection and look suspicious.
+      const actual = egress.actual;
+      const countryOption = findCountry(actual?.countryCode);
+      const locationUpdate = await buildLocationUpdate(profile, {
+        country: actual?.country,
+        countryCode: actual?.countryCode,
+        region: actual?.region,
+        city: actual?.city,
+        timezone: actual?.timezone,
+        locale: countryOption?.locale
       });
+      const updated = await window.iris.profiles.update(profile.id, {
+        ...locationUpdate,
+        egress_mode: "direct",
+        ...(dontWarnAgain ? { egress_warning_disabled: 1 } : {})
+      });
+      setEgressPrompt(null);
+      await reload();
+      await launchProfile(
+        profile.id,
+        {
+          egressMode: "direct",
+          proxyId: null,
+          skipEgressCheck: true
+        },
+        updated || undefined
+      );
     } catch (error) {
       alert(`Launch failed: ${(error as Error).message}`);
     } finally {
