@@ -25,4 +25,13 @@ describe("fingerprint injection template", () => {
     expect(template).toContain("Function.prototype, 'toString'");
     expect(template).toContain("fakeNative");
   });
+
+  it("hides WebRTC candidates in proxy mode without replacing the constructor", () => {
+    expect(template).toContain("webrtcMode === 'proxy'");
+    expect(template).toContain("stripCandidates");
+    expect(template).toContain("'icecandidate'");
+    expect(template).toContain("stopImmediatePropagation");
+    expect(template).toContain("'onicecandidate'");
+    expect(template).not.toContain("window.RTCPeerConnection = ");
+  });
 });

@@ -14,11 +14,12 @@
   const fakeNative = new WeakMap();
   const markNative = (fn, name, isGetter) => {
     if (typeof fn !== 'function') return fn;
+    const prefix = isGetter === 'set' ? 'set ' : isGetter ? 'get ' : '';
     try {
-      Object.defineProperty(fn, 'name', { value: isGetter ? `get ${name}` : name, configurable: true });
+      Object.defineProperty(fn, 'name', { value: `${prefix}${name}`, configurable: true });
     } catch (e) {}
     fakeNative.set(fn, isGetter
-      ? `function get ${name}() { [native code] }`
+      ? `function ${prefix}${name}() { [native code] }`
       : `function ${name}() { [native code] }`);
     return fn;
   };
@@ -195,5 +196,79 @@
       }
     } }).getFloatFrequencyData;
     defineMethod(AnalyserNode.prototype, 'getFloatFrequencyData', patchedGetFloatFrequencyData);
+  } catch (e) {}
+
+  // WebRTC. SOCKS proxies do not carry WebRTC UDP, so even with
+  // --force-webrtc-ip-handling-policy=disable_non_proxied_udp a STUN request
+  // can expose the real public IPv4/IPv6 address. Keep the native constructor
+  // and only hide candidates behind native-looking prototype patches.
+  try {
+    const webrtcMode = FINGERPRINT.webrtcMode;
+    const RTC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+    if (RTC && webrtcMode === 'disabled') {
+      defineGetter(window, 'RTCPeerConnection', () => undefined);
+    } else if (RTC && webrtcMode === 'proxy') {
+      const originalAddEventListener = EventTarget.prototype.addEventListener;
+      const stripped = new WeakSet();
+      const stripCandidates = (description) => {
+        if (!description || typeof description.sdp !== 'string') return description;
+        if (description.sdp.indexOf('a=candidate:') === -1) return description;
+        const sdp = description.sdp
+          .split(/\r?\n/)
+          .filter((line) => !line.startsWith('a=candidate:'))
+          .join('\r\n');
+        try {
+          return new RTCSessionDescription({ type: description.type, sdp });
+        } catch (e) {
+          return { type: description.type, sdp };
+        }
+      };
+      const ensureStopper = (pc) => {
+        if (!stripped.has(pc)) {
+          stripped.add(pc);
+          originalAddEventListener.call(pc, 'icecandidate', function (event) {
+            if (event && event.candidate) event.stopImmediatePropagation();
+          });
+        }
+      };
+      const patchedAddEventListener = ({ addEventListener(type, listener, options) {
+        if (type === 'icecandidate' && this instanceof RTC) ensureStopper(this);
+        return originalAddEventListener.call(this, type, listener, options);
+      } }).addEventListener;
+      defineMethod(EventTarget.prototype, 'addEventListener', patchedAddEventListener);
+
+      const iceDescriptor = Object.getOwnPropertyDescriptor(RTC.prototype, 'onicecandidate');
+      if (iceDescriptor && iceDescriptor.set) {
+        const originalGet = iceDescriptor.get;
+        const originalSet = iceDescriptor.set;
+        const getter = function () { return originalGet ? originalGet.call(this) : null; };
+        const setter = function (value) {
+          ensureStopper(this);
+          return originalSet.call(this, value);
+        };
+        markNative(getter, 'onicecandidate', true);
+        markNative(setter, 'onicecandidate', 'set');
+        Object.defineProperty(RTC.prototype, 'onicecandidate', {
+          get: getter,
+          set: setter,
+          configurable: true,
+          enumerable: true
+        });
+      }
+
+      for (const property of ['localDescription', 'currentLocalDescription', 'pendingLocalDescription']) {
+        const descriptor = Object.getOwnPropertyDescriptor(RTC.prototype, property);
+        if (descriptor && descriptor.get) {
+          const originalGet = descriptor.get;
+          const getter = function () { return stripCandidates(originalGet.call(this)); };
+          markNative(getter, property, true);
+          Object.defineProperty(RTC.prototype, property, {
+            get: getter,
+            configurable: true,
+            enumerable: true
+          });
+        }
+      }
+    }
   } catch (e) {}
 })();

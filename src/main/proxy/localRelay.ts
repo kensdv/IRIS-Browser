@@ -118,11 +118,19 @@ function startSocks5Relay(upstream: RelayUpstream): Promise<ProxyRelay> {
       if (upstreamBuffer.length < total) return;
       const reply = upstreamBuffer.subarray(0, total);
       const rest = upstreamBuffer.subarray(total);
-      client.write(reply);
       if (reply[1] !== 0) {
+        client.write(reply);
         fail(reply[1]);
         return;
       }
+      // The exit resolved this target to IPv6 (for example Whoer's v6-ca
+      // edge node). Fail it instead of letting the profile egress from a
+      // second network that does not match its IPv4 address.
+      if (atyp === 4) {
+        fail(4);
+        return;
+      }
+      client.write(reply);
       phase = "piping";
       if (rest.length > 0) upstreamSocket!.write(rest);
       if (leftover.length > 0) upstreamSocket!.write(leftover);
@@ -157,6 +165,11 @@ function startSocks5Relay(upstream: RelayUpstream): Promise<ProxyRelay> {
         buffer = Buffer.alloc(0);
 
         if (request[1] !== 1) return fail(7);
+        // Keep the profile on IPv4. Residential exits often have a separate
+        // IPv6 range; IPv6-literal requests (for example Whoer's IPv6 beacon)
+        // would otherwise egress from that range and look like a second
+        // network next to the profile's IPv4 address.
+        if (atyp === 4) return fail(4);
         phase = "upstream";
 
         upstreamSocket = net.connect({ host: upstream.host, port: upstream.port });
