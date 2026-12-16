@@ -19,6 +19,7 @@ export interface UserAgentOverride {
     mobile: boolean;
     bitness: string;
     wow64: boolean;
+    formFactors?: string[];
   };
 }
 
@@ -283,7 +284,10 @@ export class FingerprintGenerator {
       { brand: "Not.A/Brand", version: "24" },
       { brand: "Google Chrome", version: uaVersion }
     ];
-    const fullVersionList = brands.map((brand) => ({ brand: brand.brand, version: fullVersion }));
+    const fullVersionList = brands.map((brand) => ({
+      brand: brand.brand,
+      version: brand.brand === "Not.A/Brand" ? "24.0.0.0" : fullVersion
+    }));
 
     return {
       userAgent: fingerprint.userAgent,
@@ -299,7 +303,8 @@ export class FingerprintGenerator {
         model: "",
         mobile,
         bitness: "64",
-        wow64: false
+        wow64: false,
+        formFactors: mobile ? ["Mobile"] : ["Desktop"]
       }
     };
   }

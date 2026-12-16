@@ -8,9 +8,16 @@ interface PageTarget {
   webSocketDebuggerUrl?: string;
 }
 
+export interface FingerprintEmulation {
+  timezone?: string;
+  locale?: string;
+  hardwareConcurrency?: number;
+}
+
 interface PortState {
   script: string;
   override?: UserAgentOverride;
+  emulation?: FingerprintEmulation;
   clients: Map<string, any>;
   timer: ReturnType<typeof setInterval> | null;
   sweeping: boolean;
@@ -33,7 +40,8 @@ export class FingerprintInjector {
     host: string,
     port: number,
     script: string,
-    override?: UserAgentOverride
+    override?: UserAgentOverride,
+    emulation?: FingerprintEmulation
   ): Promise<number> {
     let state = this.ports.get(port);
     if (!state) {
@@ -50,9 +58,23 @@ export class FingerprintInjector {
       if (changed) {
         for (const client of state.clients.values()) {
           try {
-            await client.Network.setUserAgentOverride(override);
+            await this.applyUserAgentOverride(client, override);
           } catch {
             // Some targets (chrome:// pages) reject the override.
+          }
+        }
+      }
+    }
+
+    if (emulation) {
+      const changed = JSON.stringify(state.emulation) !== JSON.stringify(emulation);
+      state.emulation = emulation;
+      if (changed) {
+        for (const client of state.clients.values()) {
+          try {
+            await this.applyEmulation(client, emulation);
+          } catch {
+            // Some targets (chrome:// pages) reject emulation overrides.
           }
         }
       }
@@ -82,6 +104,49 @@ export class FingerprintInjector {
     }
 
     return injected;
+  }
+
+  /**
+   * Apply native UA overrides for cross-OS profiles only.
+   *
+   * For Windows profiles the launch --user-agent / --lang flags plus the
+   * engine's own Client Hints already describe the same Chrome build. Calling
+   * Network.setUserAgentOverride on top of that leaves a detectable CDP
+   * override (Kasada on GoDaddy's login flags it even when every value is
+   * identical), so keep the native path untouched on Windows.
+   */
+  private async applyUserAgentOverride(client: any, override: UserAgentOverride): Promise<void> {
+    if (override.platform === "Win32") return;
+    await client.Network.setUserAgentOverride(override);
+  }
+
+  private async applyEmulation(client: any, emulation?: FingerprintEmulation): Promise<void> {
+    if (!emulation) return;
+    if (emulation.timezone) {
+      try {
+        await client.Emulation.setTimezoneOverride({ timezoneId: emulation.timezone });
+      } catch {
+        // Ignore targets that do not support emulation.
+      }
+    }
+    if (emulation.locale) {
+      try {
+        await client.Emulation.setLocaleOverride({
+          locale: emulation.locale.replace(/-/g, "_")
+        });
+      } catch {
+        // Ignore targets that do not support emulation.
+      }
+    }
+    if (emulation.hardwareConcurrency) {
+      try {
+        await client.Emulation.setHardwareConcurrencyOverride({
+          hardwareConcurrency: emulation.hardwareConcurrency
+        });
+      } catch {
+        // Ignore targets that do not support emulation.
+      }
+    }
   }
 
   private async sweep(host: string, port: number, state: PortState): Promise<number> {
@@ -127,10 +192,13 @@ export class FingerprintInjector {
           // override, so they cannot disagree with the injected values.
           if (state.override) {
             try {
-              await client.Network.setUserAgentOverride(state.override);
+              await this.applyUserAgentOverride(client, state.override);
             } catch {
               // Some targets (chrome:// pages) reject the override.
             }
+          }
+          if (state.emulation) {
+            await this.applyEmulation(client, state.emulation);
           }
           await client.Page.addScriptToEvaluateOnNewDocument({ source: state.script });
           // Apply to the document that is already loaded as well, so restored

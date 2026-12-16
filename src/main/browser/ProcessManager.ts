@@ -5,7 +5,7 @@ import { app, screen } from "electron";
 import path from "path";
 import fs from "fs";
 import { FingerprintGenerator, FingerprintInjector } from "../fingerprint";
-import type { UserAgentOverride } from "../fingerprint";
+import type { UserAgentOverride, FingerprintEmulation } from "../fingerprint";
 import type { Fingerprint } from "@shared/fingerprint";
 import { ProxyService, startProxyRelay, ProxyRelay } from "../proxy";
 import { CookieService } from "../cookies";
@@ -476,6 +476,7 @@ export class ProcessManager extends EventEmitter {
       // while the engine is 158 is a direct inconsistency signal.
       let activeScript = injectionScript;
       let userAgentOverride: UserAgentOverride | undefined;
+      let emulation: FingerprintEmulation | undefined;
       if (alignedFingerprint) {
         const runtimeVersion = (await this.getEngineVersion(port)) || engineVersion;
         const aligned = runtimeVersion
@@ -486,6 +487,11 @@ export class ProcessManager extends EventEmitter {
           aligned,
           runtimeVersion || engineVersion
         );
+        emulation = {
+          timezone: aligned.timezone,
+          locale: aligned.locale || aligned.language,
+          hardwareConcurrency: aligned.hardware?.hardwareConcurrency
+        };
       }
 
       const profile = profilesRepository.getById(profileId);
@@ -507,7 +513,7 @@ export class ProcessManager extends EventEmitter {
         // Inject fingerprint first
         if (activeScript) {
           try {
-            await this.fingerprintInjector.inject("127.0.0.1", port, activeScript, userAgentOverride);
+            await this.fingerprintInjector.inject("127.0.0.1", port, activeScript, userAgentOverride, emulation);
           } catch (error) {
             console.error(`[IRIS] Fingerprint injection failed for ${profileId}:`, error);
           }
@@ -603,7 +609,7 @@ export class ProcessManager extends EventEmitter {
           await this.restoreTabs(port, savedTabs, async () => {
             if (!activeScript) return;
             try {
-              await this.fingerprintInjector.inject("127.0.0.1", port, activeScript, userAgentOverride);
+              await this.fingerprintInjector.inject("127.0.0.1", port, activeScript, userAgentOverride, emulation);
             } catch (error) {
               console.warn(
                 `[IRIS] Fingerprint injection before tab restore failed for ${profileId}:`,
@@ -621,7 +627,7 @@ export class ProcessManager extends EventEmitter {
         // injection pass. Sweep them now so they get the same fingerprint.
         if (activeScript) {
           try {
-            await this.fingerprintInjector.inject("127.0.0.1", port, activeScript, userAgentOverride);
+            await this.fingerprintInjector.inject("127.0.0.1", port, activeScript, userAgentOverride, emulation);
           } catch (error) {
             console.warn(`[IRIS] Fingerprint sweep after restore failed for ${profileId}:`, (error as Error).message);
           }
