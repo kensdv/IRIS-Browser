@@ -11,7 +11,7 @@ export type Density = "comfortable" | "compact";
 export type Accent = "aura" | "violet" | "amber" | "rose" | "emerald" | "blue";
 
 export const ACCENT_PRESETS: { value: Accent; label: string; color: string }[] = [
-  { value: "aura", label: "Aura", color: "#2DD4E8" },
+  { value: "aura", label: "Aura", color: "#00F0FF" },
   { value: "violet", label: "Violet", color: "#A78BFA" },
   { value: "amber", label: "Amber", color: "#FBBF24" },
   { value: "rose", label: "Rose", color: "#FB7185" },

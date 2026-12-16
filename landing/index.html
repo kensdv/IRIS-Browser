@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>IRIS Browser — The browser that becomes the machine</title>
   <meta name="description" content="IRIS is a local-first anti-detect browser for operators who work from anywhere, as anyone. Isolated profiles, consistent fingerprints, pre-flighted egress, whole-session import and a local automation API.">
-  <meta name="theme-color" content="#051216">
+  <meta name="theme-color" content="#020709">
   <link rel="canonical" href="https://irisbrowser.vip/">
   <meta property="og:url" content="https://irisbrowser.vip/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="IRIS Browser — The browser that becomes the machine">
-  <meta property="og:description" content="Every identity gets its own folder, fingerprint and exit route. Local-first, Windows, v0.1.21.">
+  <meta property="og:description" content="Every identity gets its own folder, fingerprint and exit route. Local-first, Windows, v0.1.22.">
   <meta property="og:image" content="https://irisbrowser.vip/assets/img/promo-cover.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="assets/img/favicon.png">
@@ -65,7 +65,7 @@
   <!-- Announcement -->
   <div class="topline">
     <div class="container topline-inner">
-      <span class="topline-copy"><i class="live-dot"></i><strong>IRIS 0.1.21 for Windows is live</strong><span class="topline-sep">/</span><span class="topline-extra">Full browser-session import, wallet vaults, Aura workspace</span></span>
+      <span class="topline-copy"><i class="live-dot"></i><strong>IRIS 0.1.22 for Windows is live</strong><span class="topline-sep">/</span><span class="topline-extra">Full browser-session import, wallet vaults, Aura workspace</span></span>
       <a class="topline-link" href="#/download">Release notes <svg class="icon"><use href="#i-arrow"/></svg></a>
     </div>
   </div>
@@ -123,7 +123,7 @@
         <div class="container hero-grid">
           <div class="hero-copy">
             <div class="hero-pills">
-              <span class="pill pill-live"><i class="live-dot"></i>v0.1.21 · Windows</span>
+              <span class="pill pill-live"><i class="live-dot"></i>v0.1.22 · Windows</span>
               <span class="pill">Local-first</span>
               <span class="pill">Chromium-based</span>
             </div>
@@ -161,7 +161,7 @@
               </g>
               <defs>
                 <linearGradient id="orbitGrad" x1="80" y1="60" x2="520" y2="540" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#2dd4e8"/><stop offset=".55" stop-color="#3fd99b"/><stop offset="1" stop-color="#e7b567"/>
+                  <stop stop-color="#00f0ff"/><stop offset=".55" stop-color="#00d5ff"/><stop offset="1" stop-color="#00b8e6"/>
                 </linearGradient>
               </defs>
             </svg>
@@ -516,7 +516,7 @@
         <div class="container cta-inner reveal">
           <div class="cta-rings" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
           <img class="cta-logo" src="assets/img/aura-logo.webp" alt="" width="96" height="96">
-          <p class="eyebrow eyebrow-center">IRIS Browser · Windows · v0.1.21</p>
+          <p class="eyebrow eyebrow-center">IRIS Browser · Windows · v0.1.22</p>
           <h2>The browser that becomes <em>the machine.</em></h2>
           <p class="cta-lede">One download. Every identity gets its own folder, fingerprint and exit route — and you keep the keys.</p>
           <div class="btn-row btn-row-center">
@@ -846,7 +846,7 @@
     <section class="view" data-view="docs" aria-label="Documentation" hidden>
       <div class="page-hero docs-hero">
         <div class="container page-hero-inner">
-          <p class="eyebrow"><span>Docs</span>IRIS handbook · v0.1.21</p>
+          <p class="eyebrow"><span>Docs</span>IRIS handbook · v0.1.22</p>
           <h1>Everything you need to <em>become the machine.</em></h1>
           <p class="lede">Setup, fingerprints, egress, whole-session import, bundles, the local API and the shortcuts that make it fast. Search a topic or browse the handbook.</p>
           <div class="docs-search" id="docsSearchWrap">
@@ -925,7 +925,7 @@
             <div class="faq-group reveal">
               <h2><span>01</span>Product</h2>
               <details class="qa" open><summary>Is IRIS a Chromium fork or a wrapper?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>IRIS is a desktop workspace that launches bundled Chromium with a dedicated user-data directory for every profile. Fingerprint patches, headers, cookies and storage are applied to that real browser process, and each running profile gets its own window and taskbar entry.</p></div></details>
-              <details class="qa"><summary>Which platforms are supported?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>The current release, v0.1.21, is for Windows 10 and Windows 11 (x64). The workspace is local, so profiles can be moved between Windows machines with <code>.iris</code> exports or encrypted bundles.</p></div></details>
+              <details class="qa"><summary>Which platforms are supported?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>The current release, v0.1.22, is for Windows 10 and Windows 11 (x64). The workspace is local, so profiles can be moved between Windows machines with <code>.iris</code> exports or encrypted bundles.</p></div></details>
               <details class="qa"><summary>Will sites treat IRIS like a real browser?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>That's the goal. A profile's user agent, Client Hints, platform, GPU, fonts, canvas, audio, WebRTC, locale and timezone are generated from one identity and validated for agreement. When you also match the exit country and timezone, the browser looks like the machine the account has always used.</p></div></details>
               <details class="qa"><summary>Can I import profiles from my everyday browser?<span class="qa-icon"><svg class="icon"><use href="#i-chevron"/></svg></span></summary><div class="qa-body"><p>Yes. <strong>Import from This Machine</strong> discovers profiles in Chrome, Edge, Brave, Firefox, Vivaldi, Opera and Chromium forks, then brings across cookies, passwords, history, autofill, cards, addresses, extensions, wallet vaults, Local Storage, IndexedDB and Service Workers. Your source browser is only read, never modified.</p></div></details>
             </div>
@@ -974,7 +974,7 @@
           <div class="download-copy">
             <p class="eyebrow"><span>Download</span>Windows 10 &amp; 11 · x64</p>
             <h1>Your next identity starts <em>right here.</em></h1>
-            <p class="lede">IRIS 0.1.21 is a local-first Windows app. Install it, create a profile or import a real session, and launch a browser that already looks like the machine it claims to be.</p>
+            <p class="lede">IRIS 0.1.22 is a local-first Windows app. Install it, create a profile or import a real session, and launch a browser that already looks like the machine it claims to be.</p>
             <div class="btn-row">
               <a class="btn btn-primary btn-lg" href="https://t.me/qxbden" target="_blank" rel="noopener"><svg class="icon"><use href="#i-download"/></svg>Download for Windows</a>
               <a class="btn btn-ghost btn-lg" href="#/docs/getting-started">Install guide <svg class="icon"><use href="#i-arrow"/></svg></a>
@@ -982,7 +982,7 @@
             <ul class="hero-points">
               <li><svg class="icon"><use href="#i-check"/></svg>One-time $100 licence · no account needed</li>
               <li><svg class="icon"><use href="#i-check"/></svg>148.7 MB installer</li>
-              <li><svg class="icon"><use href="#i-check"/></svg>Version 0.1.21</li>
+              <li><svg class="icon"><use href="#i-check"/></svg>Version 0.1.22</li>
             </ul>
           </div>
 
@@ -993,8 +993,8 @@
               <span class="chip chip-ok"><i class="live-dot"></i>Latest</span>
             </div>
             <dl class="download-meta">
-              <div><dt>Version</dt><dd>0.1.21</dd></div>
-              <div><dt>File</dt><dd>IRIS-Browser-Setup-0.1.21.exe</dd></div>
+              <div><dt>Version</dt><dd>0.1.22</dd></div>
+              <div><dt>File</dt><dd>IRIS-Browser-Setup-0.1.22.exe</dd></div>
               <div><dt>Size</dt><dd>148.7 MB</dd></div>
               <div><dt>Platform</dt><dd>Windows 10 / 11 (x64)</dd></div>
               <div><dt>Released</dt><dd>December 2026</dd></div>
@@ -1002,7 +1002,7 @@
             </dl>
             <div class="checksum">
               <span>SHA-256</span>
-              <code id="sha256">818cd8e00ac29b83b03921d2db5cbf2e65810ab475a53bf09ad9f7924f9e7125</code>
+              <code id="sha256">54e6d0e411e712e112299f2367fd3ab57f5bab1a5a00675c4c031cac71796462</code>
               <button class="copy-btn" type="button" data-copy-target="#sha256" aria-label="Copy SHA-256 checksum"><svg class="icon"><use href="#i-copy"/></svg><span>Copy</span></button>
             </div>
             <a class="btn btn-primary btn-block" href="https://t.me/qxbden" target="_blank" rel="noopener"><svg class="icon"><use href="#i-download"/></svg>Download the installer</a>
@@ -1028,12 +1028,19 @@
         <div class="container release-grid">
           <div class="section-head reveal">
             <p class="eyebrow"><span>Release notes</span>What's new</p>
-            <h2>Version <em>0.1.21.</em></h2>
-            <p class="faq-aside-copy">Reliable profile and proxy matching, stronger browser imports and Google session fixes. Your profiles, proxies and templates are kept in place.</p>
+            <h2>Version <em>0.1.22.</em></h2>
+            <p class="faq-aside-copy">A higher-contrast, electric-cyan color grade across the app and site. Your profiles, proxies and templates are kept in place.</p>
           </div>
           <div class="release-notes reveal" style="--d:.08s">
             <article class="release-card">
-              <header><span class="release-ver">0.1.21</span><span class="chip chip-ok">Current</span><time>December 2026</time></header>
+              <header><span class="release-ver">0.1.22</span><span class="chip chip-ok">Current</span><time>December 2026</time></header>
+              <ul class="check-list">
+                <li><svg class="icon"><use href="#i-check"/></svg><strong>High-contrast color grade</strong> — deeper solid surfaces, crisper borders and brighter text across the workspace and landing site.</li>
+                <li><svg class="icon"><use href="#i-check"/></svg><strong>Electric cyan accents</strong> — stronger primary highlights, focus rings and glow for clearer action states.</li>
+              </ul>
+            </article>
+            <article class="release-card release-card-old">
+              <header><span class="release-ver">0.1.21</span><time>Earlier</time></header>
               <ul class="check-list">
                 <li><svg class="icon"><use href="#i-check"/></svg><strong>Proxy/profile matching</strong> — using a proxy or direct exit now updates the profile's expected location and fingerprint timezone, so the mismatch prompt no longer repeats.</li>
                 <li><svg class="icon"><use href="#i-check"/></svg><strong>Reliable browser imports</strong> — Edge, Chrome and Firefox cookies are preserved, including empty-value fixes and Google rotating-session repair.</li>
@@ -1092,7 +1099,7 @@
           <span class="brand-word">IRIS</span><span class="brand-divider" aria-hidden="true"></span><span class="brand-sub">Browser</span>
         </a>
         <p>An anti-detect browser for operators who need to work from anywhere, as anyone. Local-first, Windows, built to disappear into the machine.</p>
-        <span class="footer-status"><i class="live-dot"></i>All systems local · v0.1.21</span>
+        <span class="footer-status"><i class="live-dot"></i>All systems local · v0.1.22</span>
       </div>
       <div class="footer-col">
         <h4>Product</h4>
