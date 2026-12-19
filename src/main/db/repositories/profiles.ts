@@ -105,25 +105,15 @@ export const profilesRepository = {
 
   filterByFolder: (folderId: string | null, archived?: boolean): Profile[] => {
     const db = getDatabase();
-    let stmt;
+    const archivedClause = archived === true ? " AND archived = 1" : archived === false ? " AND archived = 0" : "";
     if (folderId === null) {
-      if (archived === true) {
-        stmt = db.prepare("SELECT * FROM profiles WHERE archived = 1 AND folder_id IS NULL ORDER BY created_at DESC");
-      } else if (archived === false) {
-        stmt = db.prepare("SELECT * FROM profiles WHERE archived = 0 AND folder_id IS NULL ORDER BY created_at DESC");
-      } else {
-        stmt = db.prepare("SELECT * FROM profiles WHERE folder_id IS NULL ORDER BY created_at DESC");
-      }
-    } else {
-      if (archived === true) {
-        stmt = db.prepare("SELECT * FROM profiles WHERE archived = 1 AND folder_id = ? ORDER BY created_at DESC");
-      } else if (archived === false) {
-        stmt = db.prepare("SELECT * FROM profiles WHERE archived = 0 AND folder_id = ? ORDER BY created_at DESC");
-      } else {
-        stmt = db.prepare("SELECT * FROM profiles WHERE folder_id = ? ORDER BY created_at DESC");
-      }
+      return db
+        .prepare(`SELECT * FROM profiles WHERE folder_id IS NULL${archivedClause} ORDER BY created_at DESC`)
+        .all() as Profile[];
     }
-    return stmt.all(folderId) as Profile[];
+    return db
+      .prepare(`SELECT * FROM profiles WHERE folder_id = ?${archivedClause} ORDER BY created_at DESC`)
+      .all(folderId) as Profile[];
   },
 
   filterByTags: (tagIds: string[], archived?: boolean): Profile[] => {
@@ -356,6 +346,12 @@ export const profilesRepository = {
     const source = profilesRepository.getById(id);
     if (!source) throw new Error("Profile not found");
     const sourceTags = profilesRepository.getTags(id);
+    const db = getDatabase();
+    const sourceExtensions = (
+      db
+        .prepare("SELECT extension_id, enabled FROM extension_assignments WHERE profile_id = ?")
+        .all(id) as { extension_id: string; enabled: number }[]
+    );
     const created: Profile[] = [];
     for (let i = 0; i < count; i++) {
       const suffix = count > 1 ? ` (${i + 1})` : " (copy)";
@@ -382,9 +378,21 @@ export const profilesRepository = {
         local_cache: source.local_cache,
         protect_api_delete: source.protect_api_delete,
         pinned_tag_id: source.pinned_tag_id,
-        template_id: source.template_id
+        template_id: source.template_id,
+        source_browser: source.source_browser,
+        source_os: source.source_os,
+        machine_hostname: source.machine_hostname,
+        imported_at: source.imported_at,
+        password_hash: source.password_hash,
+        password_protected: source.password_protected,
+        extensions_json: source.extensions_json
       });
       for (const tag of sourceTags) profilesRepository.addTag(profile.id, tag.id);
+      for (const assignment of sourceExtensions) {
+        db.prepare(
+          "INSERT OR IGNORE INTO extension_assignments (extension_id, profile_id, enabled) VALUES (?, ?, ?)"
+        ).run(assignment.extension_id, profile.id, assignment.enabled);
+      }
       created.push(profile);
     }
     return created;

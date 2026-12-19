@@ -436,6 +436,30 @@ Marks the task `resolved` and sets `resolved_at`.
 
 Create requires `name` and `source` (`webstore`, `file`, or `folder`).
 
+## Wallet vault (`wallet_vault`)
+
+Reads MetaMask and Phantom vaults directly from a profile's Chromium
+`Local Extension Settings` LevelDB (works while the profile is stopped).
+
+```http
+GET /api/v1/wallet_vault?profileId=<profileId>
+POST /api/v1/wallet_vault
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{ "profileId": "<profileId>", "extensionId": "nkbihfbeogaeaoehlefnkodbefgpgknn", "password": "..." }
+```
+
+- `extensionId` + `password` decrypts that vault and returns the plaintext / BIP-39 mnemonic.
+- `extensionId` alone extracts the vault details.
+- Omit `extensionId` with `"decrypt": true` (or a `wordlist`) to decrypt all wallet vaults for the profile.
+
+The same operation is available from the app's **Wallet Hub** page and as a CLI:
+
+```bash
+npm run wallet_vault -- "<profile>/Local Extension Settings/<extension-id>" --password "..."
+```
+
 ## Status and health
 
 `GET /status` keeps the original fields and adds counts, API version, and uptime:

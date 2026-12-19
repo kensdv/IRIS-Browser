@@ -162,8 +162,8 @@ export function WalletVaultTab({ profileId }: WalletVaultTabProps) {
       </div>
 
       {!running && (
-        <div className="rounded-lg border border-iris-warning/40 bg-iris-warning/10 px-3 py-2 text-xs text-iris-text">
-          Start this profile first. The vault lives in the running extension's storage.
+        <div className="rounded-lg border border-iris-border bg-iris-bg-inset/40 px-3 py-2 text-xs text-iris-text-dim">
+          Profile is stopped. Vaults are read directly from Local Extension Settings; if a wallet has no vault yet, start the profile and open the wallet once.
         </div>
       )}
 
@@ -191,7 +191,7 @@ export function WalletVaultTab({ profileId }: WalletVaultTabProps) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-iris-text">{wallet.name}</span>
                   <span className="block truncate text-[11px] text-iris-text-dim">
-                    {wallet.vaultPresent ? "vault storage present" : "no vault storage"}
+                    {wallet.format || (wallet.vaultPresent ? "vault storage present" : "no vault storage")}
                     {wallet.running ? " · running" : " · stopped"}
                   </span>
                 </span>
@@ -223,14 +223,20 @@ export function WalletVaultTab({ profileId }: WalletVaultTabProps) {
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Clipboard className="h-3.5 w-3.5" />}
                 {copied ? "Copied" : "Copy"}
               </Button>
+              {saved[selectedWallet.extensionId].mnemonic && (
+                <div className="w-full border-t border-iris-success/20 pt-2">
+                  <span className="mr-2 text-[11px] text-iris-text-dim">Seed phrase</span>
+                  <code className="whitespace-pre-wrap break-words text-xs text-iris-text">{saved[selectedWallet.extensionId].mnemonic}</code>
+                </div>
+              )}
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => void extract()} disabled={!running || busy !== null}>
+            <Button size="sm" onClick={() => void extract()} disabled={busy !== null}>
               {busy === "extract" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
               Extract vault
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => void crack()} disabled={!running || busy !== null}>
+            <Button size="sm" variant="secondary" onClick={() => void crack()} disabled={busy !== null}>
               {busy === "crack" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
               Crack password
             </Button>
@@ -242,16 +248,16 @@ export function WalletVaultTab({ profileId }: WalletVaultTabProps) {
             {vault && (
               <>
                 <span className="text-[11px] text-iris-text-dim">
-                  {vault.format} · {vault.iterations.toLocaleString()} iterations · {vault.hash.toUpperCase()}
+                  {vault.format} · {vault.kdf || "PBKDF2"} · {vault.iterations.toLocaleString()} iterations · {vault.hash.toUpperCase()}
                 </span>
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => void copy(`$metamask$${vault.salt}$${vault.iv}$${vault.data}`)}
+                  onClick={() => void copy(vault.format === "metamask" ? `$metamask$${vault.salt}$${vault.iv}$${vault.data}` : vault.raw)}
                   title="Copy a hashcat 26600 hash for GPU cracking"
                 >
                   <Clipboard className="h-3.5 w-3.5" />
-                  Copy hash
+                  {vault.format === "metamask" ? "Copy hash" : "Copy vault"}
                 </Button>
               </>
             )}
@@ -304,6 +310,12 @@ export function WalletVaultTab({ profileId }: WalletVaultTabProps) {
               <span className="text-[11px] text-iris-text-dim">
                 found after {result.attempts.toLocaleString()} attempts in {formatDuration(result.elapsedMs)}
               </span>
+              {result.mnemonic && (
+                <div className="w-full border-t border-iris-success/20 pt-2">
+                  <span className="mr-2 text-[11px] text-iris-text-dim">Seed phrase</span>
+                  <code className="whitespace-pre-wrap break-words text-xs text-iris-text">{result.mnemonic}</code>
+                </div>
+              )}
             </div>
           )}
 

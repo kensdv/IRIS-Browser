@@ -301,39 +301,42 @@ export class DiscoveryService {
 
     let currentProfile: any = null;
 
+    const flushProfile = async (profile: any) => {
+      if (!profile || !profile.path) return;
+      const profilePath = profile.isRelative
+        ? path.join(browser.userDataDir, profile.path)
+        : profile.path;
+
+      const cookieCount = await this.countFirefoxCookies(profilePath);
+
+      let lastModified = 0;
+      try {
+        const stats = fs.statSync(profilePath);
+        lastModified = stats.mtimeMs;
+      } catch (e) {
+        // Skip
+      }
+
+      const isLocked = this.isFirefoxProfileLocked(profilePath);
+      const estimatedLogins = await this.estimateLoginsFirefox(profilePath);
+
+      profiles.push({
+        browser: browser.name,
+        browserPath: browser.path,
+        profilePath,
+        displayName: profile.name || 'Default',
+        cookieCount,
+        lastModified,
+        isLocked,
+        estimatedLogins,
+      });
+    };
+
     for (const line of lines) {
       const trimmed = line.trim();
 
       if (trimmed.startsWith('[Profile')) {
-        if (currentProfile) {
-          const profilePath = currentProfile.isRelative
-            ? path.join(browser.userDataDir, currentProfile.path)
-            : currentProfile.path;
-
-          const cookieCount = await this.countFirefoxCookies(profilePath);
-
-          let lastModified = 0;
-          try {
-            const stats = fs.statSync(profilePath);
-            lastModified = stats.mtimeMs;
-          } catch (e) {
-            // Skip
-          }
-
-          const isLocked = this.isFirefoxProfileLocked(profilePath);
-          const estimatedLogins = await this.estimateLoginsFirefox(profilePath);
-
-          profiles.push({
-            browser: browser.name,
-            browserPath: browser.path,
-            profilePath,
-            displayName: currentProfile.name || 'Default',
-            cookieCount,
-            lastModified,
-            isLocked,
-            estimatedLogins,
-          });
-        }
+        await flushProfile(currentProfile);
         currentProfile = { path: '', name: '', isRelative: false };
       } else if (trimmed.startsWith('Path=')) {
         if (currentProfile) currentProfile.path = trimmed.substring(5);
@@ -343,8 +346,44 @@ export class DiscoveryService {
         if (currentProfile) currentProfile.isRelative = trimmed.substring(11) === '1';
       }
     }
+    await flushProfile(currentProfile);
 
     return profiles;
+  }
+
+
+  /**
+   * Chrome/Firefox keep recent cookies in a WAL file. Opening the live DB
+   * read-only can miss those rows or fail while the browser holds a lock, so
+   * copy the database (plus -wal/-shm) to a temp folder and query the copy.
+   */
+  private static querySqliteCopy<T>(dbPath: string, query: string): T | null {
+    const fs = require('fs');
+    const path = require('path');
+    const os = require('os');
+    if (!fs.existsSync(dbPath)) return null;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iris-discover-'));
+    const copyPath = path.join(tempDir, path.basename(dbPath));
+    try {
+      fs.copyFileSync(dbPath, copyPath);
+      for (const suffix of ['-wal', '-shm']) {
+        const sidecar = dbPath + suffix;
+        if (fs.existsSync(sidecar)) {
+          try { fs.copyFileSync(sidecar, copyPath + suffix); } catch { /* best effort */ }
+        }
+      }
+      const Database = require('better-sqlite3');
+      const db = new Database(copyPath, { readonly: true, fileMustExist: true });
+      try {
+        return db.prepare(query).get() as T;
+      } finally {
+        db.close();
+      }
+    } catch {
+      return null;
+    } finally {
+      try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch { /* best effort */ }
+    }
   }
 
   private static async countChromiumCookies(profilePath: string): Promise<number> {
@@ -355,62 +394,45 @@ export class DiscoveryService {
     if (!fs.existsSync(cookiesPath)) {
       cookiesPath = path.join(profilePath, 'Cookies');
     }
-
-    if (!fs.existsSync(cookiesPath)) {
-      return 0;
-    }
-
-    // Try opening read-only with immutable flag
-    try {
-      const Database = require('better-sqlite3');
-      const db = new Database(cookiesPath, { readonly: true });
-      const result = db.prepare('SELECT COUNT(*) as count FROM cookies').get() as { count: number };
-      db.close();
-      return result.count;
-    } catch (e) {
-      // WAL-safe copy fallback would go here
-      return 0;
-    }
+    if (!fs.existsSync(cookiesPath)) return 0;
+    const result = this.querySqliteCopy<{ count: number }>(cookiesPath, 'SELECT COUNT(*) as count FROM cookies');
+    return result?.count ?? 0;
   }
 
   private static async countFirefoxCookies(profilePath: string): Promise<number> {
     const fs = require('fs');
     const path = require('path');
-
     const cookiesPath = path.join(profilePath, 'cookies.sqlite');
-    if (!fs.existsSync(cookiesPath)) {
-      return 0;
-    }
-
-    try {
-      const Database = require('better-sqlite3');
-      const db = new Database(cookiesPath, { readonly: true });
-      const result = db.prepare('SELECT COUNT(*) as count FROM moz_cookies').get() as { count: number };
-      db.close();
-      return result.count;
-    } catch (e) {
-      return 0;
-    }
+    if (!fs.existsSync(cookiesPath)) return 0;
+    const result = this.querySqliteCopy<{ count: number }>(cookiesPath, 'SELECT COUNT(*) as count FROM moz_cookies');
+    return result?.count ?? 0;
   }
 
   private static isChromiumProfileLocked(profilePath: string): boolean {
     const fs = require('fs');
     const path = require('path');
 
-    const lockPath = path.join(profilePath, 'SingletonLock');
-    if (fs.existsSync(lockPath)) {
-      return true;
+    // Chrome creates SingletonLock in the user-data directory (the parent of
+    // Default/Profile 1), not inside the profile folder itself. Some builds
+    // also drop a lock file in the profile; check both locations.
+    for (const candidate of [
+      path.join(profilePath, 'SingletonLock'),
+      path.join(profilePath, 'lockfile'),
+      path.join(path.dirname(profilePath), 'SingletonLock'),
+      path.join(path.dirname(profilePath), 'lockfile')
+    ]) {
+      try {
+        if (fs.existsSync(candidate)) return true;
+      } catch {
+        // Ignore unreadable markers and continue.
+      }
     }
 
-    // Try to open cookies DB
     let cookiesPath = path.join(profilePath, 'Network', 'Cookies');
     if (!fs.existsSync(cookiesPath)) {
       cookiesPath = path.join(profilePath, 'Cookies');
     }
-
-    if (!fs.existsSync(cookiesPath)) {
-      return false;
-    }
+    if (!fs.existsSync(cookiesPath)) return false;
 
     try {
       const Database = require('better-sqlite3');
@@ -427,15 +449,16 @@ export class DiscoveryService {
     const fs = require('fs');
     const path = require('path');
 
-    const lockPath = path.join(profilePath, 'parent.lock');
-    if (fs.existsSync(lockPath)) {
-      return true;
+    for (const name of ['parent.lock', '.parentlock', 'lock']) {
+      try {
+        if (fs.existsSync(path.join(profilePath, name))) return true;
+      } catch {
+        // Ignore unreadable markers.
+      }
     }
 
     const cookiesPath = path.join(profilePath, 'cookies.sqlite');
-    if (!fs.existsSync(cookiesPath)) {
-      return false;
-    }
+    if (!fs.existsSync(cookiesPath)) return false;
 
     try {
       const Database = require('better-sqlite3');
@@ -449,7 +472,6 @@ export class DiscoveryService {
   }
 
   private static async estimateLoginsChromium(profilePath: string): Promise<number> {
-    // Simplified: count distinct domains with cookies
     const fs = require('fs');
     const path = require('path');
 
@@ -457,39 +479,24 @@ export class DiscoveryService {
     if (!fs.existsSync(cookiesPath)) {
       cookiesPath = path.join(profilePath, 'Cookies');
     }
-
-    if (!fs.existsSync(cookiesPath)) {
-      return 0;
-    }
-
-    try {
-      const Database = require('better-sqlite3');
-      const db = new Database(cookiesPath, { readonly: true });
-      const result = db.prepare('SELECT COUNT(DISTINCT host_key) as count FROM cookies').get() as { count: number };
-      db.close();
-      return result.count;
-    } catch (e) {
-      return 0;
-    }
+    if (!fs.existsSync(cookiesPath)) return 0;
+    const result = this.querySqliteCopy<{ count: number }>(
+      cookiesPath,
+      'SELECT COUNT(DISTINCT host_key) as count FROM cookies'
+    );
+    return result?.count ?? 0;
   }
 
   private static async estimateLoginsFirefox(profilePath: string): Promise<number> {
     const fs = require('fs');
     const path = require('path');
-
     const cookiesPath = path.join(profilePath, 'cookies.sqlite');
-    if (!fs.existsSync(cookiesPath)) {
-      return 0;
-    }
-
-    try {
-      const Database = require('better-sqlite3');
-      const db = new Database(cookiesPath, { readonly: true });
-      const result = db.prepare('SELECT COUNT(DISTINCT host) as count FROM moz_cookies').get() as { count: number };
-      db.close();
-      return result.count;
-    } catch (e) {
-      return 0;
-    }
+    if (!fs.existsSync(cookiesPath)) return 0;
+    const result = this.querySqliteCopy<{ count: number }>(
+      cookiesPath,
+      'SELECT COUNT(DISTINCT host) as count FROM moz_cookies'
+    );
+    return result?.count ?? 0;
   }
+
 }

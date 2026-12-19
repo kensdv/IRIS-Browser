@@ -32,6 +32,7 @@ import {
   Table
 } from "../components/ui";
 import { ProfilePanel } from "../components/profiles/ProfilePanel";
+import { hashPassword } from "../components/templates/TemplateEditor";
 import { CookieRobotDialog } from "../components/cookies/CookieRobotDialog";
 import { EgressMismatchDialog } from "../components/profiles/EgressMismatchDialog";
 import {
@@ -276,6 +277,13 @@ export function Profiles() {
       setTags(tagList);
       setProxies(proxyList);
       setTemplates(templateList);
+      // Older builds deleted proxy rows without clearing profiles.proxy_id.
+      // Treat a missing proxy as no proxy so the filter and launch stay in sync.
+      const proxyIds = new Set(proxyList.map((proxy) => proxy.id));
+      const cleanProfiles = withTags.map((profile) =>
+        profile.proxy_id && !proxyIds.has(profile.proxy_id) ? { ...profile, proxy_id: null } : profile
+      );
+      setProfiles(cleanProfiles);
       setInstances(new Map(running.map((instance) => [instance.profileId, instance])));
       setTaskCounts(counts);
     } catch (error) {
@@ -445,6 +453,7 @@ export function Profiles() {
     fingerprint_json?: string;
     staged_cookies?: ParsedCookie[];
     staged_browser_data?: StagedBrowserData;
+    extensions_json?: string;
   }) => {
     const { staged_cookies: stagedCookies, staged_browser_data: stagedBrowserData, ...profileData } = data;
     const fingerprint = await window.iris.fingerprint.generate(
@@ -483,6 +492,17 @@ export function Profiles() {
     if (stagedCookies && stagedCookies.length > 0) {
       await window.iris.cookies.import(targetId, stagedCookies, "overwrite");
       await window.iris.log.add(targetId, "cookies_imported", `Imported ${stagedCookies.length} cookies on create`);
+    }
+
+    // Extension selection made in the panel must also be written to the
+    // assignment table (ProcessManager loads from extension_assignments).
+    const extensionIds = data.extensions_json ? (JSON.parse(data.extensions_json) as string[]) : [];
+    if (Array.isArray(extensionIds) && extensionIds.length > 0) {
+      try {
+        await window.iris.extensions.setAssignments(targetId, extensionIds);
+      } catch {
+        // The profile save should not fail if assignments cannot be written.
+      }
     }
 
     // A harvest zip picked during creation is applied before the first launch
@@ -625,6 +645,15 @@ export function Profiles() {
     const mode = (profile.fingerprint_mode as FingerprintMode) || "preset";
     const presetId = profile.fingerprint_preset_id || undefined;
     const manual = parseFingerprint(profile) || undefined;
+    if (profile.password_protected === 1 && profile.password_hash) {
+      const input = window.prompt(`Password for "${profile.name}":`);
+      if (input === null) return;
+      const digest = await hashPassword(input);
+      if (digest !== profile.password_hash) {
+        alert("Incorrect profile password.");
+        return;
+      }
+    }
     const fingerprint = await window.iris.fingerprint.generate(mode, presetId, manual);
     const issues = await window.iris.fingerprint.validate(fingerprint);
     if (issues.some((issue) => issue.severity === "error")) {
@@ -997,10 +1026,11 @@ export function Profiles() {
       if (input === null) return;
       password = input;
     }
+    const hashed = set ? await hashPassword(password) : undefined;
     for (const id of selectedIdsArray) {
       await window.iris.profiles.update(id, {
         password_protected: set ? 1 : 0,
-        password_hash: set ? password : undefined
+        ...(set ? { password_hash: hashed } : {})
       });
     }
     await reload();
@@ -1041,7 +1071,7 @@ export function Profiles() {
 
   const handleImport = async () => {
     setImporting(true);
-    const result = await window.iris.bundles.import();
+    const result = await window.iris.bundles.import(undefined, importPassphrase || undefined);
     setImporting(false);
     if (!result.canceled && result.result) {
       if (result.group) {
@@ -1099,6 +1129,16 @@ export function Profiles() {
         password: importResult.manifest.proxy.password
       });
       await window.iris.profiles.update(profile.id, { proxy_id: proxy.id });
+    }
+    if (Array.isArray(manifestProfile.extensions) && manifestProfile.extensions.length > 0) {
+      const extensionIds = manifestProfile.extensions
+        .map((item: any) => (typeof item === "string" ? item : item?.id))
+        .filter((id: unknown): id is string => typeof id === "string" && id.length > 0);
+      if (extensionIds.length > 0) {
+        try {
+          await window.iris.extensions.setAssignments(profile.id, extensionIds);
+        } catch {}
+      }
     }
     await window.iris.log.add(profile.id, "profile_imported", `Imported bundle: ${importResult.manifest.profile.name}`);
     setImportModalOpen(false);
@@ -1973,7 +2013,7 @@ export function Profiles() {
                 </div>
               </div>
             )}
-            {importResult.manifest.hasCredentials && (
+            {importResult.manifest.hasCredentials && importResult.manifest.proxy && !importResult.manifest.proxy.password && (
               <Input
                 label="Passphrase for decryption"
                 type="password"

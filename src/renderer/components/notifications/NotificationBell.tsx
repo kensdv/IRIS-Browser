@@ -92,11 +92,14 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [readIds, setReadIds] = useState<string[]>(loadReadIds);
   const [extra, setExtra] = useState<NotificationItem[]>(loadExtra);
+  // Seeded items keep fixed timestamps; recomputing them on every render made
+  // "3d ago" reset to the same offset each time.
+  const [seeded] = useState<NotificationItem[]>(seedNotifications);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const notifications = useMemo(
-    () => [...extra, ...seedNotifications()].sort((a, b) => b.createdAt - a.createdAt),
-    [extra]
+    () => [...extra, ...seeded].sort((a, b) => b.createdAt - a.createdAt),
+    [extra, seeded]
   );
   const unreadCount = notifications.filter((item) => !readIds.includes(item.id)).length;
 

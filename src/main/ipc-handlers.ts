@@ -8,13 +8,21 @@ import { ProxyService } from "./proxy";
 import { CookieParser } from "./cookies";
 import { CookieLogImporter } from "./cookies/cookieLogImport";
 import { BundleService } from "./bundles";
-import { BrowserDataService } from "./browserData/browserDataService";
+import {
+  BrowserDataService,
+  removeProfileChromeData
+} from "./browserData/browserDataService";
 import { IrisportService } from "./irisport";
 import { EgressService } from "./egress";
 import { HealthScoreService } from "./health";
 import { DiscoveryService } from "./discovery";
 import { CookieRobot } from "./robot/cookieRobot";
-import { WalletVaultService } from "./wallets";
+import {
+  WalletVaultService,
+  pickReplacementZip,
+  replaceAndLaunch,
+  replacementStates
+} from "./wallets";
 import { typeText } from "./human/humanPaste";
 import { rememberRunningProfile, forgetRunningProfile, clearRememberedProfiles } from "./sessionState";
 import type { IpcApi } from "../shared/ipc";
@@ -104,6 +112,29 @@ function getCookieRobot(): CookieRobot {
   return _cookieRobot;
 }
 
+function normalizeProxyPayload<T extends { type?: string; host?: string; port?: number }>(data: T): T {
+  if (!data || typeof data !== "object") return data;
+  const type = String(data.type || "").toLowerCase();
+  const host = String(data.host || "").trim();
+  const port = Number(data.port);
+  const schemeMatch = host.match(/^(socks5|socks4|socks|http|https|ssh):\/\/(.+)$/i);
+  if (schemeMatch) {
+    data.host = schemeMatch[2];
+    if (!data.type) (data as any).type = schemeMatch[1] === "socks" ? "socks5" : schemeMatch[1];
+  }
+  if (!type || !/^\d+$/.test(String(data.port ?? ""))) {
+    const raw = String(data.host || "");
+    const match = raw.match(/^(.+?):(\d{1,5})$/);
+    if (match) {
+      data.host = match[1];
+      (data as any).port = Number(match[2]);
+    }
+  }
+  if (!data.type) (data as any).type = "http";
+  if (!Number.isFinite(Number(data.port))) (data as any).port = port;
+  return data;
+}
+
 function uniqueFolderName(base: string): string {
   const used = new Set(repositories.foldersRepository.list().map((folder) => folder.name.toLowerCase()));
   const name = base.trim() || "Imported group";
@@ -135,6 +166,24 @@ function profileFieldsFromManifest(manifest: any, folderId?: string | null) {
     source_os: data.sourceOs,
     imported_at: Date.now()
   };
+}
+
+/** Bundle/group manifests store extension ids in profile.extensions; mirror them into
+ * extension_assignments so ProcessManager actually loads them on launch. */
+function assignManifestExtensions(profileId: string, manifest: any): void {
+  const extensions = manifest?.profile?.extensions;
+  if (!Array.isArray(extensions) || extensions.length === 0) return;
+  const ids = extensions
+    .map((item: any) => (typeof item === "string" ? item : item?.id))
+    .filter((id: unknown): id is string => typeof id === "string" && id.length > 0);
+  if (ids.length === 0) return;
+  const existing = new Set(
+    repositories.extensionsRepository.list().map((extension) => extension.id)
+  );
+  const valid = ids.filter((id) => existing.has(id));
+  if (valid.length > 0) {
+    repositories.extensionsRepository.setAssignments(profileId, Array.from(new Set(valid)));
+  }
 }
 
 function applyManifestProxy(profileId: string, manifest: any): void {
@@ -169,7 +218,11 @@ export function runStartupTasks(): void {
   // Nothing is auto-launched on startup; clear statuses left by a crash so
   // every profile shows its Start button.
   repositories.profilesRepository.resetRunningStatuses();
+  const expiredIds = repositories.profilesRepository.list(true)
+    .filter((profile) => (profile.deleted_at ?? profile.updated_at) < Date.now() - 72 * 60 * 60 * 1000)
+    .map((profile) => profile.id);
   const purged = repositories.profilesRepository.autoPurgeOld(72);
+  for (const id of expiredIds) removeProfileChromeData(id);
   if (purged > 0) {
     console.log(`[IRIS] Auto-purged ${purged} profiles older than 72 hours from trash`);
   }
@@ -188,7 +241,10 @@ export function registerIpcHandlers(): void {
     repositories.logRepository.add(profile.id, "profile_created", `Created profile: ${data.name}`);
     return profile;
   });
-  ipcMain.handle("profiles:update", async (_, id: string, data) => repositories.profilesRepository.update(id, data));
+  ipcMain.handle("profiles:update", async (_, id: string, data) => {
+    normalizeProxyPayload(data);
+    return repositories.profilesRepository.update(id, data);
+  });
   ipcMain.handle("profiles:softDelete", async (_, id: string) => {
     repositories.profilesRepository.softDelete(id);
     repositories.logRepository.add(id, "profile_deleted", "Profile moved to trash");
@@ -199,8 +255,13 @@ export function registerIpcHandlers(): void {
   });
   ipcMain.handle("profiles:purge", async (_, id: string) => {
     const profile = repositories.profilesRepository.getById(id);
+    if (getBrowserService().getInstance(id)) {
+      getBrowserService().stop(id);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
     repositories.logRepository.add(null, "profile_purged", `Profile permanently deleted: ${profile?.name || id}`);
     repositories.profilesRepository.purge(id);
+    removeProfileChromeData(id);
   });
   ipcMain.handle("profiles:updateLastLaunched", async (_, id: string) => repositories.profilesRepository.updateLastLaunched(id));
   ipcMain.handle("profiles:updateStatus", async (_, id: string, status) => repositories.profilesRepository.updateStatus(id, status));
@@ -222,7 +283,11 @@ export function registerIpcHandlers(): void {
     repositories.logRepository.add(null, "profiles_deleted", `Moved ${profileIds.length} profiles to trash`);
   });
   ipcMain.handle("profiles:batchPurge", async (_, profileIds: string[]) => {
+    for (const id of profileIds) {
+      if (getBrowserService().getInstance(id)) getBrowserService().stop(id);
+    }
     repositories.profilesRepository.batchPurge(profileIds);
+    for (const id of profileIds) removeProfileChromeData(id);
     repositories.logRepository.add(null, "profiles_purged", `Permanently deleted ${profileIds.length} profiles`);
   });
   ipcMain.handle("profiles:batchCreate", async (_, data: any[], tagIds?: string[][]) => {
@@ -336,12 +401,23 @@ export function registerIpcHandlers(): void {
     return results;
   });
   ipcMain.handle("proxies:importFromText", async (_, text: string, format: "url" | "csv") => {
-    const lines = text.split("\n").filter((line: string) => line.trim());
+    const lines = text.split(/\r?\n/).filter((line: string) => line.trim());
     const proxies = [];
     for (const line of lines) {
-      const data = format === "url" 
+      let data = format === "url"
         ? getProxyService().parseProxyLine(line)
         : getProxyService().parseCSVLine(line);
+      // Be forgiving: a buyer paste may mix "user:pass@host:port" lines or use
+      // the other format than the one selected in the dialog.
+      if (!data) {
+        data = format === "url"
+          ? getProxyService().parseCSVLine(line)
+          : getProxyService().parseProxyLine(line);
+      }
+      if (!data && line.includes(":") && !line.includes(",")) {
+        const schemeLine = /^[a-z][a-z0-9+.-]*:\/\//i.test(line.trim()) ? line.trim() : `http://${line.trim()}`;
+        data = getProxyService().parseProxyLine(schemeLine);
+      }
       if (data) {
         const proxy = repositories.proxiesRepository.create(data);
         proxies.push(proxy);
@@ -498,8 +574,9 @@ export function registerIpcHandlers(): void {
     return { canceled: false, filePath, profileCount: entries.length };
   });
 
-  ipcMain.handle("bundles:import", async (_, bundlePathArg?: string) => {
+  ipcMain.handle("bundles:import", async (_, bundlePathArg?: string, passphraseArg?: string) => {
     let bundlePath = bundlePathArg;
+    const passphrase = typeof passphraseArg === "string" && passphraseArg.length > 0 ? passphraseArg : undefined;
     if (!bundlePath) {
       const { canceled, filePaths } = await dialog.showOpenDialog({
         filters: [
@@ -513,7 +590,7 @@ export function registerIpcHandlers(): void {
       }
       bundlePath = filePaths[0];
     }
-    const result = await getBundleService().importBundle(bundlePath);
+    const result = await getBundleService().importBundle(bundlePath, passphrase);
 
     // A group archive becomes a folder with one separate profile per entry.
     if (result.group) {
@@ -529,6 +606,7 @@ export function registerIpcHandlers(): void {
           repositories.cookiesRepository.batchUpsert(profile.id, entry.cookies as any, "overwrite");
         }
         applyManifestProxy(profile.id, entry.manifest);
+        assignManifestExtensions(profile.id, entry.manifest);
         profileIds.push(profile.id);
       }
       repositories.logRepository.add(
@@ -669,6 +747,7 @@ export function registerIpcHandlers(): void {
         password: proxy.password
       });
       proxyId = newProxy.id;
+      repositories.profilesRepository.update(profile.id, { proxy_id: proxyId });
     }
 
     repositories.logRepository.add(profile.id, "profile_imported_remote", `Imported from ${manifest.sourceBrowser} via .irisport`);
@@ -879,10 +958,25 @@ export function registerIpcHandlers(): void {
     return getWalletVaultService().extract(profileId, extensionId);
   });
 
+  ipcMain.handle("wallets:decrypt", async (_, profileId: string, extensionId: string, password: string) => {
+    return getWalletVaultService().decrypt(profileId, extensionId, password);
+  });
+
   ipcMain.handle(
     "wallets:crack",
     async (event, profileId: string, extensionId: string, wordlist: string, requestId: string) => {
       return getWalletVaultService().crack(profileId, extensionId, wordlist, requestId, (progress) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send("wallets:progress", progress);
+        }
+      });
+    }
+  );
+
+  ipcMain.handle(
+    "wallets:decryptAll",
+    async (event, profileId: string, wordlist: string, requestId: string) => {
+      return getWalletVaultService().decryptAll(profileId, wordlist, requestId, (progress) => {
         if (!event.sender.isDestroyed()) {
           event.sender.send("wallets:progress", progress);
         }
@@ -897,6 +991,18 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle("wallets:saved", async (_, profileId: string) => {
     return getWalletVaultService().savedPasswords(profileId);
+  });
+
+  ipcMain.handle("wallets:replacementStates", async () => {
+    return replacementStates();
+  });
+
+  ipcMain.handle("wallets:pickReplacement", async (_, kind: any) => {
+    return pickReplacementZip(kind);
+  });
+
+  ipcMain.handle("wallets:replaceAndLaunch", async (_, kind: any, zipPath?: string) => {
+    return replaceAndLaunch(kind, zipPath);
   });
 
   ipcMain.handle("browser:stopAll", async () => {
@@ -950,7 +1056,14 @@ export function registerIpcHandlers(): void {
     }
   });
   ipcMain.handle("settings:getDataDirectory", async () => repositories.settingsRepository.getDataDirectory(app.getPath("userData")));
-  ipcMain.handle("settings:clearChromeData", async () => repositories.settingsRepository.clearChromeDataCaches(app.getPath("userData")));
+  ipcMain.handle("settings:clearChromeData", async () => {
+    const browserService = getBrowserService();
+    if (browserService.getAllInstances().length > 0) {
+      browserService.stopAll();
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    repositories.settingsRepository.clearChromeDataCaches(app.getPath("userData"));
+  });
   ipcMain.handle("settings:isOnboardingCompleted", async () => repositories.settingsRepository.isOnboardingCompleted());
   ipcMain.handle("settings:setOnboardingCompleted", async (_, completed: boolean) => repositories.settingsRepository.setOnboardingCompleted(completed));
   ipcMain.handle("settings:getHealthCheck", async () => {

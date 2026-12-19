@@ -70,6 +70,10 @@ function startSocks5Relay(upstream: RelayUpstream): Promise<ProxyRelay> {
     };
 
     const readUpstream = (chunk: Buffer) => {
+      if (phase === "piping") {
+        client.write(chunk);
+        return;
+      }
       upstreamBuffer = Buffer.concat([upstreamBuffer, chunk]);
 
       if (upstreamPhase === "method") {
@@ -132,12 +136,13 @@ function startSocks5Relay(upstream: RelayUpstream): Promise<ProxyRelay> {
       }
       client.write(reply);
       phase = "piping";
-      if (rest.length > 0) upstreamSocket!.write(rest);
+      // `rest` is data that arrived from the upstream right after the CONNECT
+      // reply, so it belongs to the client. `leftover` is client bytes that
+      // raced in after the request header and goes upstream.
+      if (rest.length > 0) client.write(rest);
       if (leftover.length > 0) upstreamSocket!.write(leftover);
       client.removeAllListeners("data");
-      upstreamSocket!.removeAllListeners("data");
-      client.pipe(upstreamSocket!);
-      upstreamSocket!.pipe(client);
+      client.on("data", (chunk) => upstreamSocket!.write(chunk));
     };
 
     const readClient = (chunk: Buffer) => {
@@ -173,8 +178,17 @@ function startSocks5Relay(upstream: RelayUpstream): Promise<ProxyRelay> {
         phase = "upstream";
 
         upstreamSocket = net.connect({ host: upstream.host, port: upstream.port });
-        upstreamSocket.setTimeout(20000, () => fail(4));
-        upstreamSocket.on("error", () => fail(4));
+        upstreamSocket.setTimeout(20000, () => {
+          if (phase === "piping") return;
+          fail(4);
+        });
+        upstreamSocket.on("error", () => {
+          if (phase === "piping") {
+            client.destroy();
+            return;
+          }
+          fail(4);
+        });
         upstreamSocket.on("connect", () => {
           const methods = upstream.username ? [0x00, 0x02] : [0x00];
           upstreamSocket!.write(Buffer.from([5, methods.length, ...methods]));
@@ -244,9 +258,15 @@ function startHttpRelay(upstream: RelayUpstream): Promise<ProxyRelay> {
       const firstLine = headerText.split("\r\n")[0];
       const match = firstLine.match(/^CONNECT\s+([^:\s]+):(\d+)\s+HTTP\/1\.[01]$/i);
 
+      const tail = buffer.subarray(end + 4);
       if (match) {
-        const head = `CONNECT ${match[1]}:${match[2]} HTTP/1.1\r\nHost: ${match[1]}:${match[2]}\r\n${authHeader}\r\n`;
-        connect(match[1], Number(match[2]), Buffer.from(head, "latin1"));
+        // Forward the client's CONNECT request with credentials instead of
+        // synthesis + the original bytes (which duplicated the request line
+        // and headers on the upstream socket).
+        const head =
+          `CONNECT ${match[1]}:${match[2]} HTTP/1.1\r\nHost: ${match[1]}:${match[2]}\r\n` +
+          `${authHeader}Proxy-Connection: keep-alive\r\n\r\n`;
+        connect(match[1], Number(match[2]), Buffer.concat([Buffer.from(head, "latin1"), tail]));
         return;
       }
 
@@ -257,7 +277,7 @@ function startHttpRelay(upstream: RelayUpstream): Promise<ProxyRelay> {
       connect(
         target ? target[1] : upstream.host,
         target && target[2] ? Number(target[2]) : 80,
-        Buffer.from(withAuth, "latin1")
+        Buffer.concat([Buffer.from(withAuth, "latin1"), tail])
       );
     });
   });

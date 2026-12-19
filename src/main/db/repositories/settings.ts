@@ -278,10 +278,20 @@ export const settingsRepository = {
   clearChromeDataCaches: (userDataPath: string): void => {
     const fs = require("fs");
     const path = require("path");
-
-    const chromeDataPath = path.join(userDataPath, "chrome-data");
-    if (fs.existsSync(chromeDataPath)) {
-      fs.rmSync(chromeDataPath, { recursive: true, force: true });
+    const profilesRoot = path.join(userDataPath, "profiles");
+    try {
+      if (fs.existsSync(profilesRoot)) {
+        for (const entry of fs.readdirSync(profilesRoot, { withFileTypes: true })) {
+          if (!entry.isDirectory()) continue;
+          fs.rmSync(path.join(profilesRoot, entry.name), { recursive: true, force: true });
+        }
+      }
+    } catch {
+      // Best effort.
+    }
+    const legacy = path.join(userDataPath, "chrome-data");
+    if (fs.existsSync(legacy)) {
+      fs.rmSync(legacy, { recursive: true, force: true });
     }
   }
 };

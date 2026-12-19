@@ -2,12 +2,12 @@ import React, { useState } from "react";
 import { KeyRound, Lock, ShieldAlert, Trash2 } from "lucide-react";
 import { Button, Input } from "../../ui";
 
-export function hashPassword(password: string): string {
-  try {
-    return btoa(unescape(encodeURIComponent(password)));
-  } catch {
-    return btoa(password);
-  }
+export async function hashPassword(password: string): Promise<string> {
+  const data = new TextEncoder().encode(password);
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 interface SecurityTabProps {
@@ -21,7 +21,7 @@ export function SecurityTab({ passwordProtected, passwordHash, onChange }: Secur
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const handleSet = () => {
+  const handleSet = async () => {
     if (password.length < 4) {
       setError("Password must be at least 4 characters.");
       return;
@@ -30,7 +30,7 @@ export function SecurityTab({ passwordProtected, passwordHash, onChange }: Secur
       setError("Passwords do not match.");
       return;
     }
-    onChange(hashPassword(password), true);
+    onChange(await hashPassword(password), true);
     setPassword("");
     setConfirmPassword("");
     setError(null);
@@ -91,7 +91,7 @@ export function SecurityTab({ passwordProtected, passwordHash, onChange }: Secur
                 error={error || undefined}
               />
             </div>
-            <Button size="sm" onClick={handleSet} disabled={!password || !confirmPassword}>
+            <Button size="sm" onClick={() => void handleSet()} disabled={!password || !confirmPassword}>
               <KeyRound className="h-3.5 w-3.5" />
               Set password
             </Button>

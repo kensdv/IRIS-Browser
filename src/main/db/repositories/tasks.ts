@@ -36,6 +36,8 @@ export const tasksRepository = {
     if (data.status === "resolved") {
       updates.push("resolved_at = ?");
       values.push(Date.now());
+    } else if (data.status === "upcoming" || data.status === "triggered") {
+      updates.push("resolved_at = NULL");
     }
     if (updates.length) {
       values.push(id);

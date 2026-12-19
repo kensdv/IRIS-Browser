@@ -4,24 +4,24 @@ import type { ActionLog } from "../../../shared/database";
 export const logRepository = {
   list: (limit?: number): ActionLog[] => {
     const db = getDatabase();
-    let stmt;
     if (limit) {
-      stmt = db.prepare("SELECT * FROM action_log ORDER BY ts DESC LIMIT ?");
-    } else {
-      stmt = db.prepare("SELECT * FROM action_log ORDER BY ts DESC");
+      return db
+        .prepare("SELECT * FROM action_log ORDER BY ts DESC LIMIT ?")
+        .all(limit) as ActionLog[];
     }
-    return stmt.all(limit as any) as ActionLog[];
+    return db.prepare("SELECT * FROM action_log ORDER BY ts DESC").all() as ActionLog[];
   },
 
   listByProfile: (profileId: string, limit?: number): ActionLog[] => {
     const db = getDatabase();
-    let stmt;
     if (limit) {
-      stmt = db.prepare("SELECT * FROM action_log WHERE profile_id = ? ORDER BY ts DESC LIMIT ?");
-    } else {
-      stmt = db.prepare("SELECT * FROM action_log WHERE profile_id = ? ORDER BY ts DESC");
+      return db
+        .prepare("SELECT * FROM action_log WHERE profile_id = ? ORDER BY ts DESC LIMIT ?")
+        .all(profileId, limit) as ActionLog[];
     }
-    return stmt.all(profileId, limit as any) as ActionLog[];
+    return db
+      .prepare("SELECT * FROM action_log WHERE profile_id = ? ORDER BY ts DESC")
+      .all(profileId) as ActionLog[];
   },
 
   add: (profileId: string | null, action: string, detail?: string): ActionLog => {

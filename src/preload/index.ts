@@ -99,10 +99,18 @@ const api: IpcApi = {
   wallets: {
     list: (profileId) => ipcRenderer.invoke("wallets:list", profileId),
     extract: (profileId, extensionId) => ipcRenderer.invoke("wallets:extract", profileId, extensionId),
+    decrypt: (profileId, extensionId, password) =>
+      ipcRenderer.invoke("wallets:decrypt", profileId, extensionId, password),
     crack: (profileId, extensionId, wordlist, requestId) =>
       ipcRenderer.invoke("wallets:crack", profileId, extensionId, wordlist, requestId),
+    decryptAll: (profileId, wordlist, requestId) =>
+      ipcRenderer.invoke("wallets:decryptAll", profileId, wordlist, requestId),
     cancel: (requestId) => ipcRenderer.invoke("wallets:cancel", requestId),
     saved: (profileId) => ipcRenderer.invoke("wallets:saved", profileId),
+    replacementStates: () => ipcRenderer.invoke("wallets:replacementStates"),
+    pickReplacement: (kind) => ipcRenderer.invoke("wallets:pickReplacement", kind),
+    replaceAndLaunch: (kind, zipPath) =>
+      ipcRenderer.invoke("wallets:replaceAndLaunch", kind, zipPath),
     onProgress: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, progress: Parameters<typeof callback>[0]) =>
         callback(progress);
@@ -113,7 +121,8 @@ const api: IpcApi = {
   bundles: {
     export: (profileId, options) => ipcRenderer.invoke("bundles:export", profileId, options),
     exportMany: (profileIds, options) => ipcRenderer.invoke("bundles:exportMany", profileIds, options),
-    import: (bundlePath?: string) => ipcRenderer.invoke("bundles:import", bundlePath)
+    import: (bundlePath?: string, passphrase?: string) =>
+      ipcRenderer.invoke("bundles:import", bundlePath, passphrase)
   },
   irisport: {
     import: (passphrase?: string) => ipcRenderer.invoke("irisport:import", passphrase),

@@ -1032,7 +1032,7 @@ export class CookieLogImporter {
           candidate.valid = outcome.valid;
           // A validator that could not ask the site (rate limit) may still call
           // a set valid from cookie presence; that is not verification.
-          candidate.verified = outcome.valid && outcome.verified !== false;
+          candidate.verified = outcome.valid && outcome.verified === true;
           candidate.account = outcome.account || candidate.account;
           candidate.reason = outcome.reason;
           if (outcome.account) {
@@ -1652,7 +1652,10 @@ export class CookieLogImporter {
         case "reddit":
           return await this.validateReddit(candidate);
         default:
-          return { valid: candidate.requiredPresent && !candidate.expired };
+          return {
+            valid: candidate.requiredPresent && !candidate.expired,
+            verified: false
+          };
       }
     } catch (error) {
       return { valid: false, reason: (error as Error).message };
@@ -1668,7 +1671,7 @@ export class CookieLogImporter {
     }
   }
 
-  private async validateFacebook(candidate: Candidate): Promise<{ valid: boolean; account?: string; reason?: string }> {
+  private async validateFacebook(candidate: Candidate): Promise<{ valid: boolean; account?: string; reason?: string; verified?: boolean }> {
     const cUser = cookieValue(candidate.cookies, ["c_user"]);
     if (!cUser) return { valid: false, reason: "missing c_user" };
     const response = await this.retry(() =>
@@ -1690,11 +1693,11 @@ export class CookieLogImporter {
       );
     if (checkpoint) return { valid: false, reason: "security checkpoint" };
     const loggedIn = response.status === 200 && text.includes(cUser);
-    if (loggedIn) return { valid: true, account: cUser };
+    if (loggedIn) return { valid: true, account: cUser, verified: true };
     return { valid: false, reason: `HTTP ${response.status}` };
   }
 
-  private async validateTikTok(candidate: Candidate): Promise<{ valid: boolean; account?: string; reason?: string }> {
+  private async validateTikTok(candidate: Candidate): Promise<{ valid: boolean; account?: string; reason?: string; verified?: boolean }> {
     const response = await this.retry(() =>
       fetchWithTimeout(
         "https://www.tiktok.com/passport/web/account/info/?aid=1988&app_name=tiktok_web&device_platform=web_pc",
@@ -1714,7 +1717,7 @@ export class CookieLogImporter {
     const data = json?.data;
     const account = data?.username || data?.unique_id || data?.user_id_str || data?.user_id;
     if (json?.message === "success" && account) {
-      return { valid: true, account: String(account) };
+      return { valid: true, account: String(account), verified: true };
     }
     return {
       valid: false,
@@ -1722,7 +1725,7 @@ export class CookieLogImporter {
     };
   }
 
-  private async validateInstagram(candidate: Candidate): Promise<{ valid: boolean; account?: string; reason?: string }> {
+  private async validateInstagram(candidate: Candidate): Promise<{ valid: boolean; account?: string; reason?: string; verified?: boolean }> {
     const response = await this.retry(() =>
       fetchWithTimeout("https://www.instagram.com/api/v1/accounts/current_user/?edit=true", {
         headers: {
@@ -1746,12 +1749,12 @@ export class CookieLogImporter {
     }
     const user = json?.user;
     if (json?.status === "ok" && user) {
-      return { valid: true, account: user.username || String(user.pk || "") || undefined };
+      return { valid: true, account: user.username || String(user.pk || "") || undefined, verified: true };
     }
     return { valid: false, reason: json?.message || `HTTP ${response.status}` };
   }
 
-  private async validateTwitter(candidate: Candidate): Promise<{ valid: boolean; account?: string; reason?: string }> {
+  private async validateTwitter(candidate: Candidate): Promise<{ valid: boolean; account?: string; reason?: string; verified?: boolean }> {
     const ct0 = cookieValue(candidate.cookies, ["ct0"]);
     const response = await this.retry(() =>
       fetchWithTimeout("https://x.com/i/api/1.1/account/settings.json", {
@@ -1775,11 +1778,11 @@ export class CookieLogImporter {
     } catch {
       return { valid: false, reason: `HTTP ${response.status}` };
     }
-    if (json?.screen_name) return { valid: true, account: json.screen_name };
+    if (json?.screen_name) return { valid: true, account: json.screen_name, verified: true };
     return { valid: false, reason: json?.errors?.[0]?.message || `HTTP ${response.status}` };
   }
 
-  private async validateLinkedIn(candidate: Candidate): Promise<{ valid: boolean; account?: string; reason?: string }> {
+  private async validateLinkedIn(candidate: Candidate): Promise<{ valid: boolean; account?: string; reason?: string; verified?: boolean }> {
     const session = cookieValue(candidate.cookies, ["li_at"]);
     if (!session) return { valid: false, reason: "missing li_at" };
     const csrf = (cookieValue(candidate.cookies, ["JSESSIONID"]) || "").replace(/"/g, "");
@@ -1804,13 +1807,13 @@ export class CookieLogImporter {
     const mini = json?.miniProfile || json?.data?.miniProfile;
     const identifier = mini?.publicIdentifier || mini?.vanityName;
     if (response.status === 200 && identifier) {
-      return { valid: true, account: String(identifier) };
+      return { valid: true, account: String(identifier), verified: true };
     }
     const signedOut = /authwall|\/login|Sign in|Join LinkedIn/i.test(text) || /\/login/i.test(response.url || "");
     return { valid: false, reason: signedOut ? "session expired" : `HTTP ${response.status}` };
   }
 
-  private async validateReddit(candidate: Candidate): Promise<{ valid: boolean; account?: string; reason?: string }> {
+  private async validateReddit(candidate: Candidate): Promise<{ valid: boolean; account?: string; reason?: string; verified?: boolean }> {
     const response = await this.retry(() =>
       fetchWithTimeout("https://www.reddit.com/api/v1/me.json", {
         headers: browserHeaders(candidate.cookies, "application/json"),
@@ -1824,7 +1827,7 @@ export class CookieLogImporter {
     } catch {
       return { valid: false, reason: `HTTP ${response.status}` };
     }
-    if (response.status === 200 && json?.name) return { valid: true, account: String(json.name) };
+    if (response.status === 200 && json?.name) return { valid: true, account: String(json.name), verified: true };
     return { valid: false, reason: json?.message || json?.error || `HTTP ${response.status}` };
   }
 

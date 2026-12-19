@@ -509,12 +509,13 @@ export function ProfilePanel({
         /* validation is best-effort */
       }
 
-      if (profile) {
-        try {
-          await window.iris.extensions.setAssignments(profile.id, Array.from(selectedExtensionIds));
-        } catch {
-          /* assignment persistence is best-effort */
+      try {
+        const idForAssignments = profile?.id;
+        if (idForAssignments) {
+          await window.iris.extensions.setAssignments(idForAssignments, Array.from(selectedExtensionIds));
         }
+      } catch {
+        /* assignment persistence is best-effort */
       }
 
       const effectiveMode: FingerprintMode = fpMode === "preset" && !fpPresetId ? "manual" : fpMode;

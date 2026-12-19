@@ -138,21 +138,121 @@ export class FingerprintGenerator {
   }
 
   private generateRandom(): Fingerprint {
-    const platforms = ["Win32", "MacIntel", "Linux x86_64", "Linux armv8l"];
-    const timezones = ["America/New_York", "America/Chicago", "America/Los_Angeles", "Europe/London", "Europe/Paris", "Asia/Tokyo", "Asia/Shanghai"];
-    const languages = ["en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "ja-JP", "zh-CN"];
+    // Pick one coherent machine rather than drawing OS, locale, timezone,
+    // GPU, fonts and screen independently. Independent draws produced
+    // impossible combinations (German locale in Tokyo, Apple GPU on Win32,
+    // 1366x1440 screens) that fingerprinters flag immediately.
+    const machines: Array<{
+      platform: string;
+      timezone: string;
+      language: string;
+      width: number;
+      height: number;
+      pixelRatio: number;
+      vendor: string;
+      renderer: string;
+      fonts: string[];
+    }> = [
+      {
+        platform: "Win32",
+        timezone: "America/New_York",
+        language: "en-US",
+        width: 1920,
+        height: 1080,
+        pixelRatio: 1,
+        vendor: "Google Inc.",
+        renderer: "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0)",
+        fonts: ["Arial", "Times New Roman", "Calibri", "Verdana", "Segoe UI"]
+      },
+      {
+        platform: "Win32",
+        timezone: "Europe/Berlin",
+        language: "de-DE",
+        width: 2560,
+        height: 1440,
+        pixelRatio: 1,
+        vendor: "Google Inc.",
+        renderer: "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0)",
+        fonts: ["Arial", "Times New Roman", "Calibri", "Verdana", "Segoe UI"]
+      },
+      {
+        platform: "Win32",
+        timezone: "Europe/London",
+        language: "en-GB",
+        width: 1920,
+        height: 1080,
+        pixelRatio: 1,
+        vendor: "Google Inc.",
+        renderer: "ANGLE (AMD, AMD Radeon RX 580 Direct3D11 vs_5_0 ps_5_0)",
+        fonts: ["Arial", "Times New Roman", "Calibri", "Verdana", "Segoe UI"]
+      },
+      {
+        platform: "MacIntel",
+        timezone: "America/Los_Angeles",
+        language: "en-US",
+        width: 2560,
+        height: 1440,
+        pixelRatio: 2,
+        vendor: "Apple Inc.",
+        renderer: "Apple GPU",
+        fonts: ["SF Pro Display", "Helvetica Neue", "Arial", "Times New Roman"]
+      },
+      {
+        platform: "MacIntel",
+        timezone: "Europe/Paris",
+        language: "fr-FR",
+        width: 1440,
+        height: 900,
+        pixelRatio: 2,
+        vendor: "Apple Inc.",
+        renderer: "Apple GPU",
+        fonts: ["SF Pro Display", "Helvetica Neue", "Arial", "Times New Roman"]
+      },
+      {
+        platform: "Linux x86_64",
+        timezone: "Europe/Paris",
+        language: "fr-FR",
+        width: 1920,
+        height: 1080,
+        pixelRatio: 1,
+        vendor: "Mesa",
+        renderer: "ANGLE (AMD Radeon RX 580)",
+        fonts: ["Ubuntu", "DejaVu Sans", "Liberation Sans"]
+      },
+      {
+        platform: "Linux x86_64",
+        timezone: "Asia/Tokyo",
+        language: "ja-JP",
+        width: 1920,
+        height: 1080,
+        pixelRatio: 1,
+        vendor: "Google Inc.",
+        renderer: "ANGLE (Intel, Mesa Intel(R) UHD Graphics 620)",
+        fonts: ["Noto Sans CJK JP", "DejaVu Sans", "Liberation Sans"]
+      },
+      {
+        platform: "Linux armv8l",
+        timezone: "America/New_York",
+        language: "en-US",
+        width: 1920,
+        height: 1080,
+        pixelRatio: 1,
+        vendor: "Mesa",
+        renderer: "ANGLE (ARM, Mali-G78)",
+        fonts: ["Ubuntu", "DejaVu Sans", "Liberation Sans"]
+      }
+    ];
 
-    const platform = platforms[Math.floor(Math.random() * platforms.length)];
-    const timezone = timezones[Math.floor(Math.random() * timezones.length)];
-    const language = languages[Math.floor(Math.random() * languages.length)];
-
+    const machine = machines[Math.floor(Math.random() * machines.length)];
+    const { platform, timezone, language } = machine;
     const hardwareConcurrency = [4, 6, 8, 12, 16][Math.floor(Math.random() * 5)];
-    const deviceMemory = [4, 8, 16, 32][Math.floor(Math.random() * 4)];
+    const deviceMemory = platform === "MacIntel"
+      ? [8, 16][Math.floor(Math.random() * 2)]
+      : [4, 8, 16, 32][Math.floor(Math.random() * 4)];
 
-    const width = [1920, 2560, 1440, 1366][Math.floor(Math.random() * 4)];
-    const height = [1080, 1440, 900, 768][Math.floor(Math.random() * 4)];
-    const pixelRatio = platform === "MacIntel" ? 2 : 1;
-
+    const width = machine.width;
+    const height = machine.height;
+    const pixelRatio = machine.pixelRatio;
     const canvasSeed = Math.floor(Math.random() * 100000);
     const audioSeed = Math.floor(Math.random() * 100000);
 
@@ -170,7 +270,7 @@ export class FingerprintGenerator {
         width,
         height,
         availWidth: width,
-        availHeight: height - 40,
+        availHeight: height - (platform === "MacIntel" ? 25 : 40),
         colorDepth: 24,
         pixelRatio
       },
@@ -179,16 +279,12 @@ export class FingerprintGenerator {
         deviceMemory
       },
       webgl: {
-        vendor: platform === "MacIntel" ? "Apple Inc." : "Google Inc.",
-        renderer: platform === "MacIntel" ? "Apple GPU" : "ANGLE"
+        vendor: machine.vendor,
+        renderer: machine.renderer
       },
       canvasNoiseSeed: canvasSeed,
       audioNoiseSeed: audioSeed,
-      fonts: platform === "MacIntel" 
-        ? ["Arial", "Helvetica", "San Francisco", "Geneva"]
-        : platform === "Linux x86_64"
-        ? ["Ubuntu", "Arial", "DejaVu Sans", "Liberation Sans"]
-        : ["Arial", "Times New Roman", "Calibri", "Verdana"],
+      fonts: machine.fonts,
       webrtcMode: "proxy",
       mediaDevices: {
         audioInput: Math.floor(Math.random() * 2) + 1,
@@ -212,7 +308,7 @@ export class FingerprintGenerator {
       return `${base} (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Safari/537.36`;
     }
     if (platform === "Linux armv8l") {
-      return `${base} (Linux; Android 14; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Mobile Safari/537.36`;
+      return `${base} (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Safari/537.36`;
     }
 
     return `${base} (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Safari/537.36`;

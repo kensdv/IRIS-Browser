@@ -126,7 +126,7 @@ export class CookieParser {
         expires: toMillis(expiresValue),
         httpOnly: Boolean(cookie.httpOnly ?? cookie.is_httponly),
         secure,
-        sameSite: this.normalizeSameSite(cookie.sameSite, String(name))
+        sameSite: this.normalizeSameSite(cookie.sameSite ?? cookie.same_site, String(name))
       });
     }
 
@@ -161,7 +161,7 @@ export class CookieParser {
         expires: toMillis(expiresValue),
         httpOnly: Boolean(cookie.httpOnly ?? cookie.is_httponly),
         secure,
-        sameSite: this.normalizeSameSite(cookie.sameSite, String(name))
+        sameSite: this.normalizeSameSite(cookie.sameSite ?? cookie.same_site, String(name))
       });
     }
 
@@ -193,11 +193,13 @@ export class CookieParser {
 
   private normalizeSameSite(value: any, name?: string): "strict" | "lax" | "none" {
     let result: "strict" | "lax" | "none" = "lax";
-    if (value) {
-      const normalized = String(value).toLowerCase();
-      if (normalized === "strict") result = "strict";
-      // EditThisCookie exports SameSite=None as "no_restriction".
-      else if (normalized === "none" || normalized === "no_restriction") result = "none";
+    if (value !== undefined && value !== null && value !== "") {
+      const raw = String(value).trim().toLowerCase();
+      // Chrome's raw cookies table uses 0 = no restriction (None), 1 = Lax,
+      // 2 = Strict and -1 = unspecified.
+      if (raw === "0") result = "none";
+      else if (raw === "2" || raw === "strict") result = "strict";
+      else if (raw === "none" || raw === "no_restriction") result = "none";
     }
     // Google's cross-site auth cookies are always SameSite=None. Some old
     // harvests lost the samesite column and wrote every cookie as Lax; those
@@ -217,19 +219,24 @@ export class CookieParser {
     ];
 
     for (const cookie of cookies) {
-      const flag = cookie.http_only ? "TRUE" : "FALSE";
+      const domain = cookie.domain || "";
+      const includeSubdomains = domain.trim().startsWith(".") ? "TRUE" : "FALSE";
       const secure = cookie.secure ? "TRUE" : "FALSE";
       const expires = cookie.expires ? Math.floor(cookie.expires / 1000) : "0";
-      
-      lines.push([
-        cookie.domain,
-        flag,
-        cookie.path,
-        secure,
-        expires,
-        cookie.name,
-        cookie.value
-      ].join("\t"));
+      const prefix = cookie.http_only ? "#HttpOnly_" : "";
+      const value = String(cookie.value ?? "").replace(/\r?\n/g, " ");
+
+      lines.push(
+        [
+          `${prefix}${domain}`,
+          includeSubdomains,
+          cookie.path || "/",
+          secure,
+          expires,
+          cookie.name,
+          value
+        ].join("\t")
+      );
     }
 
     return lines.join("\n");

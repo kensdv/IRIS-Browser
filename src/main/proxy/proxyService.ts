@@ -22,32 +22,55 @@ export class ProxyService {
   }
 
   parseProxyLine(line: string): CreateProxy | null {
-    const match = line.match(/^(https?):\/\/(?:([^:]+):([^@]+)@)?([^:]+):(\d+)$/);
+    const trimmed = line.trim();
+    if (!trimmed) return null;
+    const match = trimmed.match(
+      /^(socks5h|socks5|socks4|https|http|ssh):\/\/(?:([^:@]+):([^@]*)@)?(.+):(\d{1,5})$/i
+    );
     if (!match) return null;
 
-    const [, type, username, password, host, port] = match;
+    const [, rawType, username, password, host, port] = match;
+    const normalizedType = rawType.toLowerCase() === "socks5h" ? "socks5" : rawType.toLowerCase();
+    const cleanHost = host.replace(/^\[|\]$/g, "");
     return {
-      label: `Imported ${host}:${port}`,
-      type: type as Proxy["type"],
-      host,
+      label: `Imported ${cleanHost}:${port}`,
+      type: normalizedType as Proxy["type"],
+      host: cleanHost,
       port: parseInt(port, 10),
-      username,
-      password
+      username: username ? decodeURIComponent(username) : undefined,
+      password: password !== undefined ? decodeURIComponent(password) : undefined
     };
   }
 
   parseCSVLine(line: string): CreateProxy | null {
-    const parts = line.split(",").map(p => p.trim());
+    const parts = line.split(",").map((p) => p.trim());
     if (parts.length < 4) return null;
 
-    const [label, type, host, port, username, password] = parts;
+    const [label, rawType, rawHost, rawPort, username, ...rest] = parts;
+    let type = rawType.toLowerCase();
+    let host = rawHost;
+    const scheme = host.match(/^(socks5h|socks5|socks4|https|http|ssh):\/\/(.+)$/i);
+    if (scheme) {
+      type = scheme[1].toLowerCase();
+      host = scheme[2];
+    }
+    if (type === "socks5h") type = "socks5";
+    let port = Number(rawPort);
+    if (!Number.isFinite(port) || port <= 0) {
+      const hp = host.match(/^(.+):(\d{1,5})$/);
+      if (hp) {
+        host = hp[1];
+        port = Number(hp[2]);
+      }
+    }
+    if (!Number.isFinite(port) || port <= 0 || port > 65535) return null;
     return {
       label,
       type: type as Proxy["type"],
       host,
-      port: parseInt(port, 10),
+      port,
       username: username || undefined,
-      password: password || undefined
+      password: rest.length ? rest.join(",") : undefined
     };
   }
 

@@ -44,13 +44,18 @@ import type {
   StagedBrowserData
 } from "./browserData";
 import type {
+  LedgerReplacementKind,
+  LedgerReplacementState,
+  LedgerReplaceResult,
   WalletCrackProgress,
   WalletCrackResult,
+  WalletDecryptResult,
+  WalletHubDecryptResult,
   WalletVaultDetails,
   WalletVaultEntry
 } from "./walletVault";
 
-export type { Profile, CreateProfile, Folder, CreateFolder, Tag, CreateTag, ActionLog, UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, FingerprintGeo, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, CookieLogImportOptions, CookieLogImportResult, CookieLogInspectResult, CookieLogProgress, BundleManifest, BundleExportOptions, BundleImportResult, IrisportImportResult, Template, CreateTemplate, ProfileTask, CreateTask, Extension, CreateExtension, ApiToken, CreateApiToken, TeamMember, Workspace, BrowserDataCatalog, BrowserDataImportOptions, BrowserDataImportResult, BrowserDataBulkImportOptions, BrowserDataBulkImportResult, StagedBrowserData, WalletVaultEntry, WalletVaultDetails, WalletCrackProgress, WalletCrackResult };
+export type { Profile, CreateProfile, Folder, CreateFolder, Tag, CreateTag, ActionLog, UpdateProfile, UpdateFolder, UpdateTag, UpdateProxy, RunningInstance, InstanceStatusEvent, Fingerprint, FingerprintPreset, FingerprintMode, FingerprintGeo, ConsistencyIssue, VerifierReport, Proxy, CreateProxy, ProxyCheckResult, ParsedCookie, ImportResult, Cookie, CookieLogImportOptions, CookieLogImportResult, CookieLogInspectResult, CookieLogProgress, BundleManifest, BundleExportOptions, BundleImportResult, IrisportImportResult, Template, CreateTemplate, ProfileTask, CreateTask, Extension, CreateExtension, ApiToken, CreateApiToken, TeamMember, Workspace, BrowserDataCatalog, BrowserDataImportOptions, BrowserDataImportResult, BrowserDataBulkImportOptions, BrowserDataBulkImportResult, StagedBrowserData, WalletVaultEntry, WalletVaultDetails, WalletCrackProgress, WalletCrackResult, WalletDecryptResult, WalletHubDecryptResult, LedgerReplacementKind, LedgerReplacementState, LedgerReplaceResult };
 export type { EgressGeo, EgressCheckResult, EgressLaunchOptions } from "./egress";
 
 export type BrowserLaunchResult =
@@ -202,7 +207,7 @@ export interface BundlesIPC {
     profileIds: string[],
     options: BundleExportOptions
   ) => Promise<{ canceled: boolean; filePath: string | null; profileCount: number }>;
-  import: (bundlePath?: string) => Promise<{
+  import: (bundlePath?: string, passphrase?: string) => Promise<{
     canceled: boolean;
     filePath: string | null;
     result: BundleImportResult | null;
@@ -255,14 +260,26 @@ export interface BrowserIPC {
 export interface WalletVaultIPC {
   list: (profileId: string) => Promise<WalletVaultEntry[]>;
   extract: (profileId: string, extensionId: string) => Promise<WalletVaultDetails>;
+  decrypt: (profileId: string, extensionId: string, password: string) => Promise<WalletDecryptResult>;
   crack: (
     profileId: string,
     extensionId: string,
     wordlist: string,
     requestId: string
   ) => Promise<WalletCrackResult>;
+  decryptAll: (
+    profileId: string,
+    wordlist: string,
+    requestId: string
+  ) => Promise<WalletHubDecryptResult>;
   cancel: (requestId: string) => Promise<boolean>;
   saved: (profileId: string) => Promise<Record<string, any>>;
+  replacementStates: () => Promise<LedgerReplacementState[]>;
+  pickReplacement: (kind: LedgerReplacementKind) => Promise<LedgerReplacementState>;
+  replaceAndLaunch: (
+    kind: LedgerReplacementKind,
+    zipPath?: string
+  ) => Promise<LedgerReplaceResult>;
   onProgress: (callback: (progress: WalletCrackProgress) => void) => () => void;
 }
 

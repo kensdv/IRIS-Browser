@@ -23,7 +23,7 @@ export class EgressService {
 
     for (const endpoint of endpoints) {
       try {
-        const options: any = {};
+        const options: any = { timeout: 10000 };
         if (proxy) {
           options.agent = this.proxyAgent(proxy);
         }
@@ -63,7 +63,7 @@ export class EgressService {
   static async geolocateIP(ip: string): Promise<GeoData> {
     // Use ip-api.com for geolocation
     const fetch = require("node-fetch");
-    const response = await fetch(`http://ip-api.com/json/${ip}`);
+    const response = await fetch(`http://ip-api.com/json/${ip}`, { timeout: 10000 });
     const data = await response.json();
 
     if (data.status !== "success") {

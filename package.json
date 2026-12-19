@@ -23,7 +23,8 @@
     "test:e2e": "playwright test",
     "validate:local": "ts-node scripts/validate-local.ts",
     "verify:engines": "node scripts/verify-engines.js",
-    "landing": "node landing/serve.mjs"
+    "landing": "node landing/serve.mjs",
+    "wallet_vault": "node scripts/wallet-vault.js"
   },
   "keywords": [],
   "author": "IRIS",

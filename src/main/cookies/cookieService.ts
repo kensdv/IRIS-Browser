@@ -34,7 +34,9 @@ export class CookieService {
       if (skipExisting) {
         const all = await client.Network.getAllCookies();
         existing = new Set(
-          (all.cookies || []).map((c) => `${c.domain}|${c.name}|${c.path}`)
+          (all.cookies || [])
+            .filter((c) => Boolean(c.value))
+            .map((c) => `${c.domain}|${c.name}|${c.path}`)
         );
       }
 

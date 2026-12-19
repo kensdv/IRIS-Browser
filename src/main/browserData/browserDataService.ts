@@ -133,6 +133,55 @@ async function readJsonEntry(zip: ZipArchive, entryName: string): Promise<any> {
   }
 }
 
+/** Mirror of ProcessManager.getUserDataDir used when no live instance exists. */
+export function resolveProfileChromeRoot(profileId: string, baseUserDataDir?: string): string {
+  const root = path.join(baseUserDataDir || app.getPath("userData"), "profiles", profileId);
+  const tag = profileId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "profile";
+  const canonical = path.join(root, `chrome-${tag}`);
+  const legacy = path.join(root, "chrome-data");
+  if (fs.existsSync(canonical)) return canonical;
+  if (fs.existsSync(legacy)) {
+    try {
+      fs.renameSync(legacy, canonical);
+      return canonical;
+    } catch {
+      return legacy;
+    }
+  }
+  return canonical;
+}
+
+/** Remove a profile's browser data directory after it has stopped. */
+export function removeProfileChromeData(profileId: string, baseUserDataDir?: string): void {
+  const root = path.join(baseUserDataDir || app.getPath("userData"), "profiles", profileId);
+  try {
+    fs.rmSync(root, { recursive: true, force: true });
+  } catch {
+    // Best effort; the database row is removed separately.
+  }
+}
+
+/** Remove the cached chrome-data folder for every browser profile. */
+export function clearAllChromeDataCaches(userDataPath: string): void {
+  const profilesRoot = path.join(userDataPath, "profiles");
+  try {
+    if (fs.existsSync(profilesRoot)) {
+      for (const entry of fs.readdirSync(profilesRoot, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        fs.rmSync(path.join(profilesRoot, entry.name), { recursive: true, force: true });
+      }
+    }
+  } catch {
+    // Best effort; individual locked directories are skipped below.
+  }
+  const legacy = path.join(userDataPath, "chrome-data");
+  try {
+    if (fs.existsSync(legacy)) fs.rmSync(legacy, { recursive: true, force: true });
+  } catch {
+    // Best effort.
+  }
+}
+
 function findManifestDir(root: string): string | undefined {
   if (fs.existsSync(path.join(root, "manifest.json"))) return root;
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
@@ -257,7 +306,12 @@ export class BrowserDataService {
           Number.isFinite(Number(row.utcOffsetMinutes))
             ? Number(row.utcOffsetMinutes)
             : undefined,
-        boundSession: Boolean(row.boundSession)
+        boundSession:
+          typeof row.boundSession === "boolean"
+            ? row.boundSession
+            : row.boundSession === 1 || row.boundSession === "true"
+              ? true
+              : undefined
       });
     }
 
@@ -596,13 +650,20 @@ export class BrowserDataService {
     const profile = profilesRepository.getById(options.profileId);
     if (!profile) throw new Error("Profile not found");
 
-    const targetDefault = path.join(
-      app.getPath("userData"),
-      "profiles",
-      options.profileId,
-      "chrome-data",
-      "Default"
-    );
+    const profileRootDir = path.join(app.getPath("userData"), "profiles", options.profileId);
+    const tag = options.profileId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "profile";
+    const canonicalDir = path.join(profileRootDir, `chrome-${tag}`);
+    const legacyDir = path.join(profileRootDir, "chrome-data");
+    let chromeRootDir = canonicalDir;
+    if (!fs.existsSync(canonicalDir) && fs.existsSync(legacyDir)) {
+      try {
+        fs.renameSync(legacyDir, canonicalDir);
+      } catch {
+        // Chrome may still hold the legacy folder open; import into it this time.
+        chromeRootDir = legacyDir;
+      }
+    }
+    const targetDefault = path.join(chromeRootDir, "Default");
     fs.mkdirSync(targetDefault, { recursive: true });
 
     const copyHistory = options.copyHistory !== false;
@@ -618,9 +679,10 @@ export class BrowserDataService {
       "chrome", "chrome beta", "chrome dev", "chrome canary", "chromium",
       "edge", "edge beta", "edge dev", "edge canary",
       "brave", "brave beta", "brave nightly", "avast", "avg",
-      "opera", "opera gx", "vivaldi", "yandex", "thorium",
-      "srware iron", "comodo dragon", "slimjet", "360 browser",
-      "arc", "whale"
+      "opera", "opera gx", "opera beta", "opera developer", "opera next",
+      "vivaldi", "yandex", "thorium", "srware iron", "comodo dragon",
+      "slimjet", "360 browser", "arc", "whale", "coccoc", "epic privacy",
+      "cent browser", "sputnik", "kometa", "torch"
     ].includes(browserName);
 
     for (const entry of zip.entries) {
@@ -991,9 +1053,11 @@ export class BrowserDataService {
 
     const cacheRoot = path.join(app.getPath("userData"), "extensions", "imported");
     const existing = extensionsRepository.list();
+    const existingIds = new Set(existing.map((entry) => entry.id));
     const assignments = new Set(
       extensionsRepository.assignmentsForProfile(profileId).map((row) => row.extension_id)
     );
+    const manifestDirs = new Map<string, string>();
     let imported = 0;
 
     for (const id of ids) {
@@ -1016,6 +1080,7 @@ export class BrowserDataService {
         result.warnings.push(`Extension ${id} has no manifest.json`);
         continue;
       }
+      manifestDirs.set(id, manifestDir);
 
       let record = existing.find((item) => item.path === manifestDir);
       if (!record) {
@@ -1048,7 +1113,22 @@ export class BrowserDataService {
     for (const item of walletEntries) {
       const id = String(item.id);
       result.wallets.push(String(item.name || id));
-      if (ids.has(id)) continue;
+      const manifestDir = manifestDirs.get(id);
+      const extracted =
+        (manifestDir ? existing.find((entry) => entry.path === manifestDir) : undefined) ||
+        existing.find(
+          (entry) =>
+            entry.source === "folder" &&
+            Boolean(entry.path) &&
+            (entry.path === manifestDir || entry.path?.includes(id))
+        );
+      if (extracted) {
+        if (!assignments.has(extracted.id)) {
+          assignments.add(extracted.id);
+          imported++;
+        }
+        continue;
+      }
       const url = `https://chromewebstore.google.com/detail/${id}`;
       let record = existing.find((entry) => entry.url === url);
       if (!record) {
@@ -1060,10 +1140,12 @@ export class BrowserDataService {
             url
           });
           existing.push(record);
+          existingIds.add(record.id);
         } catch {
           continue;
         }
       }
+      if (!existingIds.has(record.id)) existingIds.add(record.id);
       if (!assignments.has(record.id)) {
         assignments.add(record.id);
         imported++;

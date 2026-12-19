@@ -10,7 +10,18 @@ export function Titlebar() {
   });
 
   useEffect(() => {
-    window.iris.window.isMaximized().then(setIsMaximized).catch(() => undefined);
+    const sync = () => {
+      window.iris.window.isMaximized().then(setIsMaximized).catch(() => undefined);
+    };
+    sync();
+    // Keep the button in sync when the window is maximized/restored by the OS,
+    // double-click on the title bar, or a keyboard shortcut.
+    window.addEventListener("resize", sync);
+    window.addEventListener("focus", sync);
+    return () => {
+      window.removeEventListener("resize", sync);
+      window.removeEventListener("focus", sync);
+    };
   }, []);
 
   useEffect(() => {
@@ -37,7 +48,11 @@ export function Titlebar() {
   const handleMinimize = () => window.iris.window.minimize();
   const handleMaximize = () => {
     window.iris.window.maximize();
-    setIsMaximized((value) => !value);
+    // The main process toggles the state; query the real value instead of
+    // guessing, so the icon never drifts out of sync.
+    window.setTimeout(() => {
+      window.iris.window.isMaximized().then(setIsMaximized).catch(() => undefined);
+    }, 50);
   };
   const handleClose = () => window.iris.window.close();
 

@@ -26,6 +26,8 @@ export interface RunningInstance {
   /** Loopback relay that carries the proxy's credentials for Chromium. */
   relay?: ProxyRelay;
   proxyAuthClient?: any;
+  /** Per-launch token so stale async callbacks cannot affect a newer instance. */
+  generation?: number;
 }
 
 export interface InstanceStatusEvent {
@@ -269,7 +271,7 @@ export class ProcessManager extends EventEmitter {
         const script =
           `$dir = '${escaped}'; ` +
           `Get-CimInstance Win32_Process | ` +
-          `Where-Object { $_.Name -like 'iris-*.exe' -and $_.CommandLine -like ('*' + $dir + '*') } | ` +
+          `Where-Object { ($_.Name -like 'iris-*.exe' -or $_.Name -ieq 'chrome.exe' -or $_.Name -ieq 'msedge.exe' -or $_.Name -ieq 'brave.exe' -or $_.Name -ieq 'vivaldi.exe') -and $_.CommandLine -like ('*' + $dir + '*') } | ` +
           `ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
         execSync(
           `powershell -NoProfile -NonInteractive -Command "${script.replace(/"/g, '\\"')}"`,
@@ -446,7 +448,7 @@ export class ProcessManager extends EventEmitter {
 
     childProcess.unref();
 
-    const instance: RunningInstance = {
+    const runningInstance: RunningInstance = {
       profileId,
       pid: childProcess.pid || 0,
       port,
@@ -456,9 +458,9 @@ export class ProcessManager extends EventEmitter {
       proxy,
       relay: relayed.relay
     };
+    let exited = false;
 
-    this.instances.set(profileId, instance);
-
+    this.instances.set(profileId, runningInstance);
     if (iconPath) {
       setProfileWindowIcon(userDataDir, iconPath);
     }
@@ -470,6 +472,7 @@ export class ProcessManager extends EventEmitter {
       if (!cdpReady) {
         console.warn(`[IRIS] CDP endpoint for ${profileId} not ready after 10s; continuing`);
       }
+      if (exited) return;
 
       // Align the stored fingerprint with the actual engine version before
       // injecting. Profiles can be months old; a UA that claims Chrome 131
@@ -523,7 +526,7 @@ export class ProcessManager extends EventEmitter {
         // inside the relay, so this only covers direct (no-relay) proxies.
         if (chromeProxy && chromeProxy.username) {
           try {
-            instance.proxyAuthClient = await this.setupProxyAuth(port, chromeProxy);
+            runningInstance.proxyAuthClient = await this.setupProxyAuth(port, chromeProxy);
           } catch (error) {
             console.error(`[IRIS] Proxy auth setup failed for ${profileId}:`, error);
           }
@@ -635,37 +638,48 @@ export class ProcessManager extends EventEmitter {
       } catch (error) {
         console.error(`[IRIS] Error during launch setup for ${profileId}:`, error);
       }
-      
-      instance.status = "running";
+
+      if (exited || this.instances.get(profileId) !== runningInstance) return;
+      runningInstance.status = "running";
       this.emit("status", {
         profileId,
         status: "running",
         port,
-        pid: instance.pid
+        pid: runningInstance.pid
       } as InstanceStatusEvent);
     });
 
-    childProcess.on("exit", (code, signal) => {
-      instance.status = code === 0 ? "stopped" : "crashed";
-      this.closeProxyResources(instance);
-      void this.fingerprintInjector.release(port);
-      this.releasePort(port);
-      this.instances.delete(profileId);
-      this.emit("status", {
-        profileId,
-        status: instance.status
-      } as InstanceStatusEvent);
+
+    childProcess.on("exit", (code, _signal) => {
+      exited = true;
+      runningInstance.status = code === 0 ? "stopped" : "crashed";
+      this.closeProxyResources(runningInstance);
+      const wasCurrent = this.instances.get(profileId) === runningInstance;
+      if (wasCurrent) {
+        void this.fingerprintInjector.release(port);
+        this.releasePort(port);
+        this.instances.delete(profileId);
+      }
+      if (wasCurrent) {
+        this.emit("status", {
+          profileId,
+          status: runningInstance.status
+        } as InstanceStatusEvent);
+      }
     });
 
     childProcess.on("error", (error) => {
-      instance.status = "crashed";
-      this.closeProxyResources(instance);
-      this.releasePort(port);
-      this.instances.delete(profileId);
-      this.emit("status", {
-        profileId,
-        status: "crashed"
-      } as InstanceStatusEvent);
+      exited = true;
+      runningInstance.status = "crashed";
+      this.closeProxyResources(runningInstance);
+      if (this.instances.get(profileId) === runningInstance) {
+        this.releasePort(port);
+        this.instances.delete(profileId);
+        this.emit("status", {
+          profileId,
+          status: "crashed"
+        } as InstanceStatusEvent);
+      }
       console.error(`Profile ${profileId} process error:`, error);
     });
 
@@ -673,10 +687,10 @@ export class ProcessManager extends EventEmitter {
       profileId,
       status: "starting",
       port,
-      pid: instance.pid
+      pid: runningInstance.pid
     } as InstanceStatusEvent);
 
-    return instance;
+    return runningInstance;
   }
 
   private waitForCdp(port: number, timeoutMs: number = 10000): Promise<boolean> {
@@ -850,42 +864,69 @@ export class ProcessManager extends EventEmitter {
     try {
       const CDP = require("chrome-remote-interface");
       const client = await CDP({ port });
-      
+
       // Group by origin
       const byOrigin = new Map<string, Record<string, any>>();
       for (const item of localStorageData) {
+        if (!item || !item.origin) continue;
         if (!byOrigin.has(item.origin)) {
           byOrigin.set(item.origin, {});
         }
-        Object.assign(byOrigin.get(item.origin)!, item.data);
+        if (item.data && typeof item.data === "object") {
+          Object.assign(byOrigin.get(item.origin)!, item.data);
+        }
+      }
+      if (byOrigin.size === 0) {
+        await client.close().catch(() => {});
+        return;
       }
 
-      // Inject localStorage for each origin
-      for (const [origin, data] of byOrigin) {
-        const keys = Object.keys(data);
-        if (keys.length === 0) continue;
-
-        const scriptData = JSON.stringify(data);
-        const script = `
-          (function() {
-            try {
-              const data = ${scriptData};
-              Object.keys(data).forEach(key => {
+      // One script for every origin, guarded by location.origin and installed
+      // on every page target. Without the guard, each origin's keys were
+      // written into every other site's localStorage.
+      const serialized = JSON.stringify(Object.fromEntries(byOrigin.entries()));
+      const script = `
+        (function() {
+          try {
+            var all = ${serialized};
+            var data = all[location.origin];
+            if (!data) return;
+            Object.keys(data).forEach(function(key) {
+              if (localStorage.getItem(key) === null) {
                 localStorage.setItem(key, data[key]);
-              });
-            } catch (e) {
-              console.error('Failed to set localStorage:', e);
-            }
-          })();
-        `;
+              }
+            });
+          } catch (e) {}
+        })();
+      `;
 
-        await client.Page.addScriptToEvaluateOnNewDocument({
-          source: script,
-          worldName: "iris-localstorage"
-        });
+      try {
+        await client.Page.enable();
+        await client.Page.addScriptToEvaluateOnNewDocument({ source: script });
+      } catch {
+        // The default target may not support page scripts; per-target below still runs.
       }
+      await client.close().catch(() => {});
 
-      await client.close();
+      const targets = await this.getJson(port, "/json/list").catch(() => []);
+      for (const target of targets || []) {
+        if (target?.type !== "page" || !target.webSocketDebuggerUrl) continue;
+        let targetClient: any;
+        try {
+          targetClient = await CDP({ target: target.webSocketDebuggerUrl });
+          await targetClient.Page.enable();
+          await targetClient.Page.addScriptToEvaluateOnNewDocument({ source: script });
+          try {
+            await targetClient.Runtime.evaluate({ expression: script, awaitPromise: false });
+          } catch {
+            // Different origin or the document is not ready yet.
+          }
+        } catch {
+          // Some internal pages reject injection; continue with the rest.
+        } finally {
+          if (targetClient) await targetClient.close().catch(() => {});
+        }
+      }
     } catch (error) {
       console.error(`[IRIS] Failed to apply localStorage:`, error);
     }
@@ -1003,14 +1044,15 @@ export class ProcessManager extends EventEmitter {
         // Persist rotated session tokens before Chrome shuts down.
         await this.syncCookies(profileId, instance.port);
         const closed = await this.closeViaCdp(instance.port);
-        if (!closed && this.instances.has(profileId)) {
+        if (!closed && this.instances.get(profileId) === instance) {
           this.forceKill(instance);
         }
       })();
 
-      // Hard fallback if Chrome ignores the close request.
+      // Hard fallback if Chrome ignores the close request. Only kill this
+      // exact instance: a quick relaunch replaces the map entry.
       setTimeout(() => {
-        if (this.instances.has(profileId)) {
+        if (this.instances.get(profileId) === instance) {
           this.forceKill(instance);
         }
       }, 6000);

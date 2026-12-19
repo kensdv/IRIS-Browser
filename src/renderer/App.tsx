@@ -8,6 +8,7 @@ import { Profiles } from "./pages/Profiles";
 import { Proxies } from "./pages/Proxies";
 import { Templates } from "./pages/Templates";
 import { Extensions } from "./pages/Extensions";
+import { WalletHub } from "./pages/WalletHub";
 import { Trash } from "./pages/Trash";
 import { Tasks } from "./pages/Tasks";
 import { Team } from "./pages/Team";
@@ -206,6 +207,7 @@ function AppContent() {
           <Route path="/proxies" element={<Proxies />} />
           <Route path="/templates" element={<Templates />} />
           <Route path="/extensions" element={<Extensions />} />
+          <Route path="/wallet-hub" element={<WalletHub />} />
           <Route path="/trash" element={<Trash />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/team" element={<Team />} />

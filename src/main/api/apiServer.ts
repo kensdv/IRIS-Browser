@@ -2,6 +2,7 @@ import http from "http";
 import { BrowserService, RunningInstance } from "../browser";
 import { CookieParser } from "../cookies";
 import { ProxyService } from "../proxy";
+import { WalletVaultService } from "../wallets";
 import {
   profilesRepository,
   foldersRepository,
@@ -169,6 +170,7 @@ export class ApiServer {
   private rateLimits = new Map<string, { count: number; resetAt: number }>();
   private readonly cookieParser = new CookieParser();
   private readonly proxyService = new ProxyService();
+  private readonly walletVaultService = new WalletVaultService(() => undefined);
 
   constructor(port: number, token: string, browserService?: BrowserService) {
     this.port = port;
@@ -345,9 +347,76 @@ export class ApiServer {
       case "extensions":
         await this.handleExtensionsRoute(req, res, id);
         return;
+      case "wallet_vault":
+        await this.handleWalletVaultRoute(req, res, url);
+        return;
       default:
         throw new HttpError(404, "Not found");
     }
+  }
+
+  private async handleWalletVaultRoute(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    url: URL
+  ): Promise<void> {
+    const method = req.method || "GET";
+    if (method === "GET") {
+      const profileId = String(url.searchParams.get("profileId") || "").trim();
+      if (!profileId) throw new HttpError(400, "profileId is required");
+      this.sendJson(res, 200, { wallets: this.walletVaultService.list(profileId) });
+      return;
+    }
+    this.assertMethod(method, "POST");
+    const body = this.asObject(await this.readJsonBody(req));
+    const profileId = String(body.profileId || "").trim();
+    if (!profileId) throw new HttpError(400, "profileId is required");
+    const extensionId = body.extensionId ? String(body.extensionId).trim() : "";
+    const password = body.password !== undefined ? String(body.password) : undefined;
+    const wordlist = body.wordlist !== undefined ? String(body.wordlist) : "";
+    try {
+      if (extensionId && password !== undefined) {
+        const result = await this.walletVaultService.decrypt(profileId, extensionId, password);
+        this.sendJson(res, 200, { result });
+        return;
+      }
+      if (extensionId) {
+        const result = await this.walletVaultService.extract(profileId, extensionId);
+        this.sendJson(res, 200, { result });
+        return;
+      }
+      if (body.decrypt === true || wordlist) {
+        const requestId = String(body.requestId || `api-wallet-${Date.now()}`);
+        const result = await this.walletVaultService.decryptAll(profileId, wordlist, requestId, () => {});
+        this.sendJson(res, 200, { result });
+        return;
+      }
+      this.sendJson(res, 200, { wallets: this.walletVaultService.list(profileId) });
+    } catch (error) {
+      throw new HttpError(400, (error as Error).message || "Wallet vault request failed");
+    }
+  }
+
+  /** Accept proxy payloads that put scheme/host:port in the host field. */
+  private normalizeProxyPayload<T extends { type?: string; host?: string; port?: number }>(data: T): T {
+    if (!data || typeof data !== "object") return data;
+    const host = String(data.host || "").trim();
+    const schemeMatch = host.match(/^(socks5|socks4|socks|http|https|ssh):\/\/(.+)$/i);
+    if (schemeMatch) {
+      data.host = schemeMatch[2];
+      if (!data.type) (data as any).type = schemeMatch[1].toLowerCase() === "socks" ? "socks5" : schemeMatch[1].toLowerCase();
+    }
+    const portText = String(data.port ?? "");
+    if (!/^\d{1,5}$/.test(portText)) {
+      const match = String(data.host || "").match(/^(.+?):(\d{1,5})$/);
+      if (match) {
+        data.host = match[1];
+        (data as any).port = Number(match[2]);
+      }
+    } else {
+      (data as any).port = Number(data.port);
+    }
+    return data;
   }
 
   private async handleProfilesRoute(
@@ -559,7 +628,9 @@ export class ApiServer {
       }
       if (method === "POST") {
         const body = this.asObject(await this.readJsonBody(req));
-        const data = this.pickFields(body, PROXY_FIELDS) as unknown as CreateProxy;
+        const data = this.normalizeProxyPayload(
+          this.pickFields(body, PROXY_FIELDS) as unknown as CreateProxy
+        );
         this.validateProxy(data, true);
         const proxy = proxiesRepository.create(data);
         logRepository.add(null, "proxy_added", `Added proxy: ${proxy.label}`);
@@ -588,7 +659,9 @@ export class ApiServer {
 
     if (method === "PATCH") {
       const body = this.asObject(await this.readJsonBody(req));
-      const data = this.pickFields(body, PROXY_FIELDS) as unknown as UpdateProxy;
+      const data = this.normalizeProxyPayload(
+        this.pickFields(body, PROXY_FIELDS) as unknown as UpdateProxy
+      );
       this.validateProxy(data, false);
       this.sendJson(res, 200, { proxy: proxiesRepository.update(id, data) });
       return;
@@ -996,13 +1069,30 @@ export class ApiServer {
     if (permanent) {
       if (this.browserService.getInstance(profileId)) {
         this.browserService.stop(profileId);
+        // Wait for the browser process to release its data directory before
+        // removing it; cleanupProfileData refuses while the instance is alive.
+        for (let attempt = 0; attempt < 20; attempt++) {
+          if (!this.browserService.getInstance(profileId)) break;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
       }
       profilesRepository.purge(profileId);
       oneTimeProfileIds.delete(profileId);
       try {
         this.browserService.cleanupProfileData(profileId);
       } catch {
-        // The process may still be shutting down.
+        try {
+          await require("fs/promises").rm(
+            require("path").join(
+              require("electron").app.getPath("userData"),
+              "profiles",
+              profileId
+            ),
+            { recursive: true, force: true }
+          );
+        } catch {
+          // The process may still be shutting down.
+        }
       }
       logRepository.add(profileId, "profile_purged", "Profile permanently deleted via API");
       this.sendJson(res, 200, { success: true, permanent: true });

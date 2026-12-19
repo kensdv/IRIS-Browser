@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { Titlebar } from "./Titlebar";
 import { Sidebar } from "./Sidebar";
 import { cn } from "../../lib/utils";
+import { checkDueTasks } from "../../lib/taskReminders";
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -9,6 +10,24 @@ interface LayoutProps {
 }
 
 export function Layout({ children, className }: LayoutProps) {
+  // Task reminders must fire wherever the user is, not only while the Tasks
+  // page is mounted. This watcher runs for the lifetime of the app.
+  useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      const triggered = await checkDueTasks();
+      if (!cancelled && triggered.length > 0) {
+        window.dispatchEvent(new CustomEvent("iris:data-changed"));
+      }
+    };
+    void poll();
+    const interval = window.setInterval(poll, 30 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, []);
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden text-iris-text">
       <Titlebar />

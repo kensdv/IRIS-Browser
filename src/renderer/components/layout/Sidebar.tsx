@@ -18,6 +18,7 @@ const navItems: NavItem[] = [
   { id: "proxies", label: "Proxies & VPN", path: "/proxies", countKey: "proxies" },
   { id: "templates", label: "Templates", path: "/templates", countKey: "templates" },
   { id: "extensions", label: "Extensions", path: "/extensions" },
+  { id: "wallet-hub", label: "Wallet Hub", path: "/wallet-hub" },
   { id: "trash", label: "Trash bin", path: "/trash", countKey: "trash" },
   { id: "team", label: "Team", path: "/team" },
   { id: "log", label: "Action Log", path: "/log" },
@@ -134,6 +135,7 @@ export function Sidebar() {
         </div>
         <button
           type="button"
+          onClick={() => window.open("https://irisbrowser.vip", "_blank", "noopener,noreferrer")}
           className="iris-tactile grid h-8 w-8 place-items-center rounded-[var(--iris-radius-md)] text-iris-text-dim hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent"
           aria-label="Help"
           title="Help & documentation"

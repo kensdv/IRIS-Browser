@@ -25,6 +25,7 @@ import { useToast } from "../components/ToastHost";
 import { TaskDialog } from "../components/tasks/TaskDialog";
 import { TaskList } from "../components/tasks/TaskList";
 import { cn } from "../lib/utils";
+import { checkDueTasks } from "../lib/taskReminders";
 import type { Profile, ProfileTask } from "../../shared/ipc";
 
 type TaskFilter = "all" | ProfileTask["status"];
@@ -240,53 +241,18 @@ export function Tasks() {
   /* Reminder engine: poll every 30s and trigger due tasks              */
   /* ------------------------------------------------------------------ */
 
-  const processingRef = useRef<Set<string>>(new Set());
-
   const checkDue = useCallback(async () => {
-    let all: ProfileTask[];
-    try {
-      all = await window.iris.tasks.list();
-    } catch {
-      return;
+    const triggered = await checkDueTasks();
+    if (triggered.length === 0) return;
+    for (const { task, profileName } of triggered) {
+      showToast("warning", `Task: ${task.name}`);
+      setReminders((prev) =>
+        prev.some((reminder) => reminder.task.id === task.id)
+          ? prev
+          : [...prev, { task, profileName }]
+      );
     }
-    const now = Date.now();
-    const due = all.filter(
-      (task) =>
-        task.status === "upcoming" && task.due_at <= now && !processingRef.current.has(task.id)
-    );
-    if (due.length === 0) return;
-
-    let triggered = false;
-    for (const task of due) {
-      processingRef.current.add(task.id);
-      try {
-        const updated = await window.iris.tasks.update(task.id, { status: "triggered" });
-        const profileName = profilesRef.current[task.profile_id] || "Profile";
-        const body = `${profileName}${task.description ? ` — ${task.description}` : ""}`;
-        showToast("warning", `Task: ${task.name}`);
-        window.dispatchEvent(
-          new CustomEvent("iris:notify", {
-            detail: {
-              title: `Task: ${task.name}`,
-              body,
-              taskId: task.id,
-              profileId: task.profile_id
-            }
-          })
-        );
-        setReminders((prev) =>
-          prev.some((reminder) => reminder.task.id === task.id)
-            ? prev
-            : [...prev, { task: updated ?? { ...task, status: "triggered" }, profileName }]
-        );
-        triggered = true;
-      } catch (error) {
-        console.error("Failed to trigger task", error);
-      } finally {
-        processingRef.current.delete(task.id);
-      }
-    }
-    if (triggered) await load();
+    await load();
   }, [load, showToast]);
 
   useEffect(() => {

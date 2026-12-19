@@ -323,17 +323,19 @@ export class BundleService {
     }
 
     if (manifest.proxy?.passwordEncrypted) {
-      if (!passphrase) {
-        result.errors.push("Bundle contains encrypted proxy credentials but no passphrase provided");
+      try {
+        (manifest.proxy as any).password = this.decryptPassword(
+          manifest.proxy.passwordEncrypted,
+          passphrase || ""
+        );
+        delete manifest.proxy.passwordEncrypted;
+      } catch {
+        result.errors.push(
+          passphrase
+            ? "Failed to decrypt proxy credentials - wrong passphrase"
+            : "Bundle contains encrypted proxy credentials but no passphrase provided"
+        );
         result.valid = false;
-      } else {
-        try {
-          (manifest.proxy as any).password = this.decryptPassword(manifest.proxy.passwordEncrypted, passphrase);
-          delete manifest.proxy.passwordEncrypted;
-        } catch {
-          result.errors.push("Failed to decrypt proxy credentials - wrong passphrase");
-          result.valid = false;
-        }
       }
     }
 

@@ -110,6 +110,7 @@ export const proxiesRepository = {
 
   delete: (id: string): void => {
     const db = getDatabase();
+    db.prepare("UPDATE profiles SET proxy_id = NULL WHERE proxy_id = ?").run(id);
     db.prepare("DELETE FROM proxies WHERE id = ?").run(id);
   },
 
