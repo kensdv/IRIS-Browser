@@ -11,6 +11,7 @@ import {
   LogOut,
   Puzzle,
   Settings,
+  ShieldCheck,
   Trash2,
   Users,
   Wallet,
@@ -41,6 +42,7 @@ const navItems: NavItem[] = [
   { id: "tasks", label: "Tasks", path: "/tasks", icon: <Clock3 className="h-3.5 w-3.5" /> },
   { id: "automation", label: "Automation", path: "/automation", icon: <Zap className="h-3.5 w-3.5" /> },
   { id: "trash", label: "Trash", path: "/trash", icon: <Trash2 className="h-3.5 w-3.5" />, countKey: "trash" },
+  { id: "security", label: "Security", path: "/security", icon: <ShieldCheck className="h-3.5 w-3.5" /> },
   { id: "log", label: "Activity", path: "/log", icon: <Activity className="h-3.5 w-3.5" /> },
   { id: "settings", label: "Settings", path: "/settings", icon: <Settings className="h-3.5 w-3.5" /> }
 ];

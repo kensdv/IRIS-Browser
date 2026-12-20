@@ -1,4 +1,4 @@
-import type { AuthResult, AuthSession, AuthStatus, SignInPayload, SignUpPayload } from "./auth";
+import type { AuthResult, AuthSession, AuthStatus, DeviceSession, HeartbeatResult, LicenseSignInPayload, SignInPayload, SignUpPayload, TotpSetup } from "./auth";
 import type {
   Profile,
   CreateProfile,
@@ -260,8 +260,15 @@ export interface AuthIPC {
   status: () => Promise<AuthStatus>;
   signUp: (payload: SignUpPayload) => Promise<AuthResult>;
   signIn: (payload: SignInPayload) => Promise<AuthResult>;
+  signInLicense: (payload: LicenseSignInPayload) => Promise<AuthResult>;
   getSession: () => Promise<AuthSession | null>;
   signOut: () => Promise<void>;
+  heartbeat: () => Promise<HeartbeatResult>;
+  listDevices: () => Promise<DeviceSession[]>;
+  revokeDevice: (id: string) => Promise<{ revokedCurrent: boolean }>;
+  totpSetup: () => Promise<TotpSetup>;
+  totpEnable: (code: string) => Promise<{ ok: boolean; error?: string }>;
+  totpDisable: (code: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export interface BrowserIPC {

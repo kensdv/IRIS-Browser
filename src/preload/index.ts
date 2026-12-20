@@ -148,8 +148,15 @@ const api: IpcApi = {
     status: () => ipcRenderer.invoke("auth:status"),
     signUp: (payload) => ipcRenderer.invoke("auth:signUp", payload),
     signIn: (payload) => ipcRenderer.invoke("auth:signIn", payload),
+    signInLicense: (payload) => ipcRenderer.invoke("auth:signInLicense", payload),
     getSession: () => ipcRenderer.invoke("auth:getSession"),
-    signOut: () => ipcRenderer.invoke("auth:signOut")
+    signOut: () => ipcRenderer.invoke("auth:signOut"),
+    heartbeat: () => ipcRenderer.invoke("auth:heartbeat"),
+    listDevices: () => ipcRenderer.invoke("auth:listDevices"),
+    revokeDevice: (id: string) => ipcRenderer.invoke("auth:revokeDevice", id),
+    totpSetup: () => ipcRenderer.invoke("auth:totpSetup"),
+    totpEnable: (code: string) => ipcRenderer.invoke("auth:totpEnable", code),
+    totpDisable: (code: string) => ipcRenderer.invoke("auth:totpDisable", code)
   },
   browser: {
     syncAction: (profileIds, action) => ipcRenderer.invoke("browser:syncAction", profileIds, action),

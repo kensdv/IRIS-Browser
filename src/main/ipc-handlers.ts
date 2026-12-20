@@ -254,8 +254,15 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("auth:status", async () => getAuthService().status());
   ipcMain.handle("auth:signUp", async (_, payload) => getAuthService().signUp(payload));
   ipcMain.handle("auth:signIn", async (_, payload) => getAuthService().signIn(payload));
+  ipcMain.handle("auth:signInLicense", async (_, payload) => getAuthService().signInLicense(payload));
   ipcMain.handle("auth:getSession", async () => getAuthService().getSession());
   ipcMain.handle("auth:signOut", async () => getAuthService().signOut());
+  ipcMain.handle("auth:heartbeat", async () => getAuthService().heartbeat());
+  ipcMain.handle("auth:listDevices", async () => getAuthService().listDevices());
+  ipcMain.handle("auth:revokeDevice", async (_, id: string) => getAuthService().revokeDevice(id));
+  ipcMain.handle("auth:totpSetup", async () => getAuthService().totpSetup());
+  ipcMain.handle("auth:totpEnable", async (_, code: string) => getAuthService().totpEnable(code));
+  ipcMain.handle("auth:totpDisable", async (_, code: string) => getAuthService().totpDisable(code));
 
   ipcMain.handle("browser:syncAction", async (_, profileIds: string[], action: any) => {
     const ids = Array.isArray(profileIds) ? profileIds : [];

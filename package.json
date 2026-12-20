@@ -1,6 +1,6 @@
 {
   "name": "iris-browser",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "description": "Anti-detect browser",
   "main": "dist/main/index.js",
   "scripts": {

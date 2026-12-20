@@ -8,6 +8,9 @@ export interface AuthUser {
   createdAt: number;
   lastLoginAt?: number;
   backend?: "mongodb" | "local";
+  licenseKey?: string;
+  licenseExpiresAt?: number;
+  totpEnabled?: boolean;
 }
 
 export interface AuthSession {
@@ -15,6 +18,8 @@ export interface AuthSession {
   user: AuthUser;
   expiresAt: number;
   backend: "mongodb" | "local";
+  licenseKey?: string;
+  deviceId?: string;
 }
 
 export interface AuthStatus {
@@ -34,8 +39,37 @@ export interface SignUpPayload {
 export interface SignInPayload {
   email: string;
   password: string;
+  totpCode?: string;
+}
+
+export interface LicenseSignInPayload {
+  licenseKey: string;
+  totpCode?: string;
+}
+
+export interface DeviceSession {
+  id: string;
+  deviceId: string;
+  hostname: string;
+  platform: string;
+  appVersion?: string;
+  createdAt: number;
+  lastSeenAt: number;
+  current: boolean;
+  location?: string;
+}
+
+export interface TotpSetup {
+  secret: string;
+  otpauth: string;
+  enabled: boolean;
 }
 
 export type AuthResult =
   | { ok: true; session: AuthSession }
-  | { ok: false; error: string };
+  | { ok: false; error: string; requires2fa?: boolean };
+
+export interface HeartbeatResult {
+  valid: boolean;
+  reason?: string;
+}

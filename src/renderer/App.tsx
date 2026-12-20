@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from "./components/AuthProvider";
 import { SignIn } from "./pages/SignIn";
 import { Dashboard } from "./pages/Dashboard";
 import { Automation } from "./pages/Automation";
+import { Security } from "./pages/Security";
 import { ToastProvider } from "./components/ToastHost";
 import { ModalProvider } from "./components/ModalHost";
 import { Layout } from "./components/layout/Layout";
@@ -215,6 +216,7 @@ function AppContent() {
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/profiles" element={<Profiles />} />
           <Route path="/automation" element={<Automation />} />
+          <Route path="/security" element={<Security />} />
           <Route path="/proxies" element={<Proxies />} />
           <Route path="/templates" element={<Templates />} />
           <Route path="/extensions" element={<Extensions />} />
