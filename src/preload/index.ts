@@ -144,7 +144,15 @@ const api: IpcApi = {
     clearBefore: (before: number) => ipcRenderer.invoke("log:clearBefore", before),
     exportCSV: () => ipcRenderer.invoke("log:exportCSV")
   },
+  auth: {
+    status: () => ipcRenderer.invoke("auth:status"),
+    signUp: (payload) => ipcRenderer.invoke("auth:signUp", payload),
+    signIn: (payload) => ipcRenderer.invoke("auth:signIn", payload),
+    getSession: () => ipcRenderer.invoke("auth:getSession"),
+    signOut: () => ipcRenderer.invoke("auth:signOut")
+  },
   browser: {
+    syncAction: (profileIds, action) => ipcRenderer.invoke("browser:syncAction", profileIds, action),
     launch: (profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId, options) => ipcRenderer.invoke("browser:launch", profileId, fingerprintMode, fingerprintPresetId, manualFingerprint, startUrl, overrideValidation, proxyId, options),
     stop: (profileId: string) => ipcRenderer.invoke("browser:stop", profileId),
     getInstance: (profileId: string) => ipcRenderer.invoke("browser:getInstance", profileId),

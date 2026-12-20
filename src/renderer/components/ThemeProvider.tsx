@@ -15,7 +15,7 @@ export const ACCENT_PRESETS: { value: Accent; label: string; color: string }[] =
   { value: "violet", label: "Violet", color: "#A78BFA" },
   { value: "amber", label: "Amber", color: "#FBBF24" },
   { value: "rose", label: "Rose", color: "#FB7185" },
-  { value: "emerald", label: "Emerald", color: "#34D399" },
+  { value: "emerald", label: "Emerald", color: "#00A67E" },
   { value: "blue", label: "Blue", color: "#60A5FA" }
 ];
 
@@ -57,7 +57,7 @@ function writeLocal(key: string, value: unknown): void {
 function readStoredTheme(): Theme {
   const value = readLocal(THEME_KEY);
   if (value === "light" || value === "dark" || value === "system") return value;
-  return "dark";
+  return "light";
 }
 
 function readStoredDensity(): Density {
@@ -66,7 +66,7 @@ function readStoredDensity(): Density {
 
 function readStoredAccent(): Accent {
   const value = readLocal(ACCENT_KEY);
-  return typeof value === "string" && ACCENTS.has(value) ? (value as Accent) : "aura";
+  return typeof value === "string" && ACCENTS.has(value) ? (value as Accent) : "emerald";
 }
 
 export function resolveTheme(theme: Theme): ResolvedTheme {

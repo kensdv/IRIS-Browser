@@ -411,3 +411,89 @@ body::before {
     transform: none;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Studio / GoLogin-inspired polish
+   -------------------------------------------------------------------------- */
+
+.iris-studio-bg {
+  background:
+    radial-gradient(1200px 420px at 85% -120px, color-mix(in srgb, var(--iris-accent) 10%, transparent), transparent 70%),
+    radial-gradient(900px 360px at 10% -160px, color-mix(in srgb, var(--iris-accent-2) 8%, transparent), transparent 70%),
+    var(--iris-bg-base);
+}
+
+.iris-glass {
+  background: color-mix(in srgb, var(--iris-bg-base) 86%, transparent);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+
+.iris-pill {
+  border-radius: 999px;
+}
+
+.iris-checker {
+  background-image:
+    linear-gradient(45deg, color-mix(in srgb, var(--iris-border) 45%, transparent) 25%, transparent 25%),
+    linear-gradient(-45deg, color-mix(in srgb, var(--iris-border) 45%, transparent) 25%, transparent 25%);
+  background-size: 8px 8px;
+}
+
+@keyframes iris-browser-pop {
+  0% { transform: translateY(18px) scale(0.94); opacity: 0; }
+  60% { transform: translateY(-2px) scale(1.01); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes iris-bar-fill {
+  0% { width: 8%; }
+  55% { width: 72%; }
+  100% { width: 100%; }
+}
+
+@keyframes iris-float-soft {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes iris-orbit {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes iris-check-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  70% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes iris-row-in {
+  0% { transform: translateY(6px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+
+.iris-browser-pop { animation: iris-browser-pop 620ms var(--iris-ease-spring) both; }
+.iris-bar-fill { animation: iris-bar-fill 1.6s var(--iris-ease-soft) infinite alternate; }
+.iris-float-soft { animation: iris-float-soft 3.2s ease-in-out infinite; }
+.iris-orbit { animation: iris-orbit 1.1s linear infinite; }
+.iris-check-pop { animation: iris-check-pop 380ms var(--iris-ease-spring) both; }
+.iris-row-in { animation: iris-row-in 360ms var(--iris-ease-out) both; }
+
+.iris-hero-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--iris-border) 55%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--iris-border) 55%, transparent) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(180deg, rgba(0,0,0,0.65), transparent 85%);
+}
+
+.iris-run-btn {
+  transition: all var(--iris-dur) var(--iris-ease-out);
+}
+.iris-run-btn:hover {
+  box-shadow: 0 6px 16px -8px var(--iris-accent-glow);
+  transform: translateY(-1px);
+}
+
+.iris-nav-scroll { scrollbar-width: none; -ms-overflow-style: none; }
+.iris-nav-scroll::-webkit-scrollbar { display: none; }

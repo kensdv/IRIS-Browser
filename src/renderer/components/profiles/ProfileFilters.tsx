@@ -92,9 +92,9 @@ export function FolderTabs({
         }}
         title={`${label} (${count})`}
         className={cn(
-          "inline-flex h-7 w-[136px] shrink-0 items-center gap-1.5 overflow-hidden rounded-md border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent",
+          "inline-flex h-7 max-w-[180px] shrink-0 items-center gap-1.5 overflow-hidden rounded-lg border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-accent",
           active
-            ? "border-iris-accent-hi/50 bg-iris-accent-soft text-iris-text"
+            ? "border-iris-accent/35 bg-iris-accent-soft text-iris-accent shadow-sm"
             : "border-transparent text-iris-text-dim hover:bg-iris-bg-hover hover:text-iris-text"
         )}
       >

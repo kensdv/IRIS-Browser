@@ -35,6 +35,8 @@ import { ProfilePanel } from "../components/profiles/ProfilePanel";
 import { hashPassword } from "../components/templates/TemplateEditor";
 import { CookieRobotDialog } from "../components/cookies/CookieRobotDialog";
 import { EgressMismatchDialog } from "../components/profiles/EgressMismatchDialog";
+import { ShareProfileDialog } from "../components/profiles/ShareProfileDialog";
+import { ProfileLaunchOverlay, type LaunchFlowState } from "../components/profiles/ProfileLaunchOverlay";
 import {
   DEFAULT_COLUMNS,
   OPTIONAL_COLUMNS,
@@ -236,6 +238,8 @@ export function Profiles() {
   const [quickEditProfile, setQuickEditProfile] = useState<ProfileWithTags | null>(null);
   const [quickEditName, setQuickEditName] = useState("");
   const [quickEditNote, setQuickEditNote] = useState("");
+  const [launchFlow, setLaunchFlow] = useState<LaunchFlowState | null>(null);
+  const [shareProfile, setShareProfile] = useState<ProfileWithTags | null>(null);
 
   const timezoneOptions = useMemo(() => {
     try {
@@ -660,6 +664,14 @@ export function Profiles() {
       setConsistencyIssues(issues);
       return;
     }
+    const proxy = profile.proxy_id ? proxies.find((item) => item.id === profile.proxy_id) : undefined;
+    setLaunchFlow({ profile: profile as ProfileWithTags, proxy, stage: 0, status: "launching" });
+    const timers = [
+      window.setTimeout(() => setLaunchFlow((prev) => (prev && prev.status === "launching" ? { ...prev, stage: 1 } : prev)), 420),
+      window.setTimeout(() => setLaunchFlow((prev) => (prev && prev.status === "launching" ? { ...prev, stage: 2 } : prev)), 900),
+      window.setTimeout(() => setLaunchFlow((prev) => (prev && prev.status === "launching" ? { ...prev, stage: 3 } : prev)), 1400)
+    ];
+    const clearTimers = () => timers.forEach((timer) => window.clearTimeout(timer));
     try {
       const result = await window.iris.browser.launch(
         profileId,
@@ -672,16 +684,40 @@ export function Profiles() {
         options
       );
       if (result && result.ok === false) {
+        clearTimers();
         if (result.code === "EGRESS_MISMATCH") {
+          setLaunchFlow(null);
           setEgressPrompt({ profile: profile as ProfileWithTags, egress: result.egress });
+        } else {
+          setLaunchFlow((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: "error",
+                  message: result.code === "FINGERPRINT_INVALID" ? "Fingerprint validation failed." : "The browser could not be launched."
+                }
+              : prev
+          );
         }
         return;
       }
+      clearTimers();
+      setLaunchFlow((prev) =>
+        prev ? { ...prev, stage: 3, status: "running", port: result?.instance?.port } : prev
+      );
       await window.iris.profiles.updateLastLaunched(profileId);
       await window.iris.log.add(profileId, "profile_launched", `Profile launched: ${profile.name}`);
       await reload();
+      window.setTimeout(() => {
+        setLaunchFlow((prev) =>
+          prev && prev.profile.id === profileId && prev.status === "running" ? null : prev
+        );
+      }, 2400);
     } catch (error) {
-      alert(`Launch failed: ${(error as Error).message}`);
+      clearTimers();
+      setLaunchFlow((prev) =>
+        prev ? { ...prev, status: "error", message: (error as Error).message } : prev
+      );
     }
   };
 
@@ -1355,16 +1391,16 @@ export function Profiles() {
 
   return (
     <>
-      <div className="flex h-full min-h-0 flex-col bg-iris-bg-base">
+      <div className="iris-studio-bg flex h-full min-h-0 flex-col">
         {/* Header */}
-        <div className="flex flex-wrap items-center gap-3 border-b border-iris-border px-4 py-2.5">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="text-[18px] font-semibold tracking-[-0.01em] text-iris-text">Profiles</h1>
-            <span className="text-[12px] text-iris-text-dim">
-              <span className="font-semibold text-iris-text">{profiles.length}</span>/{PROFILE_LIMIT} profiles
+        <div className="flex flex-wrap items-center gap-3 px-4 pb-2 pt-3.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-iris-text">Profiles</h1>
+            <span className="rounded-full border border-iris-border bg-iris-bg-raised px-2.5 py-0.5 text-[11px] font-medium text-iris-text-dim shadow-sm">
+              <span className="font-semibold text-iris-text">{profiles.length}</span> / {PROFILE_LIMIT}
             </span>
-            <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-iris-success">
-              <span className="h-1.5 w-1.5 rounded-full bg-iris-success shadow-[0_0_6px_rgba(18,183,106,0.7)]" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-iris-success-soft px-2.5 py-0.5 text-[11px] font-semibold text-iris-success">
+              <span className="h-1.5 w-1.5 rounded-full bg-iris-success" />
               {runningCount} online
             </span>
             {verifyingProfileId && <StatusDot tone="accent" pulse label="Verifying fingerprint" />}
@@ -1378,7 +1414,7 @@ export function Profiles() {
               onClick={() => window.dispatchEvent(new CustomEvent("iris:create-profile"))}
             >
               <Plus className="h-3.5 w-3.5" />
-              Create Profile
+              Add profile
             </Button>
             <Menu
               align="right"
@@ -1414,7 +1450,7 @@ export function Profiles() {
         </div>
 
         {/* Folder tabs */}
-        <div className="flex items-center border-b border-iris-border bg-iris-bg-subtle px-4 py-1.5">
+        <div className="mx-4 mb-2 flex items-center rounded-xl border border-iris-border bg-iris-bg-raised px-2 py-1 shadow-sm">
           <FolderTabs
             folders={folders}
             profiles={profiles}
@@ -1478,7 +1514,7 @@ export function Profiles() {
         />
 
         {/* Table */}
-        <div className="iris-scroll min-h-0 flex-1 overflow-auto">
+        <div className="iris-scroll min-h-0 flex-1 overflow-auto px-4 pb-2">
           {isLoading ? (
             <div className="space-y-px p-3">
               {Array.from({ length: 10 }).map((_, index) => (
@@ -1528,6 +1564,7 @@ export function Profiles() {
               />
             </div>
           ) : (
+            <div className="overflow-hidden rounded-2xl border border-iris-border bg-iris-bg-raised shadow-card">
             <ProfileTable
               profiles={pageItems}
               columns={columns}
@@ -1569,14 +1606,16 @@ export function Profiles() {
                 event.dataTransfer.effectAllowed = "move";
               }}
               onDragEnd={() => setDraggedProfileId(null)}
+              onShare={(profile) => setShareProfile(profile as ProfileWithTags)}
             />
+            </div>
           )}
         </div>
 
         {/* Bulk selection bar */}
         {selectedIds.size > 0 && (
-          <div className="iris-animate-in flex shrink-0 flex-wrap items-center gap-2 border-t border-iris-border bg-iris-accent-soft px-4 py-1.5">
-            <span className="text-[12px] text-iris-text">
+          <div className="iris-animate-in mx-4 mb-2 flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-iris-border bg-iris-bg-raised px-3 py-2 shadow-card">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-iris-accent-soft px-2.5 py-1 text-[11.5px] font-medium text-iris-accent">
               <span className="font-semibold">{selectedIds.size}</span> selected
             </span>
             <Select
@@ -1635,6 +1674,16 @@ export function Profiles() {
               className="h-7 w-32 text-xs"
               aria-label="Set password for selected"
             />
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                const first = profiles.find((profile) => selectedIds.has(profile.id));
+                if (first) setShareProfile(first);
+              }}
+            >
+              Share
+            </Button>
             <Button variant="secondary" size="sm" onClick={handleBulkExport}>
               <Download className="h-3.5 w-3.5" />
               Export
@@ -2332,6 +2381,17 @@ export function Profiles() {
         onClose={() => setHarvestImportOpen(false)}
         onImported={() => {
           void reload();
+        }}
+      />
+
+      <ShareProfileDialog profile={shareProfile} onClose={() => setShareProfile(null)} />
+
+      <ProfileLaunchOverlay
+        flow={launchFlow}
+        onClose={() => setLaunchFlow(null)}
+        onStop={(profileId) => {
+          void handleStop(profileId);
+          setLaunchFlow(null);
         }}
       />
 

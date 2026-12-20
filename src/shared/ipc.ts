@@ -1,3 +1,4 @@
+import type { AuthResult, AuthSession, AuthStatus, SignInPayload, SignUpPayload } from "./auth";
 import type {
   Profile,
   CreateProfile,
@@ -239,7 +240,32 @@ export interface LogIPC {
   exportCSV: () => Promise<string>;
 }
 
+export type SyncActionType = "navigate" | "reload" | "click" | "type" | "scroll";
+
+export interface SyncActionPayload {
+  type: SyncActionType;
+  url?: string;
+  selector?: string;
+  text?: string;
+  amount?: number;
+}
+
+export interface SyncActionResult {
+  ok: number;
+  total: number;
+  errors: { profileId: string; error: string }[];
+}
+
+export interface AuthIPC {
+  status: () => Promise<AuthStatus>;
+  signUp: (payload: SignUpPayload) => Promise<AuthResult>;
+  signIn: (payload: SignInPayload) => Promise<AuthResult>;
+  getSession: () => Promise<AuthSession | null>;
+  signOut: () => Promise<void>;
+}
+
 export interface BrowserIPC {
+  syncAction: (profileIds: string[], action: SyncActionPayload) => Promise<SyncActionResult>;
   launch: (
     profileId: string,
     fingerprintMode?: FingerprintMode,
@@ -376,6 +402,7 @@ export interface IpcApi {
   health: HealthIPC;
   log: LogIPC;
   browser: BrowserIPC;
+  auth: AuthIPC;
   api: ApiIPC;
   settings: SettingsIPC;
   discovery: DiscoveryIPC;

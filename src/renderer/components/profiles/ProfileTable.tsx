@@ -12,6 +12,7 @@ import {
   ListChecks,
   MoreHorizontal,
   Play,
+  Share2,
   Shield,
   Square,
   Tag as TagIcon,
@@ -192,13 +193,13 @@ function TagChip({ tag, muted }: { tag: Tag; muted?: boolean }) {
   return (
     <span
       className={cn(
-        "inline-flex max-w-[110px] items-center gap-1 truncate rounded px-1.5 py-[1px] text-[10px] font-medium leading-[15px]",
-        muted && "opacity-80"
+        "inline-flex max-w-[120px] items-center gap-1 truncate rounded-full px-2 py-[2px] text-[10.5px] font-semibold leading-[15px]",
+        muted && "opacity-90"
       )}
       style={{
         color: tag.color,
-        backgroundColor: `${tag.color}16`,
-        border: `1px solid ${tag.color}33`
+        backgroundColor: `${tag.color}1c`,
+        border: `1px solid ${tag.color}30`
       }}
       title={tag.name}
     >
@@ -238,6 +239,7 @@ interface ProfileTableProps {
   onHistory: (id: string) => void;
   onDelete: (id: string) => void;
   onVerify: (id: string) => void;
+  onShare: (profile: Profile) => void;
   onDragStart: (event: React.DragEvent, id: string) => void;
   onDragEnd: () => void;
 }
@@ -282,6 +284,7 @@ export function ProfileTable({
   onHistory,
   onDelete,
   onVerify,
+  onShare,
   onDragStart,
   onDragEnd
 }: ProfileTableProps) {
@@ -311,8 +314,8 @@ export function ProfileTable({
 
   return (
     <table className="w-full min-w-[960px] border-separate border-spacing-0 text-[12px]">
-      <thead className="sticky top-0 z-10 bg-iris-bg-base/95 backdrop-blur-sm">
-        <tr className="h-8 [&>th]:border-b [&>th]:border-iris-border">
+      <thead className="sticky top-0 z-10 bg-iris-bg-subtle/95 backdrop-blur-sm">
+        <tr className="h-9 [&>th]:border-b [&>th]:border-iris-border">
           <th className="w-9 px-2.5 text-left">
             <Checkbox
               checked={allSelected}
@@ -322,7 +325,7 @@ export function ProfileTable({
           </th>
           {headerCell("Title", "name", "min-w-[240px]")}
           {columns.map((column) => headerCell(COLUMN_LABEL[column], column, COL_WIDTH[column]))}
-          <th className="sticky right-0 z-20 w-[116px] bg-iris-bg-base px-2 text-right text-[10px] font-semibold uppercase tracking-[0.08em] text-iris-text-muted">
+          <th className="sticky right-0 z-20 w-[150px] bg-iris-bg-subtle px-2 text-right text-[10px] font-semibold uppercase tracking-[0.08em] text-iris-text-muted">
             Actions
           </th>
         </tr>
@@ -351,7 +354,7 @@ export function ProfileTable({
               onDragEnd={onDragEnd}
               onClick={() => onOpen(profile)}
               className={cn(
-                "group h-10 transition-[background-color,border-color] duration-150 [&>td]:border-b [&>td]:border-iris-border/70 [&>td:first-child]:border-l-2 [&>td:first-child]:border-l-transparent hover:bg-iris-bg-hover/70 hover:[&>td:first-child]:border-l-iris-accent",
+                "group relative h-12 transition-[background-color,border-color] duration-150 hover:z-30 [&>td]:border-b [&>td]:border-iris-border/60 [&>td:first-child]:border-l-2 [&>td:first-child]:border-l-transparent hover:bg-iris-bg-hover/70 hover:[&>td:first-child]:border-l-iris-accent",
                 selected.has(profile.id) && "bg-iris-accent-soft [&>td:first-child]:border-l-iris-accent",
                 running && "bg-iris-success-soft/30"
               )}
@@ -367,7 +370,7 @@ export function ProfileTable({
               <td className="max-w-[320px] px-2.5 py-0">
                 <div className="flex min-w-0 items-center gap-2">
                   <span
-                    className="grid h-6 w-6 shrink-0 place-items-center rounded-[var(--iris-radius-xs)] border border-iris-border bg-iris-bg-inset text-[13px] leading-none shadow-[var(--iris-rim)] transition-transform duration-200 ease-[var(--iris-ease-spring)] group-hover:scale-105"
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-iris-border bg-iris-bg-subtle text-[16px] leading-none shadow-sm transition-transform duration-200 ease-[var(--iris-ease-spring)] group-hover:scale-105"
                     title={os.label}
                   >
                     <ProfileIconValue icon={profile.icon} fallback={os.emoji} />
@@ -393,11 +396,12 @@ export function ProfileTable({
                         title={countryLabel || "No country set"}
                       />
                       <StatusDot tone={status.tone} pulse={status.pulse} label={status.label} />
-                      {running && (
-                        <span className="hidden shrink-0 text-[10px] font-medium text-iris-success xl:inline">
-                          online
-                        </span>
-                      )}
+                      <span className={cn(
+                        "hidden shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold xl:inline",
+                        running ? "bg-iris-success-soft text-iris-success" : "bg-iris-bg-hover text-iris-text-muted"
+                      )}>
+                        {running ? "Running" : "Ready"}
+                      </span>
                     </div>
                     {tags.length > 0 && (
                       <div className="mt-[1px] flex min-w-0 items-center gap-1 overflow-hidden">
@@ -502,7 +506,7 @@ export function ProfileTable({
 
               <td
                 className={cn(
-                  "sticky right-0 z-[1] w-[116px] px-1.5 py-0",
+                  "sticky right-0 z-[1] w-[150px] px-2 py-0",
                   selected.has(profile.id)
                     ? "bg-[color-mix(in_srgb,var(--iris-accent)_9%,var(--iris-bg-base))]"
                     : running
@@ -517,18 +521,20 @@ export function ProfileTable({
                       type="button"
                       onClick={() => onStop(profile.id)}
                       title="Stop profile"
-                      className="grid h-6 w-6 place-items-center rounded-full bg-iris-accent text-iris-accent-ink shadow-sm transition-colors hover:bg-iris-accent-hi"
+                      className="iris-run-btn inline-flex h-7 items-center gap-1.5 rounded-lg bg-iris-accent px-2.5 text-[11px] font-semibold text-iris-accent-ink shadow-sm transition-colors hover:bg-iris-accent-hi"
                     >
-                      <Square className="h-3 w-3" fill="currentColor" />
+                      <Square className="h-2.5 w-2.5" fill="currentColor" />
+                      Stop
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => onLaunch(profile.id)}
                       title="Launch profile"
-                      className="grid h-6 w-6 place-items-center rounded-full bg-iris-accent text-iris-accent-ink shadow-sm transition-colors hover:bg-iris-accent-hi"
+                      className="iris-run-btn inline-flex h-7 items-center gap-1.5 rounded-lg border border-iris-accent/45 bg-iris-bg-raised px-2.5 text-[11px] font-semibold text-iris-accent transition-colors hover:bg-iris-accent hover:text-iris-accent-ink"
                     >
-                      <Play className="ml-[1px] h-3 w-3" fill="currentColor" />
+                      <Play className="h-2.5 w-2.5" fill="currentColor" />
+                      Run
                     </button>
                   )}
                   <IconButton
@@ -568,6 +574,9 @@ export function ProfileTable({
                       Tasks
                     </MenuItem>
                     <MenuSeparator />
+                    <MenuItem icon={<Share2 className="h-3.5 w-3.5" />} onSelect={() => onShare(profile)}>
+                      Share profile
+                    </MenuItem>
                     <MenuItem icon={<Download className="h-3.5 w-3.5" />} onSelect={() => onExport(profile.id)}>
                       Export bundle
                     </MenuItem>

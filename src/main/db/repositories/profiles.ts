@@ -246,19 +246,18 @@ export const profilesRepository = {
   autoPurgeOld: (hoursOld: number = 72): number => {
     const db = getDatabase();
     const cutoffTime = Date.now() - (hoursOld * 60 * 60 * 1000);
-
-    const profilesToPurge = db.prepare(`
-      SELECT id FROM profiles
-      WHERE archived = 1 AND COALESCE(deleted_at, updated_at) < ?
-    `).all(cutoffTime) as { id: string }[];
-
-    let purged = 0;
-    for (const { id } of profilesToPurge) {
-      profilesRepository.purge(id);
-      purged++;
-    }
-
-    return purged;
+    const condition = "archived = 1 AND COALESCE(deleted_at, updated_at) < ?";
+    const run = db.transaction((cutoff: number) => {
+      const ids = db.prepare(`SELECT id FROM profiles WHERE ${condition}`).all(cutoff) as { id: string }[];
+      if (ids.length === 0) return 0;
+      db.prepare(`DELETE FROM profile_tags WHERE profile_id IN (SELECT id FROM profiles WHERE ${condition})`).run(cutoff);
+      db.prepare(`DELETE FROM cookies WHERE profile_id IN (SELECT id FROM profiles WHERE ${condition})`).run(cutoff);
+      db.prepare(`DELETE FROM tasks WHERE profile_id IN (SELECT id FROM profiles WHERE ${condition})`).run(cutoff);
+      db.prepare(`DELETE FROM extension_assignments WHERE profile_id IN (SELECT id FROM profiles WHERE ${condition})`).run(cutoff);
+      db.prepare(`DELETE FROM profiles WHERE ${condition}`).run(cutoff);
+      return ids.length;
+    });
+    return run(cutoffTime);
   },
 
   updateLastLaunched: (id: string): void => {

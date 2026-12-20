@@ -24,6 +24,7 @@ import {
   replacementStates
 } from "./wallets";
 import { typeText } from "./human/humanPaste";
+import { getAuthService } from "./auth/authService";
 import { rememberRunningProfile, forgetRunningProfile, clearRememberedProfiles } from "./sessionState";
 import type { IpcApi } from "../shared/ipc";
 
@@ -218,17 +219,100 @@ export function runStartupTasks(): void {
   // Nothing is auto-launched on startup; clear statuses left by a crash so
   // every profile shows its Start button.
   repositories.profilesRepository.resetRunningStatuses();
-  const expiredIds = repositories.profilesRepository.list(true)
-    .filter((profile) => (profile.deleted_at ?? profile.updated_at) < Date.now() - 72 * 60 * 60 * 1000)
-    .map((profile) => profile.id);
-  const purged = repositories.profilesRepository.autoPurgeOld(72);
-  for (const id of expiredIds) removeProfileChromeData(id);
-  if (purged > 0) {
-    console.log(`[IRIS] Auto-purged ${purged} profiles older than 72 hours from trash`);
-  }
+  // Purging thousands of trash rows and removing their directories can take
+  // a while on large workspaces. Do it after the window is interactive.
+  setTimeout(() => {
+    void (async () => {
+      try {
+        const expiredIds = repositories.profilesRepository
+          .list(true)
+          .filter((profile) => (profile.deleted_at ?? profile.updated_at) < Date.now() - 72 * 60 * 60 * 1000)
+          .map((profile) => profile.id);
+        const purged = repositories.profilesRepository.autoPurgeOld(72);
+        if (purged > 0) {
+          console.log(`[IRIS] Auto-purged ${purged} profiles older than 72 hours from trash`);
+        }
+        for (const id of expiredIds) {
+          try {
+            await fs.promises.rm(
+              path.join(app.getPath("userData"), "profiles", id),
+              { recursive: true, force: true }
+            );
+          } catch {
+            // Best effort; a locked folder can be removed on a later run.
+          }
+        }
+      } catch (error) {
+        console.warn("[IRIS] Startup cleanup failed:", (error as Error).message);
+      }
+    })();
+  }, 1500);
 }
 
 export function registerIpcHandlers(): void {
+  // Authentication / cloud account
+  ipcMain.handle("auth:status", async () => getAuthService().status());
+  ipcMain.handle("auth:signUp", async (_, payload) => getAuthService().signUp(payload));
+  ipcMain.handle("auth:signIn", async (_, payload) => getAuthService().signIn(payload));
+  ipcMain.handle("auth:getSession", async () => getAuthService().getSession());
+  ipcMain.handle("auth:signOut", async () => getAuthService().signOut());
+
+  ipcMain.handle("browser:syncAction", async (_, profileIds: string[], action: any) => {
+    const ids = Array.isArray(profileIds) ? profileIds : [];
+    const instances = getBrowserService()
+      .getAllInstances()
+      .filter((instance) => ids.includes(instance.profileId) && instance.status !== "crashed");
+    const errors: { profileId: string; error: string }[] = [];
+    let ok = 0;
+    const CDP = require("chrome-remote-interface");
+    for (const instance of instances) {
+      let client: any;
+      try {
+        client = await CDP({ port: instance.port });
+        if (action?.type === "navigate") {
+          const url = String(action.url || "").trim();
+          if (!url) throw new Error("URL is required");
+          await client.Page.navigate({ url });
+        } else if (action?.type === "reload") {
+          await client.Page.reload();
+        } else if (action?.type === "click") {
+          const selector = String(action.selector || "").trim();
+          if (!selector) throw new Error("Selector is required");
+          const res = await client.Runtime.evaluate({
+            expression: `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`,
+            returnByValue: true
+          });
+          if (res?.result?.value === false) throw new Error("Element not found");
+        } else if (action?.type === "type") {
+          const selector = String(action.selector || "").trim();
+          const text = String(action.text ?? "");
+          if (!selector) throw new Error("Selector is required");
+          const res = await client.Runtime.evaluate({
+            expression: `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.focus(); if ('value' in el) { el.value = ${JSON.stringify(text)}; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } else { el.textContent = ${JSON.stringify(text)}; } return true; })()`,
+            returnByValue: true
+          });
+          if (res?.result?.value === false) throw new Error("Element not found");
+        } else if (action?.type === "scroll") {
+          const amount = Number(action.amount || 600);
+          await client.Runtime.evaluate({ expression: `window.scrollBy(0, ${amount})` });
+        } else {
+          throw new Error("Unsupported action");
+        }
+        ok++;
+      } catch (error) {
+        errors.push({ profileId: instance.profileId, error: (error as Error).message });
+      } finally {
+        if (client) await client.close().catch(() => {});
+      }
+    }
+    repositories.logRepository.add(
+      null,
+      "action_sync",
+      `Action ${action?.type || "sync"} applied to ${ok}/${instances.length} running profile(s)`
+    );
+    return { ok, total: instances.length, errors };
+  });
+
   // Profiles
   ipcMain.handle("profiles:list", async (_, archived?: boolean) => repositories.profilesRepository.list(archived));
   ipcMain.handle("profiles:search", async (_, query: string, archived?: boolean) => repositories.profilesRepository.search(query, archived));

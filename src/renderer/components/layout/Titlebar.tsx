@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { Logo } from "../brand";
+import { useAuth } from "../AuthProvider";
 
 export function Titlebar() {
+  const { session } = useAuth();
   const [isMaximized, setIsMaximized] = useState(false);
   const [workspace, setWorkspace] = useState<{ label: string; email: string }>({
     label: "",
@@ -14,8 +16,6 @@ export function Titlebar() {
       window.iris.window.isMaximized().then(setIsMaximized).catch(() => undefined);
     };
     sync();
-    // Keep the button in sync when the window is maximized/restored by the OS,
-    // double-click on the title bar, or a keyboard shortcut.
     window.addEventListener("resize", sync);
     window.addEventListener("focus", sync);
     return () => {
@@ -25,6 +25,10 @@ export function Titlebar() {
   }, []);
 
   useEffect(() => {
+    if (session?.user) {
+      setWorkspace({ label: session.user.workspace, email: session.user.email });
+      return;
+    }
     const loadWorkspace = () => {
       window.iris.settings
         .get()
@@ -43,13 +47,11 @@ export function Titlebar() {
       window.removeEventListener("iris:settings-changed", loadWorkspace);
       window.removeEventListener("focus", loadWorkspace);
     };
-  }, []);
+  }, [session]);
 
   const handleMinimize = () => window.iris.window.minimize();
   const handleMaximize = () => {
     window.iris.window.maximize();
-    // The main process toggles the state; query the real value instead of
-    // guessing, so the icon never drifts out of sync.
     window.setTimeout(() => {
       window.iris.window.isMaximized().then(setIsMaximized).catch(() => undefined);
     }, 50);
@@ -57,33 +59,27 @@ export function Titlebar() {
   const handleClose = () => window.iris.window.close();
 
   const control =
-    "iris-tactile grid h-7 w-9 place-items-center rounded-[var(--iris-radius-xs)] text-iris-text-dim hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent";
+    "iris-tactile grid h-7 w-9 place-items-center rounded-md text-iris-text-muted hover:bg-iris-bg-hover hover:text-iris-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent";
 
   return (
-    <header className="flex h-8 shrink-0 items-center border-b border-iris-border/60 bg-iris-bg-deep pr-1">
-      <div className="iris-drag flex h-full flex-1 select-none items-center gap-2 pl-3">
-        <Logo size={14} />
-        <span className="text-[10px] font-medium uppercase tracking-[0.18em] text-iris-text-muted">
+    <header className="flex h-9 shrink-0 items-center border-b border-iris-border/70 bg-iris-bg-deep pr-1.5">
+      <div className="iris-drag flex h-full flex-1 select-none items-center gap-2 pl-3.5">
+        <Logo size={13} />
+        <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-iris-text-dim">
           IRIS Browser
         </span>
         {workspace.label && (
           <span
-            className="max-w-[220px] truncate text-[10px] text-iris-text-dim"
+            className="max-w-[240px] truncate rounded-full border border-iris-border/70 bg-iris-bg-base px-2 py-0.5 text-[9.5px] font-medium text-iris-text-muted"
             title={workspace.email ? `${workspace.label} · ${workspace.email}` : workspace.label}
           >
-            · {workspace.label}
+            {workspace.label}
           </span>
         )}
       </div>
 
       <div className="iris-no-drag flex items-center gap-0.5">
-        <button
-          type="button"
-          onClick={handleMinimize}
-          className={control}
-          aria-label="Minimize"
-          title="Minimize"
-        >
+        <button type="button" onClick={handleMinimize} className={control} aria-label="Minimize" title="Minimize">
           <Minus className="h-3.5 w-3.5" />
         </button>
         <button
@@ -98,7 +94,7 @@ export function Titlebar() {
         <button
           type="button"
           onClick={handleClose}
-          className="iris-tactile grid h-7 w-9 place-items-center rounded-[var(--iris-radius-xs)] text-iris-text-dim hover:bg-iris-danger hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent"
+          className="iris-tactile grid h-7 w-9 place-items-center rounded-md text-iris-text-muted hover:bg-iris-danger hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-iris-accent"
           aria-label="Close"
           title="Close"
         >

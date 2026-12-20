@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowUpDown,
+  Globe2,
   Plus,
+  Sparkles,
   RefreshCw,
   Search,
   Shield,
@@ -9,7 +11,7 @@ import {
   Upload,
   X
 } from "lucide-react";
-import { Button, Checkbox, EmptyState, IconButton, PageHeader } from "../components/ui";
+import { Button, Checkbox, EmptyState, IconButton, Modal, PageHeader } from "../components/ui";
 import { useToast } from "../components/ToastHost";
 import { cn } from "../lib/utils";
 import type { Proxy } from "../../shared/ipc";
@@ -50,6 +52,9 @@ export function Proxies() {
   const [progress, setProgress] = useState<CheckProgress | null>(null);
 
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [buyOpen, setBuyOpen] = useState(false);
+  const [buyPlan, setBuyPlan] = useState<"residential" | "mobile" | "datacenter">("residential");
+  const [buyCountry, setBuyCountry] = useState("US");
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Proxy | null>(null);
 
@@ -282,6 +287,10 @@ export function Proxies() {
               <IconButton label="Refresh proxies" onClick={() => void load()} disabled={loading}>
                 <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
               </IconButton>
+              <Button variant="secondary" onClick={() => setBuyOpen(true)}>
+                <Sparkles className="h-4 w-4 text-iris-accent" />
+                Buy proxy
+              </Button>
               <Button variant="secondary" onClick={() => setBulkOpen(true)}>
                 <Upload className="h-4 w-4" />
                 Bulk Add
@@ -461,6 +470,78 @@ export function Proxies() {
         onClose={() => setFormOpen(false)}
         onChanged={handleDataChanged}
       />
+
+      <Modal
+        isOpen={buyOpen}
+        onClose={() => setBuyOpen(false)}
+        title="Built-in proxy pool"
+        description="Pick the exit type and region, then add your provider line to route profiles through it."
+        size="lg"
+      >
+        <div className="space-y-4">
+          <div className="grid gap-2 sm:grid-cols-3">
+            {([
+              { id: "residential", title: "Residential", text: "195 countries · rotating IPs", badge: "2 GB included" },
+              { id: "mobile", title: "Mobile", text: "Carrier-grade · sticky sessions", badge: "4G / 5G" },
+              { id: "datacenter", title: "Datacenter", text: "Fast · static dedicated IPs", badge: "Best value" }
+            ] as const).map((plan) => (
+              <button
+                key={plan.id}
+                type="button"
+                onClick={() => setBuyPlan(plan.id)}
+                className={cn(
+                  "rounded-xl border p-3 text-left transition-all",
+                  buyPlan === plan.id
+                    ? "border-iris-accent/50 bg-iris-accent-soft shadow-[inset_0_0_0_1px_var(--iris-accent-soft)]"
+                    : "border-iris-border bg-iris-bg-subtle hover:bg-iris-bg-hover"
+                )}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[12.5px] font-semibold text-iris-text">{plan.title}</span>
+                  <span className="rounded-full bg-iris-bg-base px-1.5 py-0.5 text-[9.5px] font-medium text-iris-accent">{plan.badge}</span>
+                </div>
+                <div className="mt-1 text-[10.5px] leading-relaxed text-iris-text-dim">{plan.text}</div>
+              </button>
+            ))}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[1fr_1fr]">
+            <label className="block">
+              <span className="mb-1.5 block text-[11.5px] font-medium text-iris-text-dim">Exit country</span>
+              <select
+                value={buyCountry}
+                onChange={(event) => setBuyCountry(event.target.value)}
+                className="h-9 w-full rounded-lg border border-iris-border bg-iris-bg-inset px-2.5 text-[12.5px] text-iris-text outline-none focus:border-iris-accent"
+              >
+                {["US", "GB", "DE", "FR", "CA", "NL", "JP", "AU", "BR", "IN", "AE", "SG"].map((code) => (
+                  <option key={code} value={code}>{code}</option>
+                ))}
+              </select>
+            </label>
+            <div className="rounded-xl border border-iris-border bg-iris-bg-subtle p-3">
+              <div className="flex items-center gap-2 text-[11.5px] font-semibold text-iris-text">
+                <Globe2 className="h-4 w-4 text-iris-info" />
+                {buyPlan === "residential" ? "Residential" : buyPlan === "mobile" ? "Mobile" : "Datacenter"} · {buyCountry}
+              </div>
+              <div className="mt-1 text-[10.5px] leading-relaxed text-iris-text-dim">
+                Add the proxy host, port and credentials from your provider; IRIS checks the exit, geolocates it and matches the profile fingerprint.
+              </div>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setBuyOpen(false)}>Cancel</Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setBuyOpen(false);
+                openCreate();
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add proxy line
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

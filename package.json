@@ -1,6 +1,6 @@
 {
   "name": "iris-browser",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "description": "Anti-detect browser",
   "main": "dist/main/index.js",
   "scripts": {
@@ -69,6 +69,7 @@
     "flag-icons": "^7.8.0",
     "https-proxy-agent": "^7.0.5",
     "lucide-react": "^1.90.0",
+    "mongodb": "^7.10.1",
     "node-fetch": "^2.7.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

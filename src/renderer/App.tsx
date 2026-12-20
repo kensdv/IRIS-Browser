@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { HashRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { ThemeProvider } from "./components/ThemeProvider";
+import { AuthProvider, useAuth } from "./components/AuthProvider";
+import { SignIn } from "./pages/SignIn";
+import { Dashboard } from "./pages/Dashboard";
+import { Automation } from "./pages/Automation";
 import { ToastProvider } from "./components/ToastHost";
 import { ModalProvider } from "./components/ModalHost";
 import { Layout } from "./components/layout/Layout";
@@ -40,6 +44,7 @@ function focusSearch() {
 }
 
 function AppContent() {
+  const { session, loading: authLoading } = useAuth();
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const navigate = useNavigate();
@@ -56,7 +61,7 @@ function AppContent() {
       }
     };
     checkOnboarding();
-  }, []);
+  }, [session]);
 
   // Global hotkeys (Octo-compatible)
   useEffect(() => {
@@ -182,7 +187,7 @@ function AppContent() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [navigate]);
 
-  if (isLoading) {
+  if (authLoading || (session && isLoading)) {
     return (
       <div className="flex h-full items-center justify-center bg-iris-bg-deep">
         <div className="flex flex-col items-center gap-4">
@@ -197,13 +202,19 @@ function AppContent() {
     );
   }
 
+  if (!session) {
+    return <SignIn />;
+  }
+
   return (
     <>
       {showOnboarding && <Onboarding onComplete={() => setShowOnboarding(false)} />}
       <Layout>
         <Routes>
-          <Route path="/" element={<Profiles />} />
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/profiles" element={<Profiles />} />
+          <Route path="/automation" element={<Automation />} />
           <Route path="/proxies" element={<Proxies />} />
           <Route path="/templates" element={<Templates />} />
           <Route path="/extensions" element={<Extensions />} />
@@ -224,13 +235,15 @@ const App: React.FC = () => {
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <ToastProvider>
-          <ModalProvider>
-            <HashRouter>
-              <AppContent />
-            </HashRouter>
-          </ModalProvider>
-        </ToastProvider>
+        <AuthProvider>
+          <ToastProvider>
+            <ModalProvider>
+              <HashRouter>
+                <AppContent />
+              </HashRouter>
+            </ModalProvider>
+          </ToastProvider>
+        </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );
