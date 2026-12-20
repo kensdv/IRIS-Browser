@@ -20,6 +20,17 @@ import {
   verifyTotp
 } from "./security";
 import { registerTelegramRoutes } from "./telegram";
+import {
+  createPurchase,
+  fulfillPurchase,
+  getPlan,
+  getPlans,
+  issueLicense,
+  paymentsSummary,
+  publicPurchase,
+  refundPurchase,
+  seedPlans
+} from "./commerce";
 
 export interface AppDeps {
   config: BackendConfig;
@@ -63,7 +74,11 @@ function publicLicense(license: any, cipher: FieldCipher) {
     email: license.email,
     name: license.name,
     plan: license.plan,
+    planId: license.planId,
+    planName: license.planName,
     status: license.status,
+    purchaseId: license.purchaseId,
+    telegramId: license.telegramId,
     maxInstances: license.maxInstances || 1,
     expiresAt: license.expiresAt,
     paymentId: license.paymentId,
@@ -105,41 +120,6 @@ async function audit(deps: AppDeps, workspaceId: string | null, userId: string |
     metadata: metadata || {},
     createdAt: now()
   });
-}
-
-async function issueLicense(
-  deps: AppDeps,
-  payload: {
-    email?: string;
-    name?: string;
-    plan?: string;
-    maxInstances?: number;
-    expiresAt?: number;
-    paymentId?: string;
-    issuedBy?: string;
-    telegramId?: string;
-  }
-) {
-  const key = makeLicenseKey();
-  const keyHash = sha256(key);
-  const createdAt = now();
-  const license = await deps.store.insert("licenses", {
-    keyHash,
-    keyPrefix: key.slice(0, 9),
-    keyEnc: deps.cipher.encrypt(key),
-    email: payload.email ? String(payload.email).trim().toLowerCase() : undefined,
-    name: payload.name || undefined,
-    plan: payload.plan || "starter",
-    status: "active",
-    maxInstances: Math.max(1, Number(payload.maxInstances || 1)),
-    expiresAt: payload.expiresAt || createdAt + 365 * 24 * 60 * 60 * 1000,
-    paymentId: payload.paymentId || undefined,
-    issuedBy: payload.issuedBy || "api",
-    telegramId: payload.telegramId || undefined,
-    createdAt,
-    updatedAt: createdAt
-  });
-  return { license, key };
 }
 
 async function findLicenseByKey(store: Store, licenseKey: string) {
@@ -295,6 +275,7 @@ export async function buildApp(overrides?: Partial<AppDeps>): Promise<{ app: Fas
   const store = overrides?.store || (await createStore(config));
   const cipher = overrides?.cipher || new FieldCipher(config.encryptionKey);
   const deps: AppDeps = { config, store, cipher };
+  await seedPlans(store);
 
   const app = Fastify({ logger: false, bodyLimit: 8 * 1024 * 1024 });
   await app.register(cors, { origin: true });
@@ -1156,13 +1137,167 @@ export async function buildApp(overrides?: Partial<AppDeps>): Promise<{ app: Fas
   });
 
   /* ------------------------------------------------------------------ */
-  /* Payments                                                           */
+  /* Plans, purchases and payment manager                               */
   /* ------------------------------------------------------------------ */
+  app.get("/v1/plans", async () => ({ ok: true, plans: await getPlans(store) }));
+
+  app.post("/v1/plans", async (request: any, reply) => {
+    if (!requireBot(request, reply)) return;
+    const body = request.body || {};
+    if (!body.id || !body.name) return reply.code(400).send({ ok: false, error: "id and name are required" });
+    const existing = await store.findOne("plans", { id: String(body.id) });
+    const doc = {
+      id: String(body.id),
+      name: String(body.name),
+      description: String(body.description || ""),
+      priceCents: Number(body.priceCents || 0),
+      currency: body.currency || "USD",
+      stars: Number(body.stars || 0),
+      durationDays: Number(body.durationDays || 365),
+      maxInstances: Math.max(1, Number(body.maxInstances || 1)),
+      features: Array.isArray(body.features) ? body.features : [],
+      active: body.active !== false,
+      sortOrder: Number(body.sortOrder || 99),
+      updatedAt: now()
+    };
+    const plan = existing
+      ? await store.updateOne("plans", { _id: existing._id }, { $set: doc })
+      : await store.insert("plans", { ...doc, createdAt: now() });
+    return { ok: true, plan };
+  });
+
+  app.post("/v1/purchases", async (request: any, reply) => {
+    const body = request.body || {};
+    let auth: AuthContext | null = null;
+    const header = String(request.headers.authorization || "");
+    if (header.startsWith("Bearer ")) {
+      auth = await requireAuth(request, reply, deps);
+      if (!auth) return;
+    }
+    const plan = await getPlan(store, String(body.planId || body.plan || "standard"));
+    if (!plan) return reply.code(404).send({ ok: false, error: "Plan not found" });
+    const { purchase } = await createPurchase(deps, {
+      planId: plan.id,
+      email: body.email || auth?.user.email,
+      name: body.name || auth?.user.name,
+      telegramId: body.telegramId,
+      chatId: body.chatId,
+      provider: body.provider || "api",
+      metadata: body.metadata
+    });
+    return { ok: true, purchase: publicPurchase(purchase, cipher), plan };
+  });
+
+  app.get("/v1/purchases", async (request: any, reply) => {
+    const q: any = request.query || {};
+    const header = String(request.headers.authorization || "");
+    const bot = String(request.headers["x-bot-secret"] || "") === config.botSecret;
+    let filter: Filter = {};
+    if (!bot) {
+      if (!header.startsWith("Bearer ")) return reply.code(401).send({ ok: false, error: "Unauthorized" });
+      const ctx = await requireAuth(request, reply, deps);
+      if (!ctx) return;
+      filter = { $or: [{ email: ctx.user.email }, { telegramId: ctx.user.telegramId || "__none__" }] };
+    }
+    if (q.status) filter.status = String(q.status);
+    if (q.planId) filter.planId = String(q.planId);
+    if (q.telegramId) filter.telegramId = String(q.telegramId);
+    if (q.email) filter.email = String(q.email).toLowerCase();
+    const limit = Math.min(200, Math.max(1, Number(q.limit || 50)));
+    const purchases = await store.find("purchases", filter, { sort: { createdAt: -1 }, limit });
+    return { ok: true, purchases: purchases.map((item) => publicPurchase(item, cipher)) };
+  });
+
+  app.get("/v1/purchases/:id", async (request: any, reply) => {
+    const purchase = await store.findOne("purchases", { _id: String(request.params.id) });
+    if (!purchase) return reply.code(404).send({ ok: false, error: "Purchase not found" });
+    const bot = String(request.headers["x-bot-secret"] || "") === config.botSecret;
+    if (!bot) {
+      const ctx = await requireAuth(request, reply, deps);
+      if (!ctx) return;
+      if (purchase.email && purchase.email !== ctx.user.email) {
+        return reply.code(403).send({ ok: false, error: "Forbidden" });
+      }
+    }
+    return { ok: true, purchase: publicPurchase(purchase, cipher) };
+  });
+
+  app.post("/v1/purchases/:id/cancel", async (request: any, reply) => {
+    const purchase = await store.findOne("purchases", { _id: String(request.params.id) });
+    if (!purchase) return reply.code(404).send({ ok: false, error: "Purchase not found" });
+    if (purchase.status === "fulfilled" || purchase.status === "refunded") {
+      return reply.code(409).send({ ok: false, error: `Purchase is already ${purchase.status}` });
+    }
+    const updated = await store.updateOne(
+      "purchases",
+      { _id: purchase._id },
+      { $set: { status: "cancelled", cancelledAt: now(), updatedAt: now() } }
+    );
+    return { ok: true, purchase: publicPurchase(updated, cipher) };
+  });
+
+  app.post("/v1/purchases/:id/fulfill", async (request: any, reply) => {
+    if (!requireBot(request, reply)) return;
+    const body = request.body || {};
+    try {
+      const result = await fulfillPurchase(deps, String(request.params.id), {
+        provider: body.provider,
+        providerPaymentId: body.providerPaymentId,
+        amount: body.amount,
+        currency: body.currency,
+        telegramId: body.telegramId,
+        email: body.email,
+        name: body.name
+      });
+      return {
+        ok: true,
+        purchase: publicPurchase(result.purchase, cipher),
+        license: publicLicense(result.license, cipher),
+        licenseKey: result.key,
+        alreadyFulfilled: result.alreadyFulfilled
+      };
+    } catch (error) {
+      return reply.code(404).send({ ok: false, error: (error as Error).message });
+    }
+  });
+
+  app.post("/v1/purchases/:id/refund", async (request: any, reply) => {
+    if (!requireBot(request, reply)) return;
+    const body = request.body || {};
+    try {
+      const result = await refundPurchase(deps, String(request.params.id), body.reason || "refunded");
+      return {
+        ok: true,
+        purchase: publicPurchase(result.purchase, cipher),
+        license: result.license ? publicLicense(result.license, cipher) : null,
+        alreadyRefunded: result.alreadyRefunded
+      };
+    } catch (error) {
+      return reply.code(404).send({ ok: false, error: (error as Error).message });
+    }
+  });
+
   app.get("/v1/payments", async (request: any, reply) => {
-    const ctx = await requireAuth(request, reply, deps);
-    if (!ctx) return;
-    const payments = await store.find("payments", { workspaceId: ctx.user.workspaceId }, { sort: { createdAt: -1 }, limit: 100 });
+    const q: any = request.query || {};
+    const bot = String(request.headers["x-bot-secret"] || "") === config.botSecret;
+    let filter: Filter = {};
+    if (!bot) {
+      const ctx = await requireAuth(request, reply, deps);
+      if (!ctx) return;
+      filter = { workspaceId: ctx.user.workspaceId };
+    }
+    if (q.status) filter.status = String(q.status);
+    if (q.provider) filter.provider = String(q.provider);
+    if (q.email) filter.email = String(q.email).toLowerCase();
+    if (q.purchaseId) filter.purchaseId = String(q.purchaseId);
+    const limit = Math.min(500, Math.max(1, Number(q.limit || 100)));
+    const payments = await store.find("payments", filter, { sort: { createdAt: -1 }, limit });
     return { ok: true, payments };
+  });
+
+  app.get("/v1/payments/summary", async (request: any, reply) => {
+    if (!requireBot(request, reply)) return;
+    return { ok: true, summary: await paymentsSummary(store) };
   });
 
   app.post("/v1/payments", async (request: any, reply) => {
@@ -1174,7 +1309,7 @@ export async function buildApp(overrides?: Partial<AppDeps>): Promise<{ app: Fas
         providerPaymentId: z.string().optional(),
         amount: z.number(),
         currency: z.string().default("USD"),
-        plan: z.string().default("starter"),
+        plan: z.string().default("standard"),
         status: z.enum(["pending", "paid", "failed", "refunded"]).default("pending")
       }),
       request.body,
@@ -1203,7 +1338,9 @@ export async function buildApp(overrides?: Partial<AppDeps>): Promise<{ app: Fas
         telegramId: z.string().optional(),
         amount: z.number().default(0),
         currency: z.string().default("USD"),
-        plan: z.string().default("starter"),
+        plan: z.string().default("standard"),
+        planId: z.string().optional(),
+        purchaseId: z.string().optional(),
         status: z.enum(["pending", "paid", "failed", "refunded"]).default("paid")
       }),
       request.body,
@@ -1213,34 +1350,70 @@ export async function buildApp(overrides?: Partial<AppDeps>): Promise<{ app: Fas
     const existingPayment = await store.findOne("payments", { providerPaymentId: body.providerPaymentId });
     if (existingPayment?.licenseId) {
       const existingLicense = await store.findOne("licenses", { _id: existingPayment.licenseId });
+      const existingPurchase = existingPayment.purchaseId
+        ? await store.findOne("purchases", { _id: existingPayment.purchaseId })
+        : null;
       return {
         ok: true,
         payment: existingPayment,
+        purchase: publicPurchase(existingPurchase, cipher),
         license: publicLicense(existingLicense, cipher),
         licenseKey: cipher.decrypt(existingLicense?.keyEnc),
         idempotent: true
       };
     }
-    const payment = existingPayment
-      ? await store.updateOne("payments", { _id: existingPayment._id }, { $set: { ...body, updatedAt: now() } })
-      : await store.insert("payments", { ...body, workspaceId: null, createdAt: now(), updatedAt: now() });
-    let license: any = null;
-    let licenseKey: string | null = null;
-    if (body.status === "paid") {
-      const issued = await issueLicense(deps, {
+
+    let purchase: any = body.purchaseId ? await store.findOne("purchases", { _id: body.purchaseId }) : null;
+    if (body.status === "refunded") {
+      if (purchase) {
+        const refunded = await refundPurchase(deps, purchase._id, "webhook");
+        return { ok: true, purchase: publicPurchase(refunded.purchase, cipher), license: refunded.license ? publicLicense(refunded.license, cipher) : null };
+      }
+      const payment = existingPayment
+        ? await store.updateOne("payments", { _id: existingPayment._id }, { $set: { ...body, updatedAt: now() } })
+        : await store.insert("payments", { ...body, workspaceId: null, createdAt: now(), updatedAt: now() });
+      return { ok: true, payment };
+    }
+
+    if (!purchase) {
+      const plan = await getPlan(store, body.planId || body.plan || "standard");
+      const created = await createPurchase(deps, {
+        planId: plan?.id || body.plan || "standard",
         email: body.email,
         name: body.name,
-        plan: body.plan,
-        paymentId: body.providerPaymentId,
         telegramId: body.telegramId,
-        issuedBy: body.provider
+        provider: body.provider,
+        amount: body.amount,
+        currency: body.currency,
+        metadata: { providerPaymentId: body.providerPaymentId }
       });
-      license = issued.license;
-      licenseKey = issued.key;
-      await store.updateOne("payments", { _id: payment._id }, { $set: { licenseId: license._id, updatedAt: now() } });
-      await audit(deps, null, null, "payment.paid", "payment", payment._id, { plan: body.plan, licenseId: license._id });
+      purchase = created.purchase;
     }
-    return { ok: true, payment, license: publicLicense(license, cipher), licenseKey };
+
+    if (body.status === "paid") {
+      const result = await fulfillPurchase(deps, purchase._id, {
+        provider: body.provider,
+        providerPaymentId: body.providerPaymentId,
+        amount: body.amount,
+        currency: body.currency,
+        telegramId: body.telegramId,
+        email: body.email,
+        name: body.name
+      });
+      return {
+        ok: true,
+        payment: result.payment,
+        purchase: publicPurchase(result.purchase, cipher),
+        license: publicLicense(result.license, cipher),
+        licenseKey: result.key,
+        alreadyFulfilled: result.alreadyFulfilled
+      };
+    }
+
+    const payment = existingPayment
+      ? await store.updateOne("payments", { _id: existingPayment._id }, { $set: { ...body, purchaseId: purchase._id, updatedAt: now() } })
+      : await store.insert("payments", { ...body, purchaseId: purchase._id, workspaceId: null, createdAt: now(), updatedAt: now() });
+    return { ok: true, payment, purchase: publicPurchase(purchase, cipher) };
   });
 
   /* ------------------------------------------------------------------ */
@@ -1258,7 +1431,7 @@ export async function buildApp(overrides?: Partial<AppDeps>): Promise<{ app: Fas
   /* ------------------------------------------------------------------ */
   /* Telegram bot webhook                                               */
   /* ------------------------------------------------------------------ */
-  registerTelegramRoutes(app, deps, issueLicense);
+  registerTelegramRoutes(app, deps);
 
   return { app, deps };
 }

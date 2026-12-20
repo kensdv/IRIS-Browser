@@ -20,6 +20,8 @@ const env = {
   IRIS_BOT_SECRET: "smoke-bot",
   PAYMENT_WEBHOOK_SECRET: "smoke-pay",
   PUBLIC_URL: base,
+  TELEGRAM_ADMIN_CHAT_IDS: "5566959029",
+  TELEGRAM_BOT_TOKEN: "",
   MONGODB_URI: process.env.SMOKE_MONGODB_URI || "",
   MONGODB_DB: process.env.SMOKE_MONGODB_DB || "iris_browser_smoke"
 };
@@ -240,7 +242,7 @@ try {
     name: "Buyer Two",
     amount: 100,
     currency: "USD",
-    plan: "starter",
+    plan: "standard",
     status: "paid"
   }, undefined, { "x-webhook-secret": "smoke-pay" });
   check("payment webhook issues license", payment.status === 200 && /^IRIS-/.test(payment.json.licenseKey || ""), JSON.stringify(payment));
@@ -250,7 +252,7 @@ try {
     email: "buyer2@example.com",
     amount: 100,
     currency: "USD",
-    plan: "starter",
+    plan: "standard",
     status: "paid"
   }, undefined, { "x-webhook-secret": "smoke-pay" });
   check("payment webhook idempotent", paymentAgain.json?.idempotent === true, JSON.stringify(paymentAgain));
@@ -265,12 +267,50 @@ try {
       successful_payment: {
         currency: "USD",
         total_amount: 10000,
-        invoice_payload: JSON.stringify({ email: "romeo@example.com", plan: "starter" }),
+        invoice_payload: JSON.stringify({ email: "romeo@example.com", plan: "standard" }),
         telegram_payment_charge_id: "tg-bot-charge-1"
       }
     }
   });
   check("telegram successful_payment issues license", tg.status === 200 && /^IRIS-/.test(tg.json.licenseKey || ""), JSON.stringify(tg));
+
+  // Commerce: plans, purchases, payment manager
+  const plans = await api("GET", "/v1/plans");
+  check("plans seeded", plans.status === 200 && plans.json.plans?.length >= 3 && plans.json.plans.some((p) => p.id === "standard"), JSON.stringify(plans));
+  const purchase = await api("POST", "/v1/purchases", { planId: "standard", email: "buyer3@example.com", name: "Buyer Three" }, token2);
+  check("create purchase", purchase.status === 200 && purchase.json.purchase?.status === "pending", JSON.stringify(purchase));
+  const purchaseId = purchase.json.purchase.id;
+  const fulfilled = await api("POST", `/v1/purchases/${purchaseId}/fulfill`, { providerPaymentId: "api-fulfill-1" }, undefined, { "x-bot-secret": "smoke-bot" });
+  check("fulfill purchase", fulfilled.status === 200 && /^IRIS-/.test(fulfilled.json.licenseKey || "") && fulfilled.json.purchase?.status === "fulfilled", JSON.stringify(fulfilled));
+  const fulfilledAgain = await api("POST", `/v1/purchases/${purchaseId}/fulfill`, {}, undefined, { "x-bot-secret": "smoke-bot" });
+  check("fulfill idempotent", fulfilledAgain.status === 200 && fulfilledAgain.json.alreadyFulfilled === true && fulfilledAgain.json.licenseKey === fulfilled.json.licenseKey, JSON.stringify(fulfilledAgain));
+  const summary = await api("GET", "/v1/payments/summary", undefined, undefined, { "x-bot-secret": "smoke-bot" });
+  check("payments summary", summary.status === 200 && summary.json.summary?.paid >= 1, JSON.stringify(summary));
+
+  // Bot purchase flow
+  const botStart = await api("POST", "/v1/bot/telegram/webhook", { update_id: 100, message: { message_id: 100, chat: { id: 5566959029 }, from: { id: 5566959029, first_name: "Romeo" }, text: "/plans" } });
+  check("bot /plans", botStart.status === 200 && botStart.json.ok === true, JSON.stringify(botStart));
+  const botBuy = await api("POST", "/v1/bot/telegram/webhook", { update_id: 101, message: { message_id: 101, chat: { id: 5566959029 }, from: { id: 5566959029, first_name: "Romeo" }, text: "/buy standard botbuyer@example.com" } });
+  check("bot /buy creates invoice", botBuy.status === 200 && botBuy.json.ok === true, JSON.stringify(botBuy));
+  const botPurchases = await api("GET", "/v1/purchases?email=botbuyer@example.com", undefined, undefined, { "x-bot-secret": "smoke-bot" });
+  check("bot purchase recorded", botPurchases.status === 200 && botPurchases.json.purchases?.length === 1 && botPurchases.json.purchases[0].status === "pending", JSON.stringify(botPurchases));
+  const botPurchaseId = botPurchases.json.purchases[0].id;
+  const preCheckout = await api("POST", "/v1/bot/telegram/webhook", { update_id: 102, pre_checkout_query: { id: "pcq-1", from: { id: 5566959029 }, currency: "XTR", total_amount: 5000, invoice_payload: JSON.stringify({ purchaseId: botPurchaseId, planId: "standard" }) } });
+  check("bot pre_checkout_query", preCheckout.status === 200 && preCheckout.json.ok === true, JSON.stringify(preCheckout));
+  const botPaid = await api("POST", "/v1/bot/telegram/webhook", { update_id: 103, message: { message_id: 103, chat: { id: 5566959029 }, from: { id: 5566959029, first_name: "Romeo" }, successful_payment: { currency: "XTR", total_amount: 5000, invoice_payload: JSON.stringify({ purchaseId: botPurchaseId, planId: "standard" }), telegram_payment_charge_id: "tg-purchase-smoke-1" } } });
+  check("bot successful_payment issues license", botPaid.status === 200 && /^IRIS-/.test(botPaid.json.licenseKey || ""), JSON.stringify(botPaid));
+  const botPaidAgain = await api("POST", "/v1/bot/telegram/webhook", { update_id: 104, message: { message_id: 104, chat: { id: 5566959029 }, from: { id: 5566959029, first_name: "Romeo" }, successful_payment: { currency: "XTR", total_amount: 5000, invoice_payload: JSON.stringify({ purchaseId: botPurchaseId, planId: "standard" }), telegram_payment_charge_id: "tg-purchase-smoke-1" } } });
+  check("bot payment idempotent", botPaidAgain.status === 200 && botPaidAgain.json.licenseKey === botPaid.json.licenseKey, JSON.stringify(botPaidAgain));
+  const botPurchasesList = await api("POST", "/v1/bot/telegram/webhook", { update_id: 105, message: { message_id: 105, chat: { id: 5566959029 }, from: { id: 5566959029, first_name: "Romeo" }, text: "/purchases" } });
+  check("bot /purchases", botPurchasesList.status === 200 && botPurchasesList.json.ok === true, JSON.stringify(botPurchasesList));
+  const botLicenseCmd = await api("POST", "/v1/bot/telegram/webhook", { update_id: 106, message: { message_id: 106, chat: { id: 5566959029 }, from: { id: 5566959029, first_name: "Romeo" }, text: "/license" } });
+  check("bot /license", botLicenseCmd.status === 200 && botLicenseCmd.json.ok === true, JSON.stringify(botLicenseCmd));
+  const botPaymentsCmd = await api("POST", "/v1/bot/telegram/webhook", { update_id: 107, message: { message_id: 107, chat: { id: 5566959029 }, from: { id: 5566959029, first_name: "Romeo" }, text: "/payments" } });
+  check("bot /payments admin", botPaymentsCmd.status === 200 && botPaymentsCmd.json.ok === true, JSON.stringify(botPaymentsCmd));
+  const refund = await api("POST", `/v1/purchases/${botPurchaseId}/refund`, { reason: "smoke" }, undefined, { "x-bot-secret": "smoke-bot" });
+  check("refund purchase revokes license", refund.status === 200 && refund.json.purchase?.status === "refunded" && refund.json.license?.status === "revoked", JSON.stringify(refund));
+  const botRefundCmd = await api("POST", "/v1/bot/telegram/webhook", { update_id: 108, message: { message_id: 108, chat: { id: 5566959029 }, from: { id: 5566959029, first_name: "Romeo" }, text: "/refund " + purchaseId } });
+  check("bot /refund", botRefundCmd.status === 200 && botRefundCmd.json.ok === true, JSON.stringify(botRefundCmd));
 
   const logs = await api("GET", "/v1/audit-logs", undefined, token2);
   check("audit logs", logs.status === 200 && logs.json.logs?.length >= 3, JSON.stringify(logs));
