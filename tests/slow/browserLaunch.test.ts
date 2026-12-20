@@ -79,7 +79,7 @@ describe('Browser Launch (@slow)', () => {
 
     // Kill the process
     if (process.platform === 'win32') {
-      spawn('taskkill', ['/pid', browserProcess.pid.toString(), '/f']);
+      spawn('taskkill', ['/pid', browserProcess.pid.toString(), '/T', '/f']);
     } else {
       browserProcess.kill();
     }

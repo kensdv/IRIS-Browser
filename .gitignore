@@ -14,3 +14,6 @@ ui-shots/
 probe-*.js
 tmp-*.js
 package.log
+
+dist-backend/
+backend/data/

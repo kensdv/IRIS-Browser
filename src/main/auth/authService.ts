@@ -182,6 +182,7 @@ export class AuthService {
   private deviceId = "";
   private hostname = os.hostname();
   private platform = `${os.platform()} ${os.arch()} · ${os.release()}`;
+  private backendUrl = (process.env.IRIS_BACKEND_URL || "").trim().replace(/\/$/, "") || null;
 
   constructor() {
     let uri = process.env.IRIS_MONGODB_URI || process.env.MONGODB_URI || "";
@@ -322,14 +323,41 @@ export class AuthService {
     }
   }
 
-  private writeSessionToken(token: string | null): void {
+  private writeSessionToken(token: string | null, expiresAt?: number): void {
     try {
       fs.mkdirSync(path.dirname(this.sessionPath), { recursive: true });
       if (!token) fs.rmSync(this.sessionPath, { force: true });
-      else fs.writeFileSync(this.sessionPath, JSON.stringify({ token }), "utf8");
+      else fs.writeFileSync(this.sessionPath, JSON.stringify({ token, expiresAt }), "utf8");
     } catch {
       // Best-effort.
     }
+  }
+
+  private readSessionExpiry(): number | undefined {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.sessionPath, "utf8"));
+      return typeof parsed.expiresAt === "number" ? parsed.expiresAt : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async api(method: string, urlPath: string, body?: any, token?: string): Promise<{ status: number; json: any }> {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(`${this.backendUrl}${urlPath}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    let json: any = null;
+    try { json = await response.json(); } catch { json = null; }
+    return { status: response.status, json };
+  }
+
+  private devicePayload() {
+    return { deviceId: this.deviceId, hostname: this.hostname, platform: this.platform, appVersion: app.getVersion() };
   }
 
   private async getMongoDb(): Promise<any | null> {
@@ -366,6 +394,17 @@ export class AuthService {
   }
 
   async status(): Promise<AuthStatus> {
+    if (this.backendUrl) {
+      try {
+        const res = await this.api("GET", "/health");
+        if (res.status === 200 && res.json?.ok) {
+          return { backend: "mongodb", mongoConfigured: true, database: res.json.database, message: "Connected to IRIS cloud backend." };
+        }
+        return { backend: "local", mongoConfigured: true, message: res.json?.error || "IRIS backend unavailable." };
+      } catch (error) {
+        return { backend: "local", mongoConfigured: true, message: `IRIS backend unreachable: ${(error as Error).message}` };
+      }
+    }
     if (!this.mongoUri) {
       return {
         backend: "local",
@@ -388,6 +427,18 @@ export class AuthService {
   }
 
   async signUp(payload: SignUpPayload): Promise<AuthResult> {
+    if (this.backendUrl) {
+      try {
+        const res = await this.api("POST", "/v1/auth/signup", { ...payload, device: this.devicePayload() });
+        if (res.status === 200 && res.json?.ok) {
+          this.writeSessionToken(res.json.session.token, res.json.session.expiresAt);
+          return { ok: true, session: { ...res.json.session, backend: "mongodb" } };
+        }
+        return { ok: false, error: res.json?.error || "Could not create account." };
+      } catch (error) {
+        return { ok: false, error: `Could not reach IRIS backend: ${(error as Error).message}` };
+      }
+    }
     const email = normalizeEmail(payload?.email || "");
     const password = String(payload?.password || "");
     const name = String(payload?.name || "").trim();
@@ -488,6 +539,18 @@ export class AuthService {
   }
 
   async signIn(payload: SignInPayload): Promise<AuthResult> {
+    if (this.backendUrl) {
+      try {
+        const res = await this.api("POST", "/v1/auth/login", { ...payload, device: this.devicePayload() });
+        if (res.status === 200 && res.json?.ok) {
+          this.writeSessionToken(res.json.session.token, res.json.session.expiresAt);
+          return { ok: true, session: { ...res.json.session, backend: "mongodb" } };
+        }
+        return { ok: false, error: res.json?.error || "Could not sign in.", requires2fa: res.json?.requires2fa };
+      } catch (error) {
+        return { ok: false, error: `Could not reach IRIS backend: ${(error as Error).message}` };
+      }
+    }
     const email = normalizeEmail(payload?.email || "");
     const password = String(payload?.password || "");
     if (!validateEmail(email)) return { ok: false, error: "Enter a valid email address." };
@@ -545,6 +608,18 @@ export class AuthService {
   }
 
   async signInLicense(payload: LicenseSignInPayload): Promise<AuthResult> {
+    if (this.backendUrl) {
+      try {
+        const res = await this.api("POST", "/v1/auth/license-login", { ...payload, device: this.devicePayload() });
+        if (res.status === 200 && res.json?.ok) {
+          this.writeSessionToken(res.json.session.token, res.json.session.expiresAt);
+          return { ok: true, session: { ...res.json.session, backend: "mongodb" } };
+        }
+        return { ok: false, error: res.json?.error || "Could not verify license.", requires2fa: res.json?.requires2fa };
+      } catch (error) {
+        return { ok: false, error: `Could not reach IRIS backend: ${(error as Error).message}` };
+      }
+    }
     const key = normalizeLicenseKey(payload?.licenseKey || "");
     if (!key || !/^IRIS-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(key)) {
       return { ok: false, error: "Enter a valid IRIS license key (IRIS-XXXX-XXXX-XXXX)." };
@@ -671,6 +746,28 @@ export class AuthService {
   }
 
   async getSession(): Promise<AuthSession | null> {
+    if (this.backendUrl) {
+      const token = this.readSessionToken();
+      if (!token) return null;
+      try {
+        const res = await this.api("GET", "/v1/auth/me", undefined, token);
+        if (res.status === 200 && res.json?.ok) {
+          const user = res.json.user;
+          return {
+            token,
+            user: { ...user, backend: "mongodb" },
+            expiresAt: this.readSessionExpiry() || Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000,
+            backend: "mongodb",
+            licenseKey: res.json.license?.key || user.licenseKey,
+            deviceId: res.json.device?.deviceId
+          };
+        }
+        if (res.status === 401) this.writeSessionToken(null);
+      } catch {
+        // Keep the local token if the backend is temporarily unreachable.
+      }
+      return null;
+    }
     const token = this.readSessionToken();
     if (!token) return null;
     const now = Date.now();
@@ -719,6 +816,14 @@ export class AuthService {
   }
 
   async signOut(): Promise<void> {
+    if (this.backendUrl) {
+      const token = this.readSessionToken();
+      if (token) {
+        try { await this.api("POST", "/v1/auth/logout", {}, token); } catch { /* best effort */ }
+      }
+      this.writeSessionToken(null);
+      return;
+    }
     const token = this.readSessionToken();
     if (token) {
       const db = await this.tryMongo();
@@ -737,6 +842,18 @@ export class AuthService {
   }
 
   async heartbeat(): Promise<HeartbeatResult> {
+    if (this.backendUrl) {
+      const token = this.readSessionToken();
+      if (!token) return { valid: false, reason: "Signed out." };
+      try {
+        const res = await this.api("POST", "/v1/auth/heartbeat", {}, token);
+        if (res.status === 200 && res.json) return res.json;
+        if (res.status === 401) return { valid: false, reason: res.json?.error || "Session ended." };
+        return { valid: true };
+      } catch {
+        return { valid: true };
+      }
+    }
     const token = this.readSessionToken();
     if (!token) return { valid: false, reason: "Signed out." };
     const now = Date.now();
@@ -773,6 +890,16 @@ export class AuthService {
   }
 
   async listDevices(): Promise<DeviceSession[]> {
+    if (this.backendUrl) {
+      const token = this.readSessionToken();
+      if (!token) return [];
+      try {
+        const res = await this.api("GET", "/v1/devices", undefined, token);
+        return res.status === 200 && Array.isArray(res.json?.devices) ? res.json.devices : [];
+      } catch {
+        return [];
+      }
+    }
     const token = this.readSessionToken();
     if (!token) return [];
     const now = Date.now();
@@ -823,6 +950,18 @@ export class AuthService {
   }
 
   async revokeDevice(id: string): Promise<{ revokedCurrent: boolean }> {
+    if (this.backendUrl) {
+      const token = this.readSessionToken();
+      if (!token) return { revokedCurrent: false };
+      try {
+        const res = await this.api("DELETE", `/v1/devices/${encodeURIComponent(id)}`, undefined, token);
+        const revokedCurrent = Boolean(res.json?.revokedCurrent);
+        if (revokedCurrent) this.writeSessionToken(null);
+        return { revokedCurrent };
+      } catch {
+        return { revokedCurrent: false };
+      }
+    }
     const token = this.readSessionToken();
     const db = await this.tryMongo();
     if (db) {
@@ -860,6 +999,13 @@ export class AuthService {
   }
 
   async totpSetup(): Promise<TotpSetup> {
+    if (this.backendUrl) {
+      const token = this.readSessionToken();
+      if (!token) throw new Error("Not signed in");
+      const res = await this.api("POST", "/v1/auth/2fa/setup", {}, token);
+      if (res.status !== 200 || !res.json?.ok) throw new Error(res.json?.error || "Could not start 2FA setup");
+      return { secret: res.json.secret, otpauth: res.json.otpauth, enabled: Boolean(res.json.enabled) };
+    }
     const token = this.readSessionToken();
     if (!token) throw new Error("Not signed in");
     const secret = base32Encode(crypto.randomBytes(20));
@@ -896,6 +1042,12 @@ export class AuthService {
   }
 
   async totpEnable(code: string): Promise<{ ok: boolean; error?: string }> {
+    if (this.backendUrl) {
+      const token = this.readSessionToken();
+      if (!token) return { ok: false, error: "Not signed in" };
+      const res = await this.api("POST", "/v1/auth/2fa/enable", { code }, token);
+      return { ok: res.status === 200 && Boolean(res.json?.ok), error: res.json?.error };
+    }
     const token = this.readSessionToken();
     if (!token) return { ok: false, error: "Not signed in" };
     const db = await this.tryMongo();
@@ -927,6 +1079,12 @@ export class AuthService {
   }
 
   async totpDisable(code: string): Promise<{ ok: boolean; error?: string }> {
+    if (this.backendUrl) {
+      const token = this.readSessionToken();
+      if (!token) return { ok: false, error: "Not signed in" };
+      const res = await this.api("POST", "/v1/auth/2fa/disable", { code }, token);
+      return { ok: res.status === 200 && Boolean(res.json?.ok), error: res.json?.error };
+    }
     const token = this.readSessionToken();
     if (!token) return { ok: false, error: "Not signed in" };
     const db = await this.tryMongo();
