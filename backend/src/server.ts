@@ -1,4 +1,21 @@
+import fs from "fs";
+import path from "path";
 import { buildApp } from "./app";
+
+// Load backend/.env (or repo .env) when present; environment variables still win.
+for (const envPath of [
+  path.resolve(__dirname, "..", "backend", ".env"),
+  path.resolve(__dirname, "..", ".env")
+]) {
+  try {
+    if (fs.existsSync(envPath) && typeof (process as any).loadEnvFile === "function") {
+      (process as any).loadEnvFile(envPath);
+      break;
+    }
+  } catch {
+    // Ignore malformed .env; process env remains the source of truth.
+  }
+}
 
 async function main() {
   const { app, deps } = await buildApp();

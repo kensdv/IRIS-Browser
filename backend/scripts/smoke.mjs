@@ -20,7 +20,8 @@ const env = {
   IRIS_BOT_SECRET: "smoke-bot",
   PAYMENT_WEBHOOK_SECRET: "smoke-pay",
   PUBLIC_URL: base,
-  MONGODB_URI: ""
+  MONGODB_URI: process.env.SMOKE_MONGODB_URI || "",
+  MONGODB_DB: process.env.SMOKE_MONGODB_DB || "iris_browser_smoke"
 };
 
 const server = spawn(process.execPath, [path.join(root, "dist-backend", "server.js")], {
@@ -33,12 +34,12 @@ server.stdout.on("data", (d) => (serverOut += d.toString()));
 server.stderr.on("data", (d) => (serverOut += d.toString()));
 
 async function waitHealth() {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 200; i++) {
     try {
       const res = await fetch(`${base}/health`);
       if (res.ok) return await res.json();
     } catch {}
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error("server did not start: " + serverOut);
 }

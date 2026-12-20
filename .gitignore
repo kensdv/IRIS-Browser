@@ -17,3 +17,6 @@ package.log
 
 dist-backend/
 backend/data/
+
+backend/.env
+.env

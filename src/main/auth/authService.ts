@@ -472,15 +472,30 @@ export class AuthService {
           lastLoginAt: now
         };
         const inserted = await db.collection("users").insertOne(doc);
+        const workspaceDoc = await db.collection("workspaces").insertOne({
+          name: workspace,
+          ownerId: inserted.insertedId,
+          plan: "trial",
+          createdAt: now,
+          updatedAt: now
+        });
+        await db.collection("users").updateOne(
+          { _id: inserted.insertedId },
+          { $set: { workspaceId: workspaceDoc.insertedId } }
+        );
         await db.collection("licenses").insertOne({
           key: licenseKey,
+          keyHash: crypto.createHash("sha256").update(licenseKey).digest("hex"),
+          keyPrefix: licenseKey.slice(0, 9),
+          keyEnc: this.encrypt(licenseKey),
           email,
           name,
           plan: "trial",
           status: "active",
           maxInstances: 1,
           expiresAt,
-          createdAt: now
+          createdAt: now,
+          updatedAt: now
         });
         const user: AuthUser = {
           id: String(inserted.insertedId),
