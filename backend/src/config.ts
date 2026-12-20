@@ -18,7 +18,10 @@ export interface BackendConfig {
 }
 
 export function loadConfig(): BackendConfig {
-  const root = path.resolve(__dirname, "..", "..");
+  const root =
+    path.basename(__dirname) === "src"
+      ? path.resolve(__dirname, "..", "..")
+      : path.resolve(__dirname, "..");
   return {
     host: process.env.HOST || "0.0.0.0",
     port: Number(process.env.PORT || 8787),

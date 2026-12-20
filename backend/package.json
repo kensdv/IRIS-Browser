@@ -1,0 +1,22 @@
+{
+  "name": "iris-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "IRIS Browser cloud API",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "fastify": "^5.12.10",
+    "@fastify/cors": "^11.4.3",
+    "@fastify/rate-limit": "^11.3.0",
+    "zod": "^4.6.7",
+    "mongodb": "^7.10.1"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "@types/node": "^26.6.12"
+  }
+}
