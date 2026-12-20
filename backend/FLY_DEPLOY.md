@@ -22,8 +22,8 @@ fly auth login
 ## 3. Pick a unique app name and region
 
 Edit `backend/fly.toml`:
-- change `app = "iris-api"` to something unique, e.g. `iris-api-romeo`
-- `primary_region`: `jnb` (Johannesburg), `lhr` (London) or `iad` (US East)
+- change `app = "iris-api-kim"` to something unique, e.g. `iris-api-romeo`
+- `primary_region`: `lhr` (London), `fra` (Frankfurt) or `iad` (US East)
 
 Or let Fly generate it on launch.
 
@@ -39,7 +39,7 @@ If asked to copy config, say **No** (use the existing `fly.toml`).
 ## 5. Create a 1 GB volume for archive uploads
 
 ```powershell
-fly volumes create iris_data --region jnb --size 1
+fly volumes create iris_data --region lhr --size 1
 ```
 
 Use the same region as `primary_region` in `fly.toml`. If you later move storage to Cloudflare R2, you can remove the `[mounts]` block.

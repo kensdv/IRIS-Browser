@@ -182,7 +182,18 @@ export class AuthService {
   private deviceId = "";
   private hostname = os.hostname();
   private platform = `${os.platform()} ${os.arch()} · ${os.release()}`;
-  private backendUrl = (process.env.IRIS_BACKEND_URL || "").trim().replace(/\/$/, "") || null;
+  private backendUrl = (() => {
+    let url = process.env.IRIS_BACKEND_URL || "";
+    if (!url.trim()) {
+      try {
+        const file = path.join(app.getPath("userData"), "backend-url.txt");
+        if (fs.existsSync(file)) url = fs.readFileSync(file, "utf8").trim();
+      } catch {
+        // Optional config file.
+      }
+    }
+    return url.trim().replace(/\/$/, "") || null;
+  })();
 
   constructor() {
     let uri = process.env.IRIS_MONGODB_URI || process.env.MONGODB_URI || "";

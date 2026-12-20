@@ -1,5 +1,6 @@
-app = "iris-api"
-primary_region = "jnb"
+app = "iris-api-kim"
+primary_region = "lhr"
+org = "kim-spa-and-saloon-803"
 
 [build]
   dockerfile = "Dockerfile"
