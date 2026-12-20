@@ -22,7 +22,7 @@ fly auth login
 ## 3. Pick a unique app name and region
 
 Edit `backend/fly.toml`:
-- change `app = "iris-api-kim"` to something unique, e.g. `iris-api-romeo`
+- change `app = "iris-api-kimspa"` to something unique, e.g. `iris-api-romeo`
 - `primary_region`: `lhr` (London), `fra` (Frankfurt) or `iad` (US East)
 
 Or let Fly generate it on launch.
